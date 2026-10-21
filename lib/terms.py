@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用語集(~/bin/terms.tsv)の読み込みと、要約への適用。
+"""用語集(data/terms.tsv)の読み込みと、要約への適用。
 
 方針:
   文字起こし本文は書き換えない（生の記録として残す）。
@@ -15,15 +15,17 @@
          誤認識の例を1つ登録すれば似た崩れ方も拾える。
 
 単体で実行すると用語集の内容を確認できる:
-    ~/bin/terms.py            用語集の一覧
-    ~/bin/terms.py --prompt   要約プロンプトに差し込まれる文面
-    echo テキスト | ~/bin/terms.py --apply
+    lib/terms.py            用語集の一覧
+    lib/terms.py --prompt   要約プロンプトに差し込まれる文面
+    echo テキスト | lib/terms.py --apply
 """
 import os
 import re
 import sys
 
-TERMS_FILE = os.path.expanduser('~/bin/terms.tsv')
+# リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
+_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+TERMS_FILE = os.path.join(_ROOT, 'data', 'terms.tsv')
 
 # カタカナのゆれを吸収するための正規化テーブル
 _DAKUTEN = str.maketrans(

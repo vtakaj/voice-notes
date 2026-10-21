@@ -1,12 +1,14 @@
 #!/bin/bash
-# GUI(SwiftBar)から呼ばれてもツールを解決できるようPATHを明示
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# 自分の位置からリポジトリのルートを割り出し、設定を読み込む。
+# （~/bin などからの symlink 経由で呼ばれても readlink -f が実体に解決する）
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 #
 # 【方式】RecInput(機器セット)は使わない。マイクとBlackHoleを別々のffmpegで
 #   単一デバイス録音し（各々単一クロックで安定）、停止後に process-audio.sh が
 #   オフラインで合成する。機器セットの「無音病」を回避できる。
-MIC_NAME="MacBook Proのマイク"   # 自分の声
-SYS_NAME="BlackHole 2ch"          # 相手の声/PC音
+#
+# 入力デバイス名(MIC_NAME / SYS_NAME)は config.sh で設定する。
 
 list_audio() { ffmpeg -f avfoundation -list_devices true -i "" 2>&1 | sed -n '/audio devices/,$p'; }
 idx_of() { list_audio | grep -F "$1" | sed -E 's/.*\] \[([0-9]+)\].*/\1/' | head -1; }
@@ -54,8 +56,8 @@ if pgrep -f "ffmpeg.*avfoundation.*recordings/" >/dev/null 2>&1; then
   sleep 1.5
 fi
 
-BASE=~/recordings/$(date +%Y%m%d-%H%M%S)
-mkdir -p ~/recordings
+BASE="$REC_DIR/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$REC_DIR"
 echo "$BASE" > /tmp/rec-current
 
 # マイクとBlackHoleを別々に単一デバイス録音（16kHz mono）

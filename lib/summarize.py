@@ -11,8 +11,8 @@
   3. 不合格なら再生成（最大 RETRIES 回）。全滅なら最良のものを返して警告する
 
 使い方:
-  cat transcript.txt | ~/bin/summarize.py            # 要約を標準出力へ
-  cat transcript.txt | ~/bin/summarize.py --stats    # 経過を標準エラーへ
+  cat transcript.txt | lib/summarize.py            # 要約を標準出力へ
+  cat transcript.txt | lib/summarize.py --stats    # 経過を標準エラーへ
 
 環境変数:
   SUM_MODEL   使用モデル（既定 gemma4:latest）
@@ -25,11 +25,14 @@ import re
 import sys
 import urllib.request
 
-sys.path.insert(0, os.path.expanduser('~/bin'))
+# リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
+_LIB = os.path.dirname(os.path.realpath(__file__))
+_ROOT = os.path.dirname(_LIB)
+sys.path.insert(0, _LIB)
 import terms  # noqa: E402  用語集の読み込みと適用
 
-PROMPT_FILE = os.path.expanduser('~/bin/summary-prompt.txt')
-ME_FILE = os.path.expanduser('~/bin/me.txt')
+PROMPT_FILE = os.path.join(_ROOT, 'data', 'summary-prompt.txt')
+ME_FILE = os.path.join(_ROOT, 'data', 'me.txt')
 API = 'http://localhost:11434/api/generate'
 MODEL = os.environ.get('SUM_MODEL', 'gemma4:latest')
 RETRIES = int(os.environ.get('SUM_RETRIES', '3'))
@@ -49,7 +52,7 @@ SECTIONS = ['### 概要', '### 議題ごとの詳細', '### 決定事項', '### 
 
 
 def load_me():
-    """会議で自分がどう呼ばれるか（~/bin/me.txt）を読む。"""
+    """会議で自分がどう呼ばれるか（data/me.txt）を読む。"""
     if not os.path.exists(ME_FILE):
         return []
     out = []
@@ -182,7 +185,7 @@ def sanitize(t):
 def generate(transcript, ctx, temperature):
     tmpl = open(PROMPT_FILE, encoding='utf-8').read().rstrip('\n')
     # 用語集をプロンプトに添える。文字起こし本文は書き換えず、
-    # 誤認識の直しは LLM の文脈判断に任せる（詳細は ~/bin/terms.py）。
+    # 誤認識の直しは LLM の文脈判断に任せる（詳細は lib/terms.py）。
     tmpl += '\n' + me_block() + terms.build_prompt_block()
     body = json.dumps({
         'model': MODEL,

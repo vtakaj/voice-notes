@@ -1,5 +1,5 @@
 #!/bin/bash
-# ~/bin/vocab.txt から whisper の初期プロンプト(~/bin/whisper-prompt.txt)を生成する。
+# data/vocab.txt から whisper の初期プロンプト(data/whisper-prompt.txt)を生成する。
 #
 # whisper の初期プロンプトは「次に出てきそうな語」のヒントとして働き、
 # 固有名詞や専門用語の認識精度を上げる。ただし 224トークン(日本語で概ね200文字)
@@ -9,11 +9,14 @@
 # process-audio.sh から自動で呼ばれるので、通常は手で実行しなくてよい。
 # （SwiftBar 経由だとロケールが C になり多バイト文字が壊れるため Python で処理する）
 set -e
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 exec python3 - "$@" <<'PY'
 import os, re, sys
 
-VOCAB = os.path.expanduser('~/bin/vocab.txt')
-OUT = os.path.expanduser('~/bin/whisper-prompt.txt')
+DATA = os.environ['DATA']
+VOCAB = os.path.join(DATA, 'vocab.txt')
+OUT = os.path.join(DATA, 'whisper-prompt.txt')
 LEAD = ('これは社内の会議や打ち合わせの録音です。システム開発や運用について'
         '話しています。次の用語が出てきます:')
 LIMIT = 200   # 文字数の目安（224トークンに相当）

@@ -1,21 +1,25 @@
 #!/bin/bash
 # デイリーノートの文字起こしを走査し、辞書に未登録の語を頻度順に提示する。
-# ここに出た語のうち「誤認識」を ~/bin/corrections.tsv に、
-# 「正しい専門用語」を ~/bin/vocab.txt に足していくのがフィードバックの回し方。
+# ここに出た語のうち「幻聴の定型句」を data/noise.tsv に、
+# 「正しい専門用語」を data/vocab.txt に、「誤認識する用語」を data/terms.tsv に
+# 足していくのがフィードバックの回し方。
 #
 # 使い方:
-#   ~/bin/suggest-corrections.sh              # 直近30日分
-#   ~/bin/suggest-corrections.sh 7            # 直近7日分
-#   ~/bin/suggest-corrections.sh 0            # 全期間
+#   bin/suggest-corrections.sh              # 直近30日分
+#   bin/suggest-corrections.sh 7            # 直近7日分
+#   bin/suggest-corrections.sh 0            # 全期間
 set -e
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 exec python3 - "${1:-30}" <<'PY'
 import os, re, sys, glob, collections, datetime
 
 DAYS = int(sys.argv[1])
-NOTES = os.path.expanduser('~/vtakaj/haru/daily_notes')
-VOCAB = os.path.expanduser('~/bin/vocab.txt')
-IGNORE = os.path.expanduser('~/bin/vocab-ignore.txt')
-DICT = os.path.expanduser('~/bin/corrections.tsv')
+NOTES = os.path.join(os.environ['VAULT'], 'daily_notes')
+DATA = os.environ['DATA']
+VOCAB = os.path.join(DATA, 'vocab.txt')
+IGNORE = os.path.join(DATA, 'vocab-ignore.txt')
+DICT = os.path.join(DATA, 'corrections.tsv')
 MIN_COUNT = 3      # これ未満の出現数は雑音として出さない
 
 PAT = re.compile(r'<details><summary>全文文字起こし(?:（話者別）)?</summary>\n\n'
@@ -109,6 +113,7 @@ report('未登録の英数字トークン',
        collections.Counter(re.findall(r'[A-Za-z][A-Za-z0-9]{2,}', all_t)))
 
 print('\n--- 追記のしかた ---')
-print('  誤認識だった      → ~/bin/corrections.tsv に「誤<TAB>正」を1行追加')
-print('  正しい専門用語だった → ~/bin/vocab.txt に追加し build-whisper-prompt.sh を実行')
+print('  幻聴の定型句だった   → data/noise.tsv に「誤<TAB>正」を1行追加（正を空にすると削除）')
+print('  誤認識する用語だった → data/terms.tsv に「正<TAB>誤認識の例」を1行追加')
+print('  正しい専門用語だった → data/vocab.txt に追加し lib/build-whisper-prompt.sh を実行')
 PY

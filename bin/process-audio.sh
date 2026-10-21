@@ -1,11 +1,10 @@
 #!/bin/bash
 set -e
-# GUI(SwiftBar)から呼ばれるとPATHが最小になるため明示
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# 自分の位置からリポジトリのルートを割り出し、設定を読み込む。
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 
 ARG="$1"                       # 録音のBASE（拡張子なし）または 単一WAV
-MODEL=~/whisper-models/ggml-large-v3-turbo.bin
-VAULT=~/vtakaj/haru
 DAILY_DIR="$VAULT/daily_notes"
 # 追記先は「録音を開始した日」のノート。録音ファイル名(YYYYmmdd-HHMMSS)から取る。
 # 日をまたいだ録音でも開始日側に入る（処理日時ではなく録音日時が基準）。
@@ -23,7 +22,7 @@ echo "追記先: $NOTE"
 
 # --- adeclick（クリック除去）ON/OFF ---
 #   既定はON(1)。OFFにしたい時は次のどちらか:
-#     ・一時的に:  ADECLICK=0 ~/bin/rec-stop.sh
+#     ・一時的に:  ADECLICK=0 bin/rec-stop.sh
 #     ・恒久的に:  下行の :-1 を :-0 に変更
 ADECLICK="${ADECLICK:-1}"
 if [ "$ADECLICK" = "1" ]; then DECLICK_F=",adeclick"; else DECLICK_F=""; fi
@@ -36,10 +35,9 @@ echo "adeclick(クリック除去): $([ "$ADECLICK" = "1" ] && echo ON || echo O
 #   5秒という時刻が付いた。mic/sys を時系列で統合する方式なので、
 #   これは話者の並び順が丸ごと壊れることを意味する。
 #   無音部の幻聴・反復は VAD ではなく、トラック単位の重複除去（下の process_one）と
-#   ~/bin/fix-transcript.py で取り除く。処理時間はVADの有無でほぼ変わらない。
-#   ONにしたい時: VAD=1 ~/bin/rec-stop.sh
+#   lib/fix-transcript.py で取り除く。処理時間はVADの有無でほぼ変わらない。
+#   ONにしたい時: VAD=1 bin/rec-stop.sh
 VAD="${VAD:-0}"
-VAD_MODEL=~/whisper-models/ggml-silero-v5.1.2.bin
 VAD_ARGS=()
 if [ "$VAD" = "1" ] && [ -f "$VAD_MODEL" ]; then
   VAD_ARGS=(--vad --vad-model "$VAD_MODEL")
@@ -73,13 +71,13 @@ preprocess() { # in out
 #   延々と繰り返す暴走状態に入ることがある。実測では23分の会議で
 #   543セグメント中540が同一文になり、内容がほぼ全て失われた。
 #   （プロンプトなしなら同じ音声から178セグメント・2400字が取れた）
-#   用語の統一は文字起こし側ではなく要約側で行う方針（~/bin/terms.tsv）に
+#   用語の統一は文字起こし側ではなく要約側で行う方針（data/terms.tsv）に
 #   変えたので、ここで無理に効かせる必要はない。
-#   使いたい時: WPROMPT=1 ~/bin/rec-stop.sh
+#   使いたい時: WPROMPT=1 bin/rec-stop.sh
 WPROMPT="${WPROMPT:-0}"
-PROMPT_FILE=~/bin/whisper-prompt.txt
-if [ "$WPROMPT" = "1" ] && [ -x ~/bin/build-whisper-prompt.sh ]; then
-  ~/bin/build-whisper-prompt.sh >/dev/null || echo "⚠ 語彙プロンプトの生成に失敗（既存のものを使います）"
+PROMPT_FILE="$DATA/whisper-prompt.txt"
+if [ "$WPROMPT" = "1" ] && [ -x "$LIB/build-whisper-prompt.sh" ]; then
+  "$LIB/build-whisper-prompt.sh" >/dev/null || echo "⚠ 語彙プロンプトの生成に失敗（既存のものを使います）"
 fi
 WPROMPT_ARGS=()
 if [ "$WPROMPT" = "1" ] && [ -s "$PROMPT_FILE" ]; then
@@ -92,7 +90,7 @@ fi
 # whisperで文字起こし→JSON（<prefix>.json を生成）
 #   -mc は既定(-1=文脈保持)。無音幻聴はVADで抑えるため -mc 0 は使わない。
 transcribe_json() { # wav prefix
-  whisper-cli -m "$MODEL" -l ja -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+  whisper-cli -m "$WHISPER_MODEL" -l ja -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4 >/dev/null 2>&1
 }
 
@@ -168,17 +166,17 @@ else
     osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
     exit 0
   fi
-  whisper-cli -m "$MODEL" -l ja -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+  whisper-cli -m "$WHISPER_MODEL" -l ja -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4
   TRANSCRIPT=$(cat /tmp/transcript.txt | strip_ansi)
 fi
 
 # --- 補正: 反復ループの圧縮・幻聴の除去・用語の置換 ---
-#   辞書は ~/bin/corrections.tsv。ここで直しておくと、ノートに残る全文文字起こしも
-#   要約も両方が補正済みになる。誤認識を見つけたら辞書に足す運用。
-#   候補探し: ~/bin/suggest-corrections.sh
-if [ -x ~/bin/fix-transcript.py ]; then
-  FIXED=$(printf '%s\n' "$TRANSCRIPT" | ~/bin/fix-transcript.py --stats 2>/tmp/rec-fix.log) || FIXED=""
+#   辞書は data/noise.tsv。ここで直しておくと、ノートに残る全文文字起こしも
+#   要約も両方が補正済みになる。幻聴の定型句を見つけたら辞書に足す運用。
+#   候補探し: bin/suggest-corrections.sh
+if [ -x "$LIB/fix-transcript.py" ]; then
+  FIXED=$(printf '%s\n' "$TRANSCRIPT" | "$LIB/fix-transcript.py" --stats 2>/tmp/rec-fix.log) || FIXED=""
   if [ -n "$FIXED" ]; then
     TRANSCRIPT="$FIXED"
     cat /tmp/rec-fix.log
@@ -192,13 +190,13 @@ printf '%s\n' "$TRANSCRIPT"
 echo "----------------------"
 
 # 2) Ollama で要約（HTTP API＝制御文字が混入しない）
-# プロンプト本文は ~/bin/summary-prompt.txt にある（編集はそちら）。
+# プロンプト本文は data/summary-prompt.txt にある（編集はそちら）。
 # summarize.py が「5セクションが揃っているか」「文末が途切れていないか」を検証し、
 # 駄目なら自動で作り直す。コンテキスト長も文字起こしの長さに応じて自動で決まる。
 #   set -e があるので、失敗しても下の空チェックに落ちるよう || true を付ける
 #   見出しに使うタイトルは summarize.py が会話内容から作り、別ファイルに書き出す。
 TITLE_FILE=/tmp/rec-title.txt; : > "$TITLE_FILE"
-SUMMARY=$(printf '%s\n' "$TRANSCRIPT" | ~/bin/summarize.py --stats --title-file "$TITLE_FILE" | strip_ansi) || true
+SUMMARY=$(printf '%s\n' "$TRANSCRIPT" | "$LIB/summarize.py" --stats --title-file "$TITLE_FILE" | strip_ansi) || true
 if [ -z "$SUMMARY" ]; then
   echo "⚠ 要約の生成に失敗しました（Ollama が起動しているか確認してください）"
   SUMMARY="（要約の生成に失敗しました）"
@@ -208,7 +206,7 @@ TITLE=$(head -1 "$TITLE_FILE" 2>/dev/null | strip_ansi | tr -d '\n' || true)
 [ -z "$TITLE" ] && TITLE="録音メモ"
 
 # --- 見出しに使う「開始〜終了」時刻を求める ---
-#   開始: 録音ファイル名(~/recordings/YYYYmmdd-HHMMSS)から
+#   開始: 録音ファイル名($REC_DIR/YYYYmmdd-HHMMSS)から
 #   終了: 録音ファイルの更新時刻（＝ffmpegが書き終えた時刻）
 #   音声長は実経過より7〜20分短く出る（avfoundationの取りこぼし）ため使わない。
 #   録音ファイル自体は後から書き換わらないので、後日まとめ直しても正しい。

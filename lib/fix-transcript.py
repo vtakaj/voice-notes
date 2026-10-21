@@ -2,21 +2,22 @@
 """文字起こしから、明らかなノイズだけを取り除く。標準入力→標準出力。
 
   1. 反復ループの圧縮 … whisper が同じ語句を延々繰り返す暴走を畳む
-  2. 幻聴の削除      … ~/bin/noise.tsv の定型句を消す
+  2. 幻聴の削除      … data/noise.tsv の定型句を消す
   3. 後始末          … 空になった行や重複行を掃除
 
 用語の言い換え（ストリームリット→Streamlit 等）はここでは行わない。
 文字起こしは生の記録として残し、用語の正規化は要約を作るときに
-~/bin/terms.tsv を使って文脈込みで行う（詳細は ~/bin/terms.py）。
+data/terms.tsv を使って文脈込みで行う（詳細は lib/terms.py）。
 
-使い方: cat transcript.txt | ~/bin/fix-transcript.py
+使い方: cat transcript.txt | lib/fix-transcript.py
         統計を見たいときは --stats を付ける（標準エラーに出力）
 """
 import os
 import re
 import sys
 
-DICT = os.path.expanduser('~/bin/noise.tsv')
+_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+DICT = os.path.join(_ROOT, 'data', 'noise.tsv')
 STATS = '--stats' in sys.argv
 
 # 行頭の [mm:ss 話者] を保ったまま本文だけ触るための分解パターン

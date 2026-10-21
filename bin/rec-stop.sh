@@ -1,5 +1,7 @@
 #!/bin/bash
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# 自分の位置からリポジトリのルートを割り出し、設定を読み込む。
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 
 # mic/sys 2つのffmpegを停止（SIGINTでトレーラを正しく書かせる）
 if [ -f /tmp/rec-pid ]; then
@@ -23,4 +25,4 @@ if [ ! -f "${BASE}_mic.wav" ] && [ ! -f "${BASE}_sys.wav" ]; then
 fi
 echo "録音停止: $BASE"
 echo "→ 合成＋文字起こし処理を開始"
-~/bin/process-audio.sh "$BASE"
+"$ROOT/bin/process-audio.sh" "$BASE"

@@ -1,18 +1,22 @@
 #!/bin/bash
-# corrections.tsv を過去のデイリーノートの全文文字起こしにも遡って適用する。
+# lib/fix-transcript.py（反復ループの圧縮と data/noise.tsv による幻聴の除去）を、
+# 過去のデイリーノートの全文文字起こしにも遡って適用する。
 #
-#   ~/bin/refix-notes.sh           # プレビューのみ（ファイルは変更しない）
-#   ~/bin/refix-notes.sh --apply   # 実際に書き換える（事前にバックアップを取る）
+#   bin/refix-notes.sh           # プレビューのみ（ファイルは変更しない）
+#   bin/refix-notes.sh --apply   # 実際に書き換える（事前にバックアップを取る）
 #
 # 要約は作り直さない。文字起こしを直したうえで要約も作り直したい場合は、
 # このスクリプトを --apply したあとに再要約すること。
 set -e
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
 exec python3 - "$@" <<'PY'
 import os, re, sys, glob, shutil, subprocess, datetime
 
 APPLY = '--apply' in sys.argv
-NOTES = os.path.expanduser('~/vtakaj/haru/daily_notes')
-FIX = os.path.expanduser('~/bin/fix-transcript.py')
+VAULT = os.environ['VAULT']
+NOTES = os.path.join(VAULT, 'daily_notes')
+FIX = os.path.join(os.environ['LIB'], 'fix-transcript.py')
 PAT = re.compile(r'(<details><summary>全文文字起こし(?:（話者別）)?</summary>\n\n)'
                  r'(?:(```\n)(.*?)(\n```)|(.*?))(\n\n</details>)', re.S)
 
@@ -22,7 +26,7 @@ if not os.path.exists(FIX):
 if APPLY:
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     # ドット始まりにして Obsidian の一覧に出さない
-    bk = os.path.expanduser(f'~/vtakaj/haru/.daily_notes_backup_{stamp}')
+    bk = os.path.join(VAULT, f'.daily_notes_backup_{stamp}')
     os.makedirs(bk, exist_ok=True)
 
 total_before = total_after = 0

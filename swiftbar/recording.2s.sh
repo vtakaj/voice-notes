@@ -2,9 +2,11 @@
 # <bitbar.title>Voice Recorder</bitbar.title>
 # <bitbar.desc>録音の状態表示と開始/停止（whisper文字起こし連携）</bitbar.desc>
 # SwiftBar: メニューバーに録音状態と経過時間を表示し、開始/停止を操作する。
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-
-HOMEBIN="$HOME/bin"
+# 自分の位置からリポジトリのルートを割り出し、設定を読み込む。
+# ~/.config/swiftbar/plugins/ からの symlink 経由で呼ばれても実体に解決する。
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
+BIN="$ROOT/bin"
 
 # --- 止め忘れ警告のしきい値（分）---
 #   経過時間がこれを超えると見た目が変わり、通知を1回だけ出す。
@@ -77,17 +79,17 @@ if [ "$REC" -eq 1 ]; then
   fi
   [ -n "$REC_ID" ] && echo "$REC_ID | font=Menlo size=11 color=gray"
   echo "---"
-  echo "⏹  停止して文字起こし | bash=\"$HOMEBIN/rec-stop-bg.sh\" terminal=false refresh=true"
+  echo "⏹  停止して文字起こし | bash=\"$BIN/rec-stop-bg.sh\" terminal=false refresh=true"
 else
   rm -f /tmp/rec-warned-* 2>/dev/null   # 次の録音のために警告の印を消す
   echo "🎙️ | color=gray"
   echo "---"
   echo "停止中 | color=gray"
   echo "---"
-  echo "🔴  録音開始 | bash=\"$HOMEBIN/rec-start-term.sh\" terminal=false refresh=true"
+  echo "🔴  録音開始 | bash=\"$BIN/rec-start-term.sh\" terminal=false refresh=true"
 fi
 
 echo "---"
-echo "📁 録音フォルダを開く | bash=\"/usr/bin/open\" param1=\"$HOME/recordings\" terminal=false"
-echo "📝 今日のノートを開く | bash=\"/usr/bin/open\" param1=\"$HOME/vtakaj/haru/daily_notes\" terminal=false"
+echo "📁 録音フォルダを開く | bash=\"/usr/bin/open\" param1=\"$REC_DIR\" terminal=false"
+echo "📝 今日のノートを開く | bash=\"/usr/bin/open\" param1=\"$VAULT/daily_notes\" terminal=false"
 echo "🔄 表示を更新 | refresh=true"
