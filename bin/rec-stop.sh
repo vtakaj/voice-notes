@@ -1,0 +1,26 @@
+#!/bin/bash
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+# mic/sys 2つのffmpegを停止（SIGINTでトレーラを正しく書かせる）
+if [ -f /tmp/rec-pid ]; then
+  while read -r p; do [ -n "$p" ] && kill -INT "$p" 2>/dev/null; done < /tmp/rec-pid
+fi
+pkill -INT -f "ffmpeg.*avfoundation.*recordings/" 2>/dev/null
+sleep 1.5
+
+# 出力デバイスを元の実デバイスへ復帰（音量調整を復活）
+if [ -f /tmp/rec-prev-output ]; then
+  PREV="$(cat /tmp/rec-prev-output)"
+  if [ -n "$PREV" ]; then
+    SwitchAudioSource -s "$PREV" >/dev/null 2>&1 && echo "🔁 出力を復帰: [$PREV]（音量調整が可能に）"
+  fi
+  rm -f /tmp/rec-prev-output
+fi
+
+BASE="$(cat /tmp/rec-current 2>/dev/null)"
+if [ ! -f "${BASE}_mic.wav" ] && [ ! -f "${BASE}_sys.wav" ]; then
+  echo "エラー: 録音ファイルが見つかりません（$BASE）"; exit 1
+fi
+echo "録音停止: $BASE"
+echo "→ 合成＋文字起こし処理を開始"
+~/bin/process-audio.sh "$BASE"

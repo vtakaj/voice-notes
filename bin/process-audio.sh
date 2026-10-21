@@ -1,0 +1,270 @@
+#!/bin/bash
+set -e
+# GUI(SwiftBar)から呼ばれるとPATHが最小になるため明示
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+ARG="$1"                       # 録音のBASE（拡張子なし）または 単一WAV
+MODEL=~/whisper-models/ggml-large-v3-turbo.bin
+VAULT=~/vtakaj/haru
+DAILY_DIR="$VAULT/daily_notes"
+# 追記先は「録音を開始した日」のノート。録音ファイル名(YYYYmmdd-HHMMSS)から取る。
+# 日をまたいだ録音でも開始日側に入る（処理日時ではなく録音日時が基準）。
+# ファイル名が想定外なら従来どおり処理日にフォールバックする。
+REC_ID=$(basename "${ARG%.wav}")
+DATE=""
+if [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+  DATE=$(date -j -f "%Y%m%d-%H%M%S" "$REC_ID" "+%Y-%m-%d" 2>/dev/null || true)
+fi
+[ -z "$DATE" ] && DATE=$(date +%Y-%m-%d)
+TIME=$(date +%H:%M)
+NOTE="$DAILY_DIR/$DATE.md"
+mkdir -p "$DAILY_DIR"
+echo "追記先: $NOTE"
+
+# --- adeclick（クリック除去）ON/OFF ---
+#   既定はON(1)。OFFにしたい時は次のどちらか:
+#     ・一時的に:  ADECLICK=0 ~/bin/rec-stop.sh
+#     ・恒久的に:  下行の :-1 を :-0 に変更
+ADECLICK="${ADECLICK:-1}"
+if [ "$ADECLICK" = "1" ]; then DECLICK_F=",adeclick"; else DECLICK_F=""; fi
+echo "adeclick(クリック除去): $([ "$ADECLICK" = "1" ] && echo ON || echo OFF)"
+
+# --- VAD（無音・非発話区間をスキップ）ON/OFF ---
+#   ★既定OFF★ VADを有効にすると、セグメントの開始時刻(offsets.from)が
+#   実際の発話より大幅に早くずれる。無音を挟んだ区間がひとつのセグメントに
+#   まとめられ、その先頭時刻が採用されるため。実測では 178秒の発話に
+#   5秒という時刻が付いた。mic/sys を時系列で統合する方式なので、
+#   これは話者の並び順が丸ごと壊れることを意味する。
+#   無音部の幻聴・反復は VAD ではなく、トラック単位の重複除去（下の process_one）と
+#   ~/bin/fix-transcript.py で取り除く。処理時間はVADの有無でほぼ変わらない。
+#   ONにしたい時: VAD=1 ~/bin/rec-stop.sh
+VAD="${VAD:-0}"
+VAD_MODEL=~/whisper-models/ggml-silero-v5.1.2.bin
+VAD_ARGS=()
+if [ "$VAD" = "1" ] && [ -f "$VAD_MODEL" ]; then
+  VAD_ARGS=(--vad --vad-model "$VAD_MODEL")
+  echo "VAD(無音スキップ): ON"
+elif [ "$VAD" = "1" ]; then
+  echo "VAD(無音スキップ): OFF（モデル未検出: $VAD_MODEL）"
+else
+  echo "VAD(無音スキップ): OFF"
+fi
+
+# ANSIエスケープ/改行コード除去の保険
+strip_ansi() { sed -E $'s/\x1b\\[[0-9;?]*[A-Za-z]//g; s/\r//g'; }
+
+# ファイルのピーク音量(dB)を返す（無ければ空）
+peak_db() {
+  ffmpeg -hide_banner -i "$1" -af volumedetect -f null - 2>&1 \
+    | grep max_volume | sed -E 's/.*max_volume: *([-0-9.]+).*/\1/'
+}
+# ほぼ無音か（peak < -50dB）。無音なら0(true)を返す
+is_silent() {
+  local p; p=$(peak_db "$1")
+  [ -z "$p" ] && return 0
+  awk "BEGIN{exit !($p < -50)}"
+}
+# 前処理：リミッター(+adeclick)を掛けた 16k mono を生成
+preprocess() { # in out
+  ffmpeg -y -hide_banner -loglevel error -i "$1" -af "alimiter=limit=0.95${DECLICK_F}" -ac 1 -ar 16000 "$2"
+}
+# --- 初期プロンプト（語彙ヒント） ---
+#   ★既定OFF★ 用語を並べた初期プロンプトを与えると、whisper が同じ一文を
+#   延々と繰り返す暴走状態に入ることがある。実測では23分の会議で
+#   543セグメント中540が同一文になり、内容がほぼ全て失われた。
+#   （プロンプトなしなら同じ音声から178セグメント・2400字が取れた）
+#   用語の統一は文字起こし側ではなく要約側で行う方針（~/bin/terms.tsv）に
+#   変えたので、ここで無理に効かせる必要はない。
+#   使いたい時: WPROMPT=1 ~/bin/rec-stop.sh
+WPROMPT="${WPROMPT:-0}"
+PROMPT_FILE=~/bin/whisper-prompt.txt
+if [ "$WPROMPT" = "1" ] && [ -x ~/bin/build-whisper-prompt.sh ]; then
+  ~/bin/build-whisper-prompt.sh >/dev/null || echo "⚠ 語彙プロンプトの生成に失敗（既存のものを使います）"
+fi
+WPROMPT_ARGS=()
+if [ "$WPROMPT" = "1" ] && [ -s "$PROMPT_FILE" ]; then
+  WPROMPT_ARGS=(--prompt "$(cat "$PROMPT_FILE")")
+  echo "初期プロンプト(語彙ヒント): 使用"
+else
+  echo "初期プロンプト(語彙ヒント): 不使用（whisperの暴走を避けるため既定OFF）"
+fi
+
+# whisperで文字起こし→JSON（<prefix>.json を生成）
+#   -mc は既定(-1=文脈保持)。無音幻聴はVADで抑えるため -mc 0 は使わない。
+transcribe_json() { # wav prefix
+  whisper-cli -m "$MODEL" -l ja -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+    --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4 >/dev/null 2>&1
+}
+
+MICF="${ARG}_mic.wav"; SYSF="${ARG}_sys.wav"
+TRANSCRIPT=""
+
+if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
+  # === 話者別（Lv1）: mic=自分 / sys=相手 を別々に文字起こしして時系列統合 ===
+  SEG=/tmp/rec-seg.tsv; : > "$SEG"
+  USED=0
+
+  # 1ファイル分を処理して SEG に「offset(ms)<TAB>話者<TAB>text」を追記
+  process_one() { # 話者ラベル キー ファイル
+    local SPK="$1" KEY="$2" F="$3"
+    [ -f "$F" ] || return 0
+    if is_silent "$F"; then echo "・$SPK: ほぼ無音のためスキップ"; return 0; fi
+    echo "・$SPK: 文字起こし中…"
+    local CLEAN="/tmp/rec-clean-$KEY.wav" PFX="/tmp/rec-tr-$KEY"
+    preprocess "$F" "$CLEAN"
+    transcribe_json "$CLEAN" "$PFX"
+    # 同じ文が連続するのは無音部で whisper が空回りした跡。トラック単位で畳む。
+    #   統合後だと相手の発言が間に挟まって「連続」でなくなり畳めないので、
+    #   時系列に混ぜる前のここで落とす。句読点・空白の違いは無視して比較する。
+    jq -r --arg spk "$SPK" \
+      '.transcription[] | "\(.offsets.from)\t\($spk)\t\(.text|gsub("^\\s+|\\s+$";""))"' \
+      "$PFX.json" \
+      | awk -F'\t' 'NF>=3 && $3!=""' \
+      | awk -F'\t' '{ k=$3; gsub(/[ 　、。,.!?！？]/,"",k); if (k!=prev) print; prev=k }' \
+      > "/tmp/rec-seg-$KEY.tsv"
+    local RAW KEPT
+    RAW=$(jq '.transcription|length' "$PFX.json")
+    KEPT=$(wc -l < "/tmp/rec-seg-$KEY.tsv" | tr -d ' ')
+    if [ "$RAW" -gt 20 ] && [ "$KEPT" -lt $((RAW / 3)) ]; then
+      # 全角文字の直前の変数は ${} で閉じる（$RAW→ だと変数名が壊れる）
+      echo "  ⚠ $SPK: ${RAW}→${KEPT} セグメント。同じ文の繰り返しが多く、whisperが暴走した可能性があります"
+    fi
+    cat "/tmp/rec-seg-$KEY.tsv" >> "$SEG"
+    USED=1
+  }
+
+  process_one "自分" "mic" "$MICF"
+  process_one "相手" "sys" "$SYSF"
+
+  if [ "$USED" -eq 0 ]; then
+    echo "⚠ 両方ともほぼ無音のため文字起こしをスキップしました"
+    osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
+    exit 0
+  fi
+
+  # 時系列に統合し、連続する同一話者はまとめて [mm:ss 話者] text 形式に
+  TRANSCRIPT=$(sort -n -k1,1 -t$'\t' "$SEG" | awk -F'\t' '
+    function ts(ms,  s){ s=int(ms/1000); return sprintf("%02d:%02d", int(s/60), s%60) }
+    {
+      spk=$2; txt=$3;
+      if (spk==prev) { buf=buf txt }
+      else {
+        if (prev!="") printf("[%s %s] %s\n", ptime, prev, buf);
+        prev=spk; ptime=ts($1); buf=txt
+      }
+    }
+    END{ if (prev!="") printf("[%s %s] %s\n", ptime, prev, buf) }
+  ' | strip_ansi)
+else
+  # === 後方互換：単一WAV（話者ラベルなし）===
+  if [ "$ADECLICK" = "1" ]; then
+    WAV="${ARG%.wav}_clean.wav"
+    ffmpeg -y -hide_banner -loglevel error -i "$ARG" -af "adeclick" "$WAV"
+  else
+    WAV="$ARG"
+  fi
+  if is_silent "$WAV"; then
+    echo "⚠ ほぼ無音のため文字起こしをスキップしました"
+    osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
+    exit 0
+  fi
+  whisper-cli -m "$MODEL" -l ja -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+    --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4
+  TRANSCRIPT=$(cat /tmp/transcript.txt | strip_ansi)
+fi
+
+# --- 補正: 反復ループの圧縮・幻聴の除去・用語の置換 ---
+#   辞書は ~/bin/corrections.tsv。ここで直しておくと、ノートに残る全文文字起こしも
+#   要約も両方が補正済みになる。誤認識を見つけたら辞書に足す運用。
+#   候補探し: ~/bin/suggest-corrections.sh
+if [ -x ~/bin/fix-transcript.py ]; then
+  FIXED=$(printf '%s\n' "$TRANSCRIPT" | ~/bin/fix-transcript.py --stats 2>/tmp/rec-fix.log) || FIXED=""
+  if [ -n "$FIXED" ]; then
+    TRANSCRIPT="$FIXED"
+    cat /tmp/rec-fix.log
+  else
+    echo "⚠ 文字起こしの補正に失敗したため未補正のまま続行します"
+  fi
+fi
+
+echo "----- 文字起こし -----"
+printf '%s\n' "$TRANSCRIPT"
+echo "----------------------"
+
+# 2) Ollama で要約（HTTP API＝制御文字が混入しない）
+# プロンプト本文は ~/bin/summary-prompt.txt にある（編集はそちら）。
+# summarize.py が「5セクションが揃っているか」「文末が途切れていないか」を検証し、
+# 駄目なら自動で作り直す。コンテキスト長も文字起こしの長さに応じて自動で決まる。
+#   set -e があるので、失敗しても下の空チェックに落ちるよう || true を付ける
+#   見出しに使うタイトルは summarize.py が会話内容から作り、別ファイルに書き出す。
+TITLE_FILE=/tmp/rec-title.txt; : > "$TITLE_FILE"
+SUMMARY=$(printf '%s\n' "$TRANSCRIPT" | ~/bin/summarize.py --stats --title-file "$TITLE_FILE" | strip_ansi) || true
+if [ -z "$SUMMARY" ]; then
+  echo "⚠ 要約の生成に失敗しました（Ollama が起動しているか確認してください）"
+  SUMMARY="（要約の生成に失敗しました）"
+fi
+# タイトルが取れなければ従来どおり「録音メモ」にフォールバック
+TITLE=$(head -1 "$TITLE_FILE" 2>/dev/null | strip_ansi | tr -d '\n' || true)
+[ -z "$TITLE" ] && TITLE="録音メモ"
+
+# --- 見出しに使う「開始〜終了」時刻を求める ---
+#   開始: 録音ファイル名(~/recordings/YYYYmmdd-HHMMSS)から
+#   終了: 録音ファイルの更新時刻（＝ffmpegが書き終えた時刻）
+#   音声長は実経過より7〜20分短く出る（avfoundationの取りこぼし）ため使わない。
+#   録音ファイル自体は後から書き換わらないので、後日まとめ直しても正しい。
+#   ファイル名が想定外なら、従来どおり処理時刻の単一表記にフォールバックする。
+TIME_RANGE="$TIME"
+if [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+  START=$(date -j -f "%Y%m%d-%H%M%S" "$REC_ID" "+%H:%M" 2>/dev/null || true)
+  LAST=0
+  for f in "$MICF" "$SYSF" "$ARG"; do
+    [ -f "$f" ] || continue
+    m=$(stat -f %m "$f" 2>/dev/null || echo 0)     # エポック秒
+    [ "$m" -gt "$LAST" ] 2>/dev/null && LAST=$m     # 遅いほうを採用
+  done
+  if [ -n "$START" ] && [ "$LAST" -gt 0 ]; then
+    END=$(date -r "$LAST" "+%H:%M" 2>/dev/null || true)
+    # ノートは開始日側にあるので、終了が翌日なら「翌」を付けて区別できるようにする
+    END_DATE=$(date -r "$LAST" "+%Y-%m-%d" 2>/dev/null || true)
+    [ -n "$END_DATE" ] && [ "$END_DATE" != "$DATE" ] && END="翌${END}"
+    # 〜 の直前は ${} で閉じる（$START〜 だと変数名の切れ目が曖昧になり空になる）
+    [ -n "$END" ] && TIME_RANGE="${START}〜${END}"
+  fi
+fi
+
+# 3) 文字起こしは vault 内の transcripts/ へ別ファイルで保存する
+#   デイリーノートの8割が文字起こしで埋まって開きにくくなるため分離した。
+#   vault 内に置くので Obsidian の全文検索は従来どおり効き、
+#   デイリーノートからは [[ ]] リンクで辿れる。
+TR_DIR="$VAULT/transcripts"
+mkdir -p "$TR_DIR"
+# ファイル名: 2026-09-04_0901_タイトル （Obsidianで使えない文字は _ に置換）
+TR_NAME=$(TITLE="$TITLE" DATE="$DATE" START="${START:-$TIME}" python3 -c '
+import os, re
+e = os.environ
+t = re.sub(r"[\[\]#^|\\/:*?\"<>]", "_", e["TITLE"]).strip() or "録音メモ"
+hhmm = e["START"].replace(":", "")
+print("_".join([e["DATE"], hhmm, t]))')
+TR_FILE="$TR_DIR/$TR_NAME.md"
+{
+  echo "# $TITLE"
+  echo ""
+  echo "[[$DATE]] $TIME_RANGE の録音メモの全文文字起こし。"
+  echo ""
+  echo '```'
+  echo "$TRANSCRIPT"
+  echo '```'
+} > "$TR_FILE"
+echo "文字起こし: $TR_FILE"
+
+# 4) デイリーノートには要約とリンクだけを追記
+{
+  echo ""
+  echo "## 🎙️ $TITLE $TIME_RANGE"
+  echo "$SUMMARY"
+  echo ""
+  echo "文字起こし: [[$TR_NAME]]"
+} >> "$NOTE"
+
+echo "追記完了: $NOTE"
+osascript -e 'display notification "要約をデイリーノートに追記しました" with title "🎙 録音メモ" sound name "Glass"' 2>/dev/null || true
