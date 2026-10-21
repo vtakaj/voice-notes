@@ -200,6 +200,14 @@ SUMMARY=$(printf '%s\n' "$TRANSCRIPT" | "$LIB/summarize.py" --stats --title-file
 if [ -z "$SUMMARY" ]; then
   echo "⚠ 要約の生成に失敗しました（Ollama が起動しているか確認してください）"
   SUMMARY="（要約の生成に失敗しました）"
+else
+  # 2b) yomiyasu で推敲（Claude Code をヘッドレスで呼ぶ。YOMIYASU=0 で無効）
+  #   ローカル LLM の文体（回りくどい受け身・名詞化・比喩）を読みやすい日本語に整える。
+  #   ※ 要約の本文だけを Anthropic の API に送る。音声と文字起こしは送らない。
+  #   polish-summary.py は、claude が無い・失敗・時間切れ・推敲後の検証に落ちた
+  #   いずれの場合も推敲前の要約をそのまま返すので、ここで要約が消えることはない。
+  POLISHED=$(printf '%s\n' "$SUMMARY" | "$LIB/polish-summary.py" --stats | strip_ansi) || true
+  [ -n "$POLISHED" ] && SUMMARY="$POLISHED"
 fi
 # タイトルが取れなければ従来どおり「録音メモ」にフォールバック
 TITLE=$(head -1 "$TITLE_FILE" 2>/dev/null | strip_ansi | tr -d '\n' || true)

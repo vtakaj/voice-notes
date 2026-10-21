@@ -11,7 +11,7 @@
 # GUI(SwiftBar)から呼ばれると PATH が最小になるため明示する。
 # このファイルより前に走るのはルート解決だけで、そこでは
 # /usr/bin/readlink と /usr/bin/dirname を絶対パスで呼んでいる。
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 # リポジトリ内の置き場所。Python 側（ヒアドキュメント）にも渡すので export する。
 export ROOT
@@ -39,3 +39,11 @@ WHISPER_MODEL="${WHISPER_MODEL:-$HOME/whisper-models/ggml-large-v3-turbo.bin}"
 VAD_MODEL="${VAD_MODEL:-$HOME/whisper-models/ggml-silero-v5.1.2.bin}"
 # 要約に使う Ollama のモデル。lib/summarize.py が SUM_MODEL を読む。
 export SUM_MODEL="${SUM_MODEL:-gemma4:latest}"
+
+# --- 要約の推敲（yomiyasu） ---
+# 要約を Claude Code（~/.local/bin/claude）でヘッドレスに動かし、
+# /yomiyasu スキルで読みやすい日本語に整えてからノートへ追記する。
+# ※ このステップだけは要約の本文を Anthropic の API に送る（音声と文字起こしは送らない）。
+#   送りたくないときは YOMIYASU=0。claude が無い・失敗したときは推敲前の要約をそのまま使う。
+export YOMIYASU="${YOMIYASU:-1}"
+export YOMIYASU_MODEL="${YOMIYASU_MODEL:-sonnet}"   # 推敲は定型作業。高いモデルは要らない

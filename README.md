@@ -1,13 +1,16 @@
 # voice-notes
 
 Mac の音声（自分の声＋Mac が鳴らす音）を録音し、ローカルの Whisper で文字起こし、
-ローカルの LLM で要約して Obsidian のデイリーノートに追記する。
-**音声もテキストも外部に送らない**。メニューバー（SwiftBar）から開始／停止する。
+ローカルの LLM で要約し、Claude の yomiyasu スキルで読みやすく整えてから
+Obsidian のデイリーノートに追記する。メニューバー（SwiftBar）から開始／停止する。
+
+**音声と文字起こしは外部に送らない**。外に出るのは推敲にかける要約の本文だけで、
+これも `YOMIYASU=0` で止められる（止めるとローカル LLM の要約がそのまま入る）。
 
 ```
-🎤 マイク ─┐                                         ┌→ daily_notes/YYYY-MM-DD.md（要約）
-           ├→ ffmpeg → whisper.cpp → Ollama ────────┤
-🔊 BlackHole ┘  (録音)   (文字起こし)   (要約)        └→ transcripts/…md（全文文字起こし）
+🎤 マイク ─┐                                                      ┌→ daily_notes/YYYY-MM-DD.md（要約）
+           ├→ ffmpeg → whisper.cpp → Ollama → Claude(yomiyasu) ──┤
+🔊 BlackHole ┘  (録音)   (文字起こし)   (要約)      (推敲)          └→ transcripts/…md（全文文字起こし）
 ```
 
 - 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
@@ -38,6 +41,7 @@ bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理�
 
 cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
 cat transcript.txt | lib/summarize.py --stats        # 要約だけ
+cat summary.md | lib/polish-summary.py --stats       # yomiyasu での推敲だけ
 lib/terms.py                          # 用語集の一覧
 lib/terms.py --prompt                 # 要約プロンプトに差し込まれる文面
 ```
@@ -57,11 +61,19 @@ lib/terms.py --prompt                 # 要約プロンプトに差し込まれ�
 | `SUM_MODEL` | `gemma4:latest` | 要約に使う Ollama のモデル |
 | `SUM_RETRIES` | 3 | 要約の作り直しの上限 |
 | `SUM_CTX` | 自動 | コンテキスト長。既定では文字起こしの長さから決める |
+| `YOMIYASU` | 1 | 要約を Claude の yomiyasu スキルで推敲する。**要約の本文を Anthropic の API に送る**。0 で止める |
+| `YOMIYASU_MODEL` | `sonnet` | 推敲に使う Claude のモデル |
+| `YOMIYASU_TIMEOUT` | 900 | 推敲の打ち切り秒数。超えたら推敲前の要約を使う |
 
 ```sh
 VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
 SUM_MODEL=qwen2.5:7b bin/rec-stop.sh
+YOMIYASU=0 bin/rec-stop.sh       # 推敲を飛ばし、何も外部に送らない
 ```
+
+推敲は `claude` コマンドが見つからない・失敗した・時間切れ・推敲後の本文が検証に落ちた、
+のどの場合も**推敲前の要約をそのまま使う**。推敲のせいで要約が消えることはない。
+何を直したかは `/tmp/rec-stop.log` に「変えたところ」として残る。
 
 ## ディレクトリ構成
 
@@ -78,6 +90,7 @@ bin/           実行エントリ
 lib/           部品
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
+  polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
   terms.py              用語集の読み込みと適用（summarize.py が import する）
   build-whisper-prompt.sh  vocab.txt → whisper の初期プロンプト
 data/          辞書とプロンプト
@@ -125,6 +138,7 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 | switchaudio-osx (`SwitchAudioSource`) | 出力デバイスの自動切替 |
 | BlackHole 2ch | Mac の出力音を録音側へ引き込む仮想オーディオ |
 | Ollama | 要約（`http://localhost:11434`） |
+| Claude Code (`claude`) + yomiyasu スキル | 要約の推敲。`~/.local/bin/claude` と `~/.claude/skills/yomiyasu/`。無ければ推敲を飛ばすだけ |
 | SwiftBar | メニューバーのUI |
 | python3 | 標準ライブラリのみ。追加パッケージなし |
 
@@ -183,6 +197,9 @@ $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
 /tmp/rec-warned-*      止め忘れ通知を出した印
+
+~/.cache/voice-notes/yomiyasu/   推敲の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
+                                 yomiyasu の検査記録(.yomiyasu/)。毎回消してから使う
 ```
 
 日付は**処理した日ではなく録音を開始した日**で決まる。日をまたいだ録音も開始日側に入る。
