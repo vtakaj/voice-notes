@@ -1,0 +1,188 @@
+# voice-notes
+
+Mac の音声（自分の声＋Mac が鳴らす音）を録音し、ローカルの Whisper で文字起こし、
+ローカルの LLM で要約して Obsidian のデイリーノートに追記する。
+**音声もテキストも外部に送らない**。メニューバー（SwiftBar）から開始／停止する。
+
+```
+🎤 マイク ─┐                                         ┌→ daily_notes/YYYY-MM-DD.md（要約）
+           ├→ ffmpeg → whisper.cpp → Ollama ────────┤
+🔊 BlackHole ┘  (録音)   (文字起こし)   (要約)        └→ transcripts/…md（全文文字起こし）
+```
+
+- 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
+  この2系統を別々に文字起こしするので、**話者が「自分／相手」に分かれる**。
+- 相手側は何人いても全員「相手」にまとまる（マイク以外は区別できないため）。
+
+詳しい設計と、そうなっている理由は [docs/architecture.md](docs/architecture.md) に書いてある。
+
+## 使い方
+
+ふだんは録音の開始と停止だけ。文字起こしから追記までは裏で勝手に進む。
+
+1. 通話アプリの**スピーカー出力を BlackHole 入りの複数出力装置**にする
+   （マイクは「MacBook Pro のマイク」のまま）
+2. メニューバーの 🎙️ →「🔴 録音開始」
+3. 会議
+4. 「⏹ 停止して文字起こし」→ 数秒でアイコンが戻り、裏で処理が走って通知が出る
+
+録音中はアイコンが 🔴 になり経過時間が出る。90分で ⚠️、180分で 🚨 に変わり、
+止め忘れを知らせる通知が1回だけ出る。
+
+### 手で動かす
+
+```sh
+bin/rec-start.sh                      # 録音開始
+bin/rec-stop.sh                       # 停止して文字起こし→要約→追記まで
+bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理し直す
+
+cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
+cat transcript.txt | lib/summarize.py --stats        # 要約だけ
+lib/terms.py                          # 用語集の一覧
+lib/terms.py --prompt                 # 要約プロンプトに差し込まれる文面
+```
+
+`~/bin/` に同名の symlink があるので、`~/bin/rec-stop.sh` のような従来の呼び方もそのまま使える。
+
+### 挙動を変える環境変数
+
+既定値は「安全側」に寄せてある。OFF になっているものには理由があり、
+`bin/process-audio.sh` の該当箇所にその実測値まで書いてある。
+
+| 変数 | 既定 | 意味 |
+|---|---|---|
+| `ADECLICK` | 1 | クリックノイズの除去 |
+| `VAD` | 0 | 無音区間のスキップ。ONにすると**話者の並び順が壊れる** |
+| `WPROMPT` | 0 | 語彙ヒントの初期プロンプト。ONにすると**whisper が暴走することがある** |
+| `SUM_MODEL` | `gemma4:latest` | 要約に使う Ollama のモデル |
+| `SUM_RETRIES` | 3 | 要約の作り直しの上限 |
+| `SUM_CTX` | 自動 | コンテキスト長。既定では文字起こしの長さから決める |
+
+```sh
+VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
+SUM_MODEL=qwen2.5:7b bin/rec-stop.sh
+```
+
+## ディレクトリ構成
+
+```
+config.sh      置き場所・入力デバイス・使うモデル。外部パスはすべてここに集約
+bin/           実行エントリ
+  rec-start.sh          録音開始（デバイス名→index解決、出力を録音用に切替、ffmpeg×2）
+  rec-stop.sh           停止 → process-audio.sh
+  rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため）
+  rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
+  process-audio.sh      文字起こし→補正→要約→ノート追記。本体
+  suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
+  refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
+lib/           部品
+  fix-transcript.py     反復ループの圧縮と幻聴の除去
+  summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
+  terms.py              用語集の読み込みと適用（summarize.py が import する）
+  build-whisper-prompt.sh  vocab.txt → whisper の初期プロンプト
+data/          辞書とプロンプト
+docs/          設計ドキュメント
+swiftbar/      メニューバープラグイン（~/.config/swiftbar/plugins/ から symlink）
+```
+
+各スクリプトは自分の位置からリポジトリのルートを割り出す。
+
+```sh
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+. "$ROOT/config.sh"
+```
+
+`readlink -f`（Python 側は `os.path.realpath`）を通すので、symlink 経由で呼ばれても
+実体に解決する。リポジトリごと別の場所へ移しても動く。
+
+## 辞書（data/）
+
+音声認識は固有名詞と専門用語を外す。その直し方が3種類あり、**役割が違う**。
+
+| ファイル | 使う所 | 役割 |
+|---|---|---|
+| `terms.tsv` (41語) | 要約時 | 正しい表記を要約プロンプトに添え、LLM に文脈で判断させる。要約に誤表記が残っていたら作り直す。最後の保険として機械置換もする |
+| `noise.tsv` (7件) | 文字起こし直後 | 「ご視聴ありがとうございました」のような幻聴の定型句を消す |
+| `vocab.txt` (31語) | 文字起こし時 | whisper の初期プロンプトの材料（既定では未使用。`WPROMPT=1` のときだけ） |
+| `vocab-ignore.txt` (58語) | 候補探し | 「これは誤認識ではない」と判断済みの語。提案から除くため |
+| `corrections.tsv` (59件) | 候補探し | **現在どこにも適用されていない**（※下記「既知の問題」） |
+| `me.txt` | 要約時 | 会議で自分がどう呼ばれるか。自分のタスクを「相手待ち」に振り分けさせないため |
+
+**文字起こし本文は書き換えない**という方針になっている。生の記録として残し、
+用語の正規化は要約を作るときに文脈込みで行う。
+「確度」と「撮影角度」のように文脈でしか判別できない語があるため。
+
+## 必要なもの
+
+すべて Homebrew か公式インストーラで入る。macOS 専用（`avfoundation`、`osascript`、
+`date -j` 等に依存）。
+
+| | 用途 |
+|---|---|
+| ffmpeg | 録音と前処理 |
+| whisper.cpp (`whisper-cli`) | 文字起こし |
+| jq | whisper の JSON を読む |
+| switchaudio-osx (`SwitchAudioSource`) | 出力デバイスの自動切替 |
+| BlackHole 2ch | Mac の出力音を録音側へ引き込む仮想オーディオ |
+| Ollama | 要約（`http://localhost:11434`） |
+| SwiftBar | メニューバーのUI |
+| python3 | 標準ライブラリのみ。追加パッケージなし |
+
+モデルは `~/whisper-models/ggml-large-v3-turbo.bin`（1.5GB）。
+置き場所は `config.sh` で変えられる。
+
+Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出力先（ヘッドホン等）を
+束ねておく必要がある。プライマリ装置は BlackHole にする。理由は architecture.md に書いた。
+
+## 既知の問題
+
+作業中に見つかったもの。いずれも**未修正**。
+
+### 1. `suggest-corrections.sh` と `refix-notes.sh` が何も拾わない
+
+どちらもデイリーノート内の
+
+```
+<details><summary>全文文字起こし</summary>
+```
+
+という形式を正規表現で探している。しかし全文文字起こしを `transcripts/` へ
+別ファイルに分離した時点でこの形式は出力されなくなった。現状:
+
+- `daily_notes/` 47ファイルのうち、この形式を含むもの **0件**
+- 代わりに `文字起こし: [[...]]` のリンク形式が 43件
+- 実体は `transcripts/` に 154ファイル
+
+結果、どちらのスクリプトも常に「対象が見つかりません」で終わる。
+直すなら走査対象を `$VAULT/transcripts/*.md`（本文は ``` で囲まれている）に向ける。
+
+### 2. `corrections.tsv` の59件がどこにも適用されていない
+
+`corrections.tsv` を読んでいるのは `suggest-corrections.sh` だけで、そこでの用途は
+「既知の語だから候補に出さない」というフィルタ。**誤認識を直す辞書としては使われていない**。
+
+実際に効いているのは `noise.tsv`（7件、幻聴の除去）と `terms.tsv`（41語、要約時の正規化）。
+文字起こしを書き換えない方針に変えた際、`corrections.tsv` の中身が
+`terms.tsv` へ移されずに残ったものと思われる。
+
+### 3. `REC_DIR` を変えると野良プロセスの検出が外れる
+
+`rec-start.sh` と `rec-stop.sh` が多重録音を防ぐために
+`pgrep -f "ffmpeg.*avfoundation.*recordings/"` というパターンを使っている。
+`config.sh` で `REC_DIR` をディレクトリ名ごと変える場合は、この2箇所も直す必要がある。
+
+## 出力先と一時ファイル
+
+```
+$VAULT/daily_notes/YYYY-MM-DD.md     要約の追記先（録音を開始した日のノート）
+$VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし
+$REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
+
+/tmp/rec-pid           録音中の ffmpeg の PID（mic/sys の2行）
+/tmp/rec-current       録音中ファイルのベース名
+/tmp/rec-prev-output   復帰先の出力デバイス
+/tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
+/tmp/rec-warned-*      止め忘れ通知を出した印
+```
+
+日付は**処理した日ではなく録音を開始した日**で決まる。日をまたいだ録音も開始日側に入る。
