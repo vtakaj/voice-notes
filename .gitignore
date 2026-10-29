@@ -1,3 +1,13 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# 自分の会議に合わせて育てる辞書。顧客名・人名が入るので git に入れない。
+# 書き方は同名の .example を見る（cp data/terms.tsv.example data/terms.tsv）。
+data/terms.tsv
+data/me.txt
+data/vocab.txt
+data/vocab-ignore.txt
+data/corrections.tsv
+# vocab.txt から lib/build-whisper-prompt.sh が生成する
+data/whisper-prompt.txt
