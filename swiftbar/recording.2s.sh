@@ -196,5 +196,5 @@ if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
   else echo "--まだ走っていない | size=11 color=gray"; fi
   echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$REC_CLEANUP_LOG\" terminal=false"
 fi
-echo "📝 今日のノートを開く | bash=\"/usr/bin/open\" param1=\"$VAULT/daily_notes\" terminal=false"
+echo "📝 今日のノートを開く（Obsidian） | bash=\"$BIN/open-daily-note.sh\" terminal=false"
 echo "🔄 表示を更新 | refresh=true"
