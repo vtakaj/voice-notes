@@ -32,6 +32,28 @@ Obsidian のデイリーノートに追記する。メニューバー（SwiftBar
 録音中はアイコンが 🔴 になり経過時間が出る。90分で ⚠️、180分で 🚨 に変わり、
 止め忘れを知らせる通知が1回だけ出る。
 
+### Teams 会議に合わせて自動で録音する
+
+メニューの「🤖 Teams 会議の自動録音」を ON にすると、Teams がマイクを使い始めた時点で
+録音が始まり、使い終えて 20 秒たつと止まって文字起こしに進む。開始・停止のたびに通知が出る。
+
+- 検知には macOS の統合ログ（コントロールセンターがマイク使用マークを出すために書いている
+  「どのアプリがマイクを使っているか」の一覧）を使う。Teams 側の設定や権限は要らない。
+- Teams でミュートしてもマイクは開いたままなので、録音は切れない。
+- 会議の参加前画面でもマイクが開くので、録音は入室の数秒前から始まる。
+- **自動で止まるのは自動で始めた録音だけ**。手で始めた録音は今まで通り手で止める。
+  同じ通話の途中で手で止めた場合、その通話では再開しない。
+- 対象アプリは `AUTO_REC_APPS`（bundle id、空白区切り）で増やせる。Zoom なら `us.zoom.xos`。
+- 監視は SwiftBar が面倒を見る（ON なら起動し、OFF なら止める）。SwiftBar を終了すると
+  自動録音も止まる。ON/OFF の印は `~/.config/voice-notes/auto-rec` の有無で、再起動後も残る。
+- 相手の声を録るには、Teams のスピーカーが「システム既定」か BlackHole 入りの複数出力装置に
+  なっている必要がある（手動のときと同じ条件）。
+
+```sh
+bin/auto-rec-toggle.sh on|off|status   # メニューを使わずに切り替える
+bin/mic-watch.sh                       # 監視だけ手で動かす（状態は /tmp/mic-watch-state に出る）
+```
+
 ### 手で動かす
 
 ```sh
@@ -64,6 +86,8 @@ lib/terms.py --prompt                 # 要約プロンプトに差し込まれ�
 | `YOMIYASU` | 1 | 要約を Claude の yomiyasu スキルで推敲する。**要約の本文を Anthropic の API に送る**。0 で止める |
 | `YOMIYASU_MODEL` | `sonnet` | 推敲に使う Claude のモデル |
 | `YOMIYASU_TIMEOUT` | 900 | 推敲の打ち切り秒数。超えたら推敲前の要約を使う |
+| `AUTO_REC_APPS` | `com.microsoft.teams2` | 自動録音の対象アプリ（bundle id、空白区切り） |
+| `AUTO_REC_STOP_GRACE` | 20 | 対象アプリがマイクを手放してから録音を止めるまでの秒数 |
 
 ```sh
 VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
@@ -84,6 +108,8 @@ bin/           実行エントリ
   rec-stop.sh           停止 → process-audio.sh
   rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため）
   rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
+  mic-watch.sh          どのアプリがマイクを使っているかを統合ログから見張り、状態ファイルに書く
+  auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）
   process-audio.sh      文字起こし→補正→要約→ノート追記。本体
   suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
@@ -197,6 +223,11 @@ $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
 /tmp/rec-warned-*      止め忘れ通知を出した印
+/tmp/rec-auto          いまの録音を自動で始めた印（call_since/started_at）。自動停止はこれがある時だけ
+/tmp/mic-watch-state   監視の状態（present/since/updated/apps）
+/tmp/mic-watch-pid     監視スクリプトの PID
+/tmp/mic-watch.log     監視のログ（マイク使用の変化が1行ずつ残る）
+~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
 
 ~/.cache/voice-notes/yomiyasu/   推敲の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
                                  yomiyasu の検査記録(.yomiyasu/)。毎回消してから使う

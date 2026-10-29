@@ -342,6 +342,60 @@ flowchart LR
 **ロケールの罠** … SwiftBar 経由だとロケールが `C` になり多バイト文字が壊れる。
 `build-whisper-prompt.sh` が shell ではなく Python で文字数を数えているのはこのため。
 
+### 通話アプリに合わせた自動録音
+
+録音の開始を忘れる、という一番ありがちな失敗への対策。Teams がマイクを使い始めたら
+録音を始め、使い終えたら止める。
+
+```mermaid
+flowchart LR
+    CC["ControlCenter<br/>マイク使用マークのための<br/>統合ログ"] -->|log stream| MW["mic-watch.sh"] --> ST["/tmp/mic-watch-state<br/>present / since / updated"]
+    ST --> POLL["recording.2s.sh<br/>2秒ごとに判断"]
+    POLL -->|present=1 かつ未録音| RST["rec-start-term.sh"]
+    POLL -->|present=0 が猶予を超過<br/>かつ /tmp/rec-auto あり| BG["rec-stop-bg.sh"]
+    POLL -->|ON なら起動 / OFF なら kill| MW
+```
+
+**信号に統合ログを使う理由** … macOS は、メニューバーのマイク使用マークを出すために
+「いまマイク／カメラ／位置情報を使っているアプリ」の一覧を統合ログに書いている。
+
+```
+subsystem == "com.apple.controlcenter" AND category == "sensor-indicators"
+Sorted active attributions from SystemStatus update: [[mic] ffmpeg (), [mic] Microsoft Teams (com.microsoft.teams2)]
+```
+
+アプリ単位で区別できるので、自分の ffmpeg がマイクを使っていても Teams と混ざらない。
+変化時と、使用中は 10 秒前後ごとに出る（macOS 26.6 で実測）。
+Teams 自身のログ（Group Containers 配下）には通話状態を直接示す行がなく、ウィンドウ配置の
+記録から推測するしかない上に Teams の更新で形が変わるため、使わない。
+Teams の設定変更も、Graph API の権限も、アクセシビリティ権限も要らない。
+
+ただしこのログの文言は Apple の非公開仕様で、macOS の更新で変わり得る。
+変わると自動開始が黙って効かなくなるので、メニューに「最終信号 N 秒前」を出して
+監視が生きているか分かるようにしてある。壊れても手動の録音には影響しない。
+
+**判断と操作をプラグイン側に置く理由** … 監視スクリプトは状態ファイルを書くだけで、
+始める／止めるの判断と操作は 2 秒ごとに走る `recording.2s.sh` が行う。
+SwiftBar は Terminal への操作権限（Automation）を既に持っているので、手動の「録音開始」と
+同じ経路を通せば新しい権限ダイアログが出ない。launchd のエージェントから osascript を
+呼ぶ形にすると、bash から Terminal への権限が別途必要になり、しかも最初の会議の最中に
+ダイアログが出る。監視の起動・停止もプラグインが面倒を見るので、launchd の plist も要らない。
+
+**「使い終えた」の判断を読み手で行う理由** … 一覧は使用中しか出ないので、ログが途絶えたら
+「もう誰も使っていない」と判断する必要がある。これを監視側で `read -t` のタイムアウトで
+やろうとしたが、macOS 標準の bash 3.2 では**タイムアウトも EOF も終了コード 1** で
+区別できない（4.0 以降は 128 超）。そこで監視側は `updated`（最後に行を見た時刻）を
+書くだけにし、プラグイン側が「60 秒以上古ければ未使用」とみなす。
+さらに停止には 20 秒の猶予（`AUTO_REC_STOP_GRACE`）を置き、デバイス切替などで
+一瞬途切れても録音を割らない。
+
+**自動停止は自動で始めた録音だけ** … `/tmp/rec-auto` に「この通話（`call_since`）で
+自動開始した」と残し、それがある時だけ止める。手で始めた録音を勝手に止めない。
+同じ通話の途中で手で止めたときは `call_since` が一致するので再開しない。
+開始に失敗した場合も同じ通話では再試行しない（Terminal 側にエラーが出ている）。
+会議中に監視を立ち上げ直した場合に備え、`log stream` に入る前に `log show --last 30s` で
+直近の 1 行を取り込む。
+
 ### 止め忘れ対策
 
 経過時間が90分で ⚠️、180分で 🚨 に変わり、閾値をまたいだ時に通知を1回だけ出す
