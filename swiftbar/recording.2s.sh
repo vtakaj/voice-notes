@@ -30,30 +30,34 @@ NOW=$(date +%s)
 AUTO=0; [ -f "$AUTO_REC_FLAG" ] && AUTO=1
 WATCH=0; WPID="$(cat "$MIC_WATCH_PID" 2>/dev/null)"
 [ -n "$WPID" ] && kill -0 "$WPID" 2>/dev/null && WATCH=1
-present=0; since=0; updated=0; apps=""
+present=0; since=0; updated=0; apps=""; wpid=""
 [ -f "$MIC_WATCH_STATE" ] && . "$MIC_WATCH_STATE"
-# 使用中は10秒前後ごとに一覧が出る。それが途絶えたら「もう誰も使っていない」とみなす。
-#   （監視側で判断しないのは、bash 3.2 の read -t がタイムアウトと EOF を区別できないため）
-QUIET_SEC="${MIC_WATCH_QUIET_SEC:-60}"
-if [ "$present" = 1 ] && [ $((NOW - updated)) -ge "$QUIET_SEC" ]; then
-  present=0; since=$((updated + QUIET_SEC))
-fi
+# 状態は「いま生きている監視が書いたもの」だけ信用する。起動直後（過去ログの読み込み中）や
+# 死んだ監視が残した古いファイルで開始・停止を判断すると、通話中の録音を止めてしまう。
+KNOWN=0; [ "$WATCH" -eq 1 ] && [ -n "$wpid" ] && [ "$wpid" = "$WPID" ] && KNOWN=1
+# ※ 一覧は「変化があったときだけ」出る。定期的には出ないので、
+#   「しばらく行が無い＝使っていない」とは判断してはいけない（初版でそう判断して、
+#   会議中に約80秒ごとに停止→再開を繰り返した）。取りこぼしの保険は監視側が持つ。
 call_since=""; started_at=0
 [ -f "$REC_AUTO_MARK" ] && . "$REC_AUTO_MARK"
 notify() { osascript -e "display notification \"$1\" with title \"$2\" sound name \"Glass\"" 2>/dev/null || true; }
+# 自動開始・停止の判断は後から追えるよう残す（何を根拠に動いたかが分かる）
+AUTO_LOG="${AUTO_REC_LOG:-/tmp/auto-rec.log}"
+alog() { echo "$(date '+%F %T') $* (present=$present since=$since updated=$updated rec=$REC)" >> "$AUTO_LOG"; }
 AUTO_NOTE=""
 if [ "$AUTO" -eq 1 ]; then
   if [ "$WATCH" -eq 0 ]; then
+    alog "監視を起動"
     nohup "$BIN/mic-watch.sh" >>"$MIC_WATCH_LOG" 2>&1 &
     disown 2>/dev/null || true
-    present=0; since=$NOW         # 立ち上がるまでは「使っていない」扱い。判断は次回以降
-                                  # （since を今にしないと、通話中に監視が死んで立ち上げ直した時に
-                                  #   古い since で猶予を超えたと判断して録音を止めてしまう）
   fi
-  if [ "$present" = 1 ]; then
+  if [ "$KNOWN" -eq 0 ]; then
+    :                             # 監視の状態がまだ信用できない。判断は次回以降
+  elif [ "$present" = 1 ]; then
     # 通話中。録音していなければ始める。ただし同じ通話で既に始めた（＝手で止めた／失敗した）なら再開しない
     if [ "$REC" -eq 0 ] && [ "$call_since" != "$since" ] && [ $((NOW - started_at)) -ge 30 ]; then
       printf 'call_since=%s\nstarted_at=%s\n' "$since" "$NOW" > "$REC_AUTO_MARK"
+      alog "開始: 対象アプリがマイクを使い始めた"
       "$BIN/rec-start-term.sh"
       notify "通話アプリがマイクを使い始めたので録音を開始します" "🎙 自動録音"
       AUTO_NOTE="録音を開始しています…"
@@ -63,6 +67,7 @@ if [ "$AUTO" -eq 1 ]; then
       # 通話が終わった。猶予を過ぎたら止めて文字起こしへ
       if [ $((NOW - since)) -ge "$AUTO_REC_STOP_GRACE" ]; then
         rm -f "$REC_AUTO_MARK"
+        alog "停止: マイクを手放して${AUTO_REC_STOP_GRACE}秒経過"
         "$BIN/rec-stop-bg.sh"
         notify "通話が終わったので録音を停止し、文字起こしを始めます" "⏹ 自動録音"
         REC=0
@@ -71,6 +76,7 @@ if [ "$AUTO" -eq 1 ]; then
       fi
     elif [ $((NOW - started_at)) -ge 30 ]; then
       rm -f "$REC_AUTO_MARK"      # 録音は既に終わっている（手で止めた等）。印だけ片付ける
+      alog "印を片付け: 録音は既に終わっていた"
     fi
   fi
 else
@@ -150,9 +156,11 @@ fi
 echo "---"
 if [ "$AUTO" -eq 1 ]; then
   echo "🤖 Teams 会議の自動録音: ON | bash=\"$BIN/auto-rec-toggle.sh\" terminal=false refresh=true checked=true"
-  if [ "$WATCH" -eq 1 ]; then
+  if [ "$WATCH" -eq 1 ] && [ "$KNOWN" -eq 1 ]; then
     if [ "$updated" -gt 0 ]; then AGE="（最終信号 $((NOW - updated))秒前）"; else AGE="（信号待ち）"; fi
     echo "--監視: 稼働中 $AGE | size=11 color=gray"
+  elif [ "$WATCH" -eq 1 ]; then
+    echo "--監視: 起動中（過去ログを読み込み中）… | size=11 color=orange"
   else
     echo "--監視: 起動中… | size=11 color=orange"
   fi
@@ -161,6 +169,7 @@ if [ "$AUTO" -eq 1 ]; then
   [ -n "$AUTO_NOTE" ] && echo "--$AUTO_NOTE | size=11 color=orange"
   echo "--対象: $AUTO_REC_APPS | size=11 color=gray font=Menlo"
   echo "--監視ログを開く | bash=\"/usr/bin/open\" param1=\"$MIC_WATCH_LOG\" terminal=false"
+  echo "--判断ログを開く | bash=\"/usr/bin/open\" param1=\"$AUTO_LOG\" terminal=false"
 else
   echo "🤖 Teams 会議の自動録音: OFF | bash=\"$BIN/auto-rec-toggle.sh\" terminal=false refresh=true"
   echo "--ON にすると、Teams がマイクを使い始めたら録音を開始し、終われば停止する | size=11 color=gray"

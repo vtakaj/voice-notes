@@ -236,9 +236,10 @@ $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
 /tmp/rec-warned-*      止め忘れ通知を出した印
 /tmp/rec-auto          いまの録音を自動で始めた印（call_since/started_at）。自動停止はこれがある時だけ
-/tmp/mic-watch-state   監視の状態（present/since/updated/apps）
+/tmp/mic-watch-state   監視の状態（present/since/updated/apps/wpid）
 /tmp/mic-watch-pid     監視スクリプトの PID
 /tmp/mic-watch.log     監視のログ（マイク使用の変化が1行ずつ残る）
+/tmp/auto-rec.log      自動開始・停止の判断ログ（何を根拠に動いたか）
 ~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
 
 ~/.cache/voice-notes/yomiyasu/   推敲の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
