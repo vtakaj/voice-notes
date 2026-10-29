@@ -1,0 +1,18 @@
+# Dependabot の設定
+# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# このリポジトリはシェルスクリプトと標準ライブラリだけの Python で構成されていて、
+# package.json / requirements.txt などのマニフェストは今のところ無い。
+# GitHub Actions のワークフローを追加したときに、使っている action の更新 PR が
+# 自動で届くようにしておく。pip や npm を使い始めたらここに追記する。
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    labels:
+      - "dependencies"
