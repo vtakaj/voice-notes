@@ -328,7 +328,7 @@ transcripts/2026-10-21_1300_リリース判定の進め方.md
 ```mermaid
 flowchart LR
     ICON["メニューバー<br/>🎙️停止中 / 🔴経過時間"]
-    ICON --> START["🔴 録音開始"] --> RST["rec-start-term.sh"] --> TERM["Terminal"] --> RS["rec-start.sh"]
+    ICON --> START["🔴 録音開始"] --> RST["rec-start-term.sh"] --> TERM["Terminal<br/>(録音用の1枚を使い回す)"] --> RS["rec-start.sh"]
     ICON --> STOP["⏹ 停止して文字起こし"] --> BG["rec-stop-bg.sh<br/>nohupで即復帰"] --> RSTOP["rec-stop.sh"] --> PA["process-audio.sh"]
     POLL["recording.2s.sh<br/>2秒ごとに /tmp/rec-pid の<br/>ffmpeg 生存を判定"] -.-> ICON
 ```
@@ -338,6 +338,13 @@ flowchart LR
 **Terminal を経由する理由** … SwiftBar が直接 spawn した ffmpeg は孫プロセスの CLI になり、
 **マイク権限を取れない**。マイク許可済みの前面 GUI アプリである Terminal に実行させると
 そちらが責任プロセスになり、録音できる。
+
+**Terminal のウィンドウは 1 枚を使い回す** … 初版は毎回 `do script` で新しいウィンドウを
+開いていたので、録音のたびに 1 枚ずつ溜まった。今は開いたウィンドウの id を
+`/tmp/rec-term-window` に覚えておき、次回はそこに流す（閉じられていたり別の作業で
+塞がっていたりしたら新しく開いて覚え直す）。ffmpeg は `rec-start.sh` が新しいセッションで
+（perl の `setsid` で tty から切り離して）起動するので、そのウィンドウを閉じても録音は止まらず、
+「プロセスを終了しますか」とも聞かれない。マイク権限の責任プロセスは Terminal のまま。
 
 **nohup で即復帰する理由** … 文字起こしと要約は数分かかる。待つとメニュー操作が固まる。
 失敗は `/tmp/rec-stop.log` に残る。
@@ -464,6 +471,7 @@ wav が要るのは whisper の設定や辞書を変えて処理し直すとき�
 | 自分のタスクが「相手待ち」に | LLM が自分の名前を第三者と解釈 | `me.txt` |
 | ノートが文字起こしで埋まる | 全文をノートに直接書いていた | `transcripts/` へ分離 |
 | GUI から実行すると動かない | PATH が最小／マイク権限／ロケール | PATH明示・Terminal経由・Python処理 |
+| Terminal のウィンドウが録音のたびに溜まる | 毎回 `do script` で新しく開いていた | 録音用の1枚を id で覚えて使い回す |
 | 録音フォルダがディスクを圧迫 | wav を消す仕組みがなかった | 文字起こし済み・7日より前を SwiftBar が1日1回消す |
 
 ## 10. 現状の弱い所

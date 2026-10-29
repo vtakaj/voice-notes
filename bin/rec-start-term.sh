@@ -2,7 +2,50 @@
 # SwiftBarメニュー用: 録音の実体(rec-start.sh)を Terminal 経由で起動する。
 # 理由: SwiftBarが直接spawnするffmpegは孫プロセスのCLIでマイク権限を取れない。
 #   Terminal(マイク許可済み・前面GUIアプリ)に実行させると責任プロセスになり録音できる。
+#
+# ウィンドウは 1 枚を使い回す。毎回 do script で新しく開くと録音のたびに 1 枚ずつ溜まるため、
+# 開いたウィンドウの id を覚えておき、次回はそこに流す。閉じられていたり別の作業で
+# 塞がっていたりしたら新しく開いて覚え直す。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
-# パスは Terminal 側のシェルが解釈する。空白を含んでも壊れないよう ' ' で囲む。
-osascript -e "tell application \"Terminal\" to do script \"'$ROOT/bin/rec-start.sh'\"" >/dev/null 2>&1
+WIN_ID_FILE="${REC_TERM_WINDOW:-/tmp/rec-term-window}"
+/usr/bin/osascript - "$ROOT/bin/rec-start.sh" "$WIN_ID_FILE" >/dev/null 2>&1 <<'APPLESCRIPT'
+on run argv
+  -- パスは Terminal 側のシェルが解釈する。空白を含んでも壊れないよう ' ' で囲む。
+  set cmd to "'" & (item 1 of argv) & "'"
+  set id_file to item 2 of argv
+  set wid to do shell script "cat " & quoted form of id_file & " 2>/dev/null || echo 0"
+  tell application "Terminal"
+    set reused to false
+    try
+      set w to window id (wid as integer)
+      -- 閉じたウィンドウも id の一覧にしばらく残る（visible が false になる）ので、表示中のものだけ使う
+      if (visible of w) and not (busy of selected tab of w) then
+        do script cmd in w
+        set reused to true
+      end if
+    end try
+    if not reused then
+      -- 新しく開いたウィンドウを id の差分で見つける（front window は新しいものを指さないことがある）
+      set known to id of windows
+      do script cmd
+      -- 開いた直後は一覧に出ていないことがあるので、現れるまで少し待つ
+      set found to false
+      repeat 20 times
+        set ids to id of windows
+        repeat with i in ids
+          set i to contents of i
+          if i is not in known then
+            set custom title of selected tab of window id i to "🎙 voice-notes 録音"
+            do shell script "echo " & i & " > " & quoted form of id_file
+            set found to true
+            exit repeat
+          end if
+        end repeat
+        if found then exit repeat
+        delay 0.1
+      end repeat
+    end if
+  end tell
+end run
+APPLESCRIPT

@@ -131,7 +131,7 @@ config.sh      置き場所・入力デバイス・使うモデル。外部パ�
 bin/           実行エントリ
   rec-start.sh          録音開始（デバイス名→index解決、出力を録音用に切替、ffmpeg×2）
   rec-stop.sh           停止 → process-audio.sh
-  rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため）
+  rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため。ウィンドウは1枚を使い回す）
   rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
   mic-watch.sh          どのアプリがマイクを使っているかを統合ログから見張り、状態ファイルに書く
   auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）

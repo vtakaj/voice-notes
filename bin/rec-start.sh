@@ -61,11 +61,18 @@ mkdir -p "$REC_DIR"
 echo "$BASE" > /tmp/rec-current
 
 # マイクとBlackHoleを別々に単一デバイス録音（16kHz mono）
-ffmpeg -hide_banner -loglevel warning -thread_queue_size 8192 \
-  -f avfoundation -i ":$MIC" -ac 1 -ar 16000 "${BASE}_mic.wav" >/tmp/rec-ffmpeg-mic.log 2>&1 &
+#   ffmpeg は Terminal の tty から切り離して（新しいセッションで）起動する。
+#   SwiftBar 経由のときは Terminal の録音用ウィンドウ（rec-start-term.sh が使い回す）の中で動く。
+#   tty に紐づいたままだと、そのウィンドウを閉じたときに巻き添えで止まる／
+#   「プロセスを終了しますか」と聞かれる。切り離しておけば閉じても録音は続く。
+#   マイク権限の責任プロセスは Terminal のまま（setsid では変わらない。実測で確認済み）。
+#   macOS に setsid コマンドは無いので perl で代用する。停止は rec-stop.sh が PID へ SIGINT を送る。
+detach() { /usr/bin/perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die "exec: $!"' -- "$@"; }
+detach ffmpeg -hide_banner -loglevel warning -nostdin -thread_queue_size 8192 \
+  -f avfoundation -i ":$MIC" -ac 1 -ar 16000 "${BASE}_mic.wav" </dev/null >/tmp/rec-ffmpeg-mic.log 2>&1 &
 MPID=$!
-ffmpeg -hide_banner -loglevel warning -thread_queue_size 8192 \
-  -f avfoundation -i ":$BH" -ac 1 -ar 16000 "${BASE}_sys.wav" >/tmp/rec-ffmpeg-sys.log 2>&1 &
+detach ffmpeg -hide_banner -loglevel warning -nostdin -thread_queue_size 8192 \
+  -f avfoundation -i ":$BH" -ac 1 -ar 16000 "${BASE}_sys.wav" </dev/null >/tmp/rec-ffmpeg-sys.log 2>&1 &
 SPID=$!
 
 printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
