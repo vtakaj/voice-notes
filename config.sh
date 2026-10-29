@@ -72,7 +72,7 @@ export REC_AUTO_MARK="${REC_AUTO_MARK:-/tmp/rec-auto}"
 # SwiftBar が 1 日 1 回それを裏で呼ぶ（手でも bin/cleanup-recordings.sh --dry-run で確認できる）。
 #   文字起こし済みの録音 … REC_KEEP_DAYS 日より前のものを消す（0 で片付けを止める）
 #   文字起こしが無い録音 … 処理に失敗したか無音で飛ばしたもの。REC_KEEP_DAYS_UNPROCESSED 日より前なら消す
-export REC_KEEP_DAYS="${REC_KEEP_DAYS:-14}"
+export REC_KEEP_DAYS="${REC_KEEP_DAYS:-7}"
 export REC_KEEP_DAYS_UNPROCESSED="${REC_KEEP_DAYS_UNPROCESSED:-60}"
 # 何をいつ消したかの記録。消した後で「あの録音どこ？」となったときに辿れるよう、/tmp ではなく残す。
 export REC_CLEANUP_LOG="${REC_CLEANUP_LOG:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup.log}"

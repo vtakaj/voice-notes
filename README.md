@@ -58,7 +58,7 @@ bin/mic-watch.sh                       # 監視だけ手で動かす（状態は
 
 録音の wav は 1 時間の会議で mic+sys 合わせて 230MB ほどになり、放っておくとディスクを
 食いつぶす。文字起こしは vault の `transcripts/` に残るので、wav は処理し直すときにしか要らない。
-そこで、**文字起こし済みの録音は 14 日より前のものを自動で消す**。
+そこで、**文字起こし済みの録音は 7 日より前のものを自動で消す**。
 
 - SwiftBar のプラグインが 1 日 1 回、裏で `bin/cleanup-recordings.sh` を呼ぶ。
   メニューの「🧹 古い録音を片付ける」から今すぐ走らせることもでき、前回の結果がその下に出る。
@@ -72,7 +72,7 @@ bin/mic-watch.sh                       # 監視だけ手で動かす（状態は
 ```sh
 bin/cleanup-recordings.sh --dry-run   # 何を消すかを見るだけ
 bin/cleanup-recordings.sh             # 今すぐ消す
-REC_KEEP_DAYS=7 bin/cleanup-recordings.sh   # 一時的に 7 日で消す
+REC_KEEP_DAYS=14 bin/cleanup-recordings.sh  # 一時的に 14 日まで残す
 ```
 
 日数を変えるなら `config.sh` の `REC_KEEP_DAYS`（0 で片付けを止める）。
@@ -111,7 +111,7 @@ lib/terms.py --prompt                 # 要約プロンプトに差し込まれ�
 | `YOMIYASU_TIMEOUT` | 900 | 推敲の打ち切り秒数。超えたら推敲前の要約を使う |
 | `AUTO_REC_APPS` | `com.microsoft.teams2` | 自動録音の対象アプリ（bundle id、空白区切り） |
 | `AUTO_REC_STOP_GRACE` | 20 | 対象アプリがマイクを手放してから録音を止めるまでの秒数 |
-| `REC_KEEP_DAYS` | 14 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
+| `REC_KEEP_DAYS` | 7 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
 | `REC_KEEP_DAYS_UNPROCESSED` | 60 | 文字起こしが無い録音を何日残すか |
 
 ```sh
