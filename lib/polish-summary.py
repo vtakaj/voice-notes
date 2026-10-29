@@ -34,6 +34,7 @@ import time
 _LIB = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, _LIB)
 import summarize  # noqa: E402  validate / sanitize を共有する
+import terms      # noqa: E402  検証前の機械置換（summarize.emit と同じ保険）
 
 STATS = '--stats' in sys.argv
 ENABLED = os.environ.get('YOMIYASU', '1') != '0'
@@ -154,7 +155,9 @@ def polish(original):
         log(f'  ⚠ {DST_NAME} が書かれませんでした ({sec:.0f}秒)。推敲前の要約を使います')
         report(r.stdout)
         return None
-    polished = summarize.sanitize(open(dst, encoding='utf-8').read())
+    # summarize.py の emit() と同じく、既知の誤表記は機械置換で吸収してから検証する。
+    # 推敲で「セキュリティー」のような表記ゆれが入っただけで推敲全体を捨てないため。
+    polished = terms.apply(summarize.sanitize(open(dst, encoding='utf-8').read()))
     problems = check(original, polished)
     if problems:
         log(f'  ⚠ 推敲後の検証に落ちました ({sec:.0f}秒): ' + '／'.join(problems))

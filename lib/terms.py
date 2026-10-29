@@ -118,17 +118,24 @@ def find_leftovers(text, terms=None):
     """要約に残っている既知の誤表記を返す。
 
     文脈依存(? 印)の語は、正しい意味で使われている可能性があるので対象外。
+
+    カタカナのゆれ吸収（norm_kana + near）で探すとき、**正しい表記そのもの**は
+    誤表記と見なさない。「セキュリティー→セキュリティ」のように長音や促音だけが
+    違う組は、ゆれを吸収すると両者が同じ形（セキリテ）になり、正しく書けている
+    要約まで「誤認識が残っている」と判定して作り直しと推敲の棄却を繰り返していた。
     """
     terms = load() if terms is None else terms
     hit = []
     kana_runs = re.findall(r'[ァ-ヶー・]{2,}', text)
     for right, wrongs, _amb, _note in terms:
+        nr = norm_kana(right)
         for w in wrongs:
             if w in text:
                 hit.append((w, right))
             elif is_kana(w) and len(w) >= 4:
                 t = norm_kana(w)
-                if any(near(norm_kana(k), t) for k in kana_runs):
+                if any(near(norm_kana(k), t) and k != right and norm_kana(k) != nr
+                       for k in kana_runs):
                     hit.append((w, right))
     return hit
 
