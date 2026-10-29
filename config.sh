@@ -64,3 +64,17 @@ export MIC_WATCH_PID="${MIC_WATCH_PID:-/tmp/mic-watch-pid}"
 export MIC_WATCH_LOG="${MIC_WATCH_LOG:-/tmp/mic-watch.log}"
 # 「いまの録音は自動で始めた」という印。自動停止はこの印がある録音にだけ働く。
 export REC_AUTO_MARK="${REC_AUTO_MARK:-/tmp/rec-auto}"
+
+# --- 古い録音の片付け ---
+# 録音(wav)は 16kHz mono でも 1 時間あたり mic+sys で 230MB ほどになり、放っておくと
+# ディスクを食いつぶす。文字起こし（$VAULT/transcripts/）が残っていれば wav は
+# 処理し直すときにしか要らないので、bin/cleanup-recordings.sh が古いものを消す。
+# SwiftBar が 1 日 1 回それを裏で呼ぶ（手でも bin/cleanup-recordings.sh --dry-run で確認できる）。
+#   文字起こし済みの録音 … REC_KEEP_DAYS 日より前のものを消す（0 で片付けを止める）
+#   文字起こしが無い録音 … 処理に失敗したか無音で飛ばしたもの。REC_KEEP_DAYS_UNPROCESSED 日より前なら消す
+export REC_KEEP_DAYS="${REC_KEEP_DAYS:-14}"
+export REC_KEEP_DAYS_UNPROCESSED="${REC_KEEP_DAYS_UNPROCESSED:-60}"
+# 何をいつ消したかの記録。消した後で「あの録音どこ？」となったときに辿れるよう、/tmp ではなく残す。
+export REC_CLEANUP_LOG="${REC_CLEANUP_LOG:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup.log}"
+# 前回いつ走ったかと、その結果の 1 行。SwiftBar が「今日はもう走ったか」の判断とメニュー表示に使う。
+export REC_CLEANUP_LAST="${REC_CLEANUP_LAST:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup-last}"

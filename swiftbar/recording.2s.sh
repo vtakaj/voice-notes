@@ -83,6 +83,19 @@ else
   [ "$WATCH" -eq 1 ] && kill "$WPID" 2>/dev/null
 fi
 
+# --- 古い録音の片付け（1日1回）---
+#   bin/cleanup-recordings.sh が「文字起こし済みで REC_KEEP_DAYS 日より前」の wav を消す。
+#   launchd を足さず、すでに動いているこのプラグインから裏に投げる（監視の起動と同じ流儀）。
+#   前回いつ走ったかは REC_CLEANUP_LAST の更新時刻。片付け側が走り始めに触るので、
+#   途中で落ちても 2 秒ごとに呼び直すことはない。
+if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
+  CLEAN_AT=$(stat -f %m "$REC_CLEANUP_LAST" 2>/dev/null || echo 0)
+  if [ $((NOW - CLEAN_AT)) -ge 86400 ]; then
+    nohup "$BIN/cleanup-recordings.sh" >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+  fi
+fi
+
 if [ "$REC" -eq 1 ]; then
   CUR="$(cat /tmp/rec-current 2>/dev/null)"
   REC_ID="$(basename "${CUR:-}")"
@@ -177,5 +190,11 @@ fi
 
 echo "---"
 echo "📁 録音フォルダを開く | bash=\"/usr/bin/open\" param1=\"$REC_DIR\" terminal=false"
+if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
+  echo "🧹 古い録音を片付ける（文字起こし済み・${REC_KEEP_DAYS}日より前） | bash=\"$BIN/cleanup-recordings.sh\" terminal=false refresh=true"
+  if [ -s "$REC_CLEANUP_LAST" ]; then echo "--前回: $(head -1 "$REC_CLEANUP_LAST") | size=11 color=gray"
+  else echo "--まだ走っていない | size=11 color=gray"; fi
+  echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$REC_CLEANUP_LOG\" terminal=false"
+fi
 echo "📝 今日のノートを開く | bash=\"/usr/bin/open\" param1=\"$VAULT/daily_notes\" terminal=false"
 echo "🔄 表示を更新 | refresh=true"

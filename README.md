@@ -54,6 +54,29 @@ bin/auto-rec-toggle.sh on|off|status   # メニューを使わずに切り替え
 bin/mic-watch.sh                       # 監視だけ手で動かす（状態は /tmp/mic-watch-state に出る）
 ```
 
+### 古い録音を自動で片付ける
+
+録音の wav は 1 時間の会議で mic+sys 合わせて 230MB ほどになり、放っておくとディスクを
+食いつぶす。文字起こしは vault の `transcripts/` に残るので、wav は処理し直すときにしか要らない。
+そこで、**文字起こし済みの録音は 14 日より前のものを自動で消す**。
+
+- SwiftBar のプラグインが 1 日 1 回、裏で `bin/cleanup-recordings.sh` を呼ぶ。
+  メニューの「🧹 古い録音を片付ける」から今すぐ走らせることもでき、前回の結果がその下に出る。
+- 「いつの録音か」はファイル名（`YYYYmmdd-HHMMSS`）で決める。文字起こし済みかどうかは
+  `transcripts/` に同じ日時で始まるファイルがあるかで決める。
+- 文字起こしが無い録音（処理に失敗した、無音で飛ばした）は消さずに「保留」と出し、
+  60 日より前になったら消す。`--dry-run` で何が保留されているか分かる。
+- 消すのは `$REC_DIR` 直下の録音ファイルだけ。サブフォルダや別名のファイル、録音中のファイルには触らない。
+- 何をいつ消したかは `~/.config/voice-notes/cleanup.log` に残る。
+
+```sh
+bin/cleanup-recordings.sh --dry-run   # 何を消すかを見るだけ
+bin/cleanup-recordings.sh             # 今すぐ消す
+REC_KEEP_DAYS=7 bin/cleanup-recordings.sh   # 一時的に 7 日で消す
+```
+
+日数を変えるなら `config.sh` の `REC_KEEP_DAYS`（0 で片付けを止める）。
+
 ### 手で動かす
 
 ```sh
@@ -88,6 +111,8 @@ lib/terms.py --prompt                 # 要約プロンプトに差し込まれ�
 | `YOMIYASU_TIMEOUT` | 900 | 推敲の打ち切り秒数。超えたら推敲前の要約を使う |
 | `AUTO_REC_APPS` | `com.microsoft.teams2` | 自動録音の対象アプリ（bundle id、空白区切り） |
 | `AUTO_REC_STOP_GRACE` | 20 | 対象アプリがマイクを手放してから録音を止めるまでの秒数 |
+| `REC_KEEP_DAYS` | 14 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
+| `REC_KEEP_DAYS_UNPROCESSED` | 60 | 文字起こしが無い録音を何日残すか |
 
 ```sh
 VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
@@ -111,6 +136,7 @@ bin/           実行エントリ
   mic-watch.sh          どのアプリがマイクを使っているかを統合ログから見張り、状態ファイルに書く
   auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）
   process-audio.sh      文字起こし→補正→要約→ノート追記。本体
+  cleanup-recordings.sh 古い録音(wav)を消す。SwiftBar が1日1回呼ぶ（--dry-run で確認だけ）
   suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
 lib/           部品
@@ -241,6 +267,8 @@ $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 /tmp/mic-watch.log     監視のログ（マイク使用の変化が1行ずつ残る）
 /tmp/auto-rec.log      自動開始・停止の判断ログ（何を根拠に動いたか）
 ~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
+~/.config/voice-notes/cleanup.log    古い録音を消した記録（何をいつ消したか）
+~/.config/voice-notes/cleanup-last   前回の片付けの日時と結果。SwiftBar が「今日はもう走ったか」の判断に使う
 
 ~/.cache/voice-notes/yomiyasu/   推敲の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
                                  yomiyasu の検査記録(.yomiyasu/)。毎回消してから使う
