@@ -252,7 +252,23 @@ t = re.sub(r"[\[\]#^|\\/:*?\"<>]", "_", e["TITLE"]).strip() or "録音メモ"
 hhmm = e["START"].replace(":", "")
 print("_".join([e["DATE"], hhmm, t]))')
 TR_FILE="$TR_DIR/$TR_NAME.md"
+
+# 3b) タグを決める（lib/tags.py）
+#   あとで同じ案件・同じ話題の録音をまとめて引けるよう、文字起こしノートの
+#   フロントマターにタグを付ける。付けるのは辞書（data/tags.tsv）にあるタグだけで、
+#   要約とタイトルから選ぶ（生の文字起こしは誤認識が多いので見ない）。
+#   tags.py が失敗しても TAG_BASE だけは付けて、ノートの書き出しは止めない。
+TAGS=$(printf '%s\n' "$SUMMARY" | "$LIB/tags.py" --pick --stats --title "$TITLE" --source "$TR_NAME" | strip_ansi) || true
+[ -z "$TAGS" ] && TAGS="$TAG_BASE"
+echo "タグ: $(printf '%s' "$TAGS" | tr '\n' ' ')"
+
 {
+  if [ -n "$TAGS" ]; then
+    echo "---"
+    echo "tags:"
+    printf '%s\n' "$TAGS" | sed 's/^/  - /'
+    echo "---"
+  fi
   echo "# $TITLE"
   echo ""
   echo "[[$DATE]] $TIME_RANGE の録音メモの全文文字起こし。"

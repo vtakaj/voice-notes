@@ -48,6 +48,13 @@ export SUM_MODEL="${SUM_MODEL:-gemma4:latest}"
 export YOMIYASU="${YOMIYASU:-1}"
 export YOMIYASU_MODEL="${YOMIYASU_MODEL:-sonnet}"   # 推敲は定型作業。高いモデルは要らない
 
+# --- 文字起こしノートのタグ ---
+# 文字起こしノート（transcripts/）のフロントマターに付けるタグ。lib/tags.py が要約から選ぶ。
+# 付けてよいタグは辞書 data/tags.tsv に書く（書き方は data/tags.tsv.example）。
+export TAG_BASE="${TAG_BASE:-文字起こし}"   # すべてのノートに付けるタグ
+export TAG_LLM="${TAG_LLM:-1}"              # 0 にすると LLM に選ばせず、キーワードが出てきたタグだけ付ける
+export TAG_MAX="${TAG_MAX:-3}"              # LLM が選べる上限。キーワードで付く分は数えない
+
 # --- 通話アプリに合わせた自動録音 ---
 # macOS が「どのアプリがマイクを使っているか」を統合ログに書くのを bin/mic-watch.sh が
 # 監視し、ここに挙げたアプリ（bundle id、空白区切り）がマイクを使い始めたら録音を開始、

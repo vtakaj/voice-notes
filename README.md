@@ -16,6 +16,8 @@ Obsidian のデイリーノートに追記する。メニューバー（SwiftBar
 - 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
   この2系統を別々に文字起こしするので、**話者が「自分／相手」に分かれる**。
 - 相手側は何人いても全員「相手」にまとまる（マイク以外は区別できないため）。
+- 全文文字起こしのノートには、要約から選んだ**タグ**（案件・顧客・話題・会議の種別）が付く。
+  付けてよいタグは辞書 `data/tags.tsv` で決める。
 
 詳しい設計と、そうなっている理由は [docs/architecture.md](docs/architecture.md) に書いてある。
 
@@ -89,6 +91,10 @@ cat transcript.txt | lib/summarize.py --stats        # 要約だけ
 cat summary.md | lib/polish-summary.py --stats       # yomiyasu での推敲だけ
 lib/terms.py                          # 用語集の一覧
 lib/terms.py --prompt                 # 要約プロンプトに差し込まれる文面
+cat summary.md | lib/tags.py --pick --title タイトル --stats   # タグ選びだけ
+lib/tags.py                           # タグ辞書の一覧
+lib/tags.py --candidates              # 辞書に無いタグの候補（LLM が挙げた回数の多い順）
+bin/retag-notes.sh                    # 過去の文字起こしノートにタグを付け直す（プレビュー。--apply で書き込む）
 ```
 
 `~/bin/` に同名の symlink があるので、`~/bin/rec-stop.sh` のような従来の呼び方もそのまま使える。
@@ -109,6 +115,9 @@ lib/terms.py --prompt                 # 要約プロンプトに差し込まれ�
 | `YOMIYASU` | 1 | 要約を Claude の yomiyasu スキルで推敲する。**要約の本文を Anthropic の API に送る**。0 で止める |
 | `YOMIYASU_MODEL` | `sonnet` | 推敲に使う Claude のモデル |
 | `YOMIYASU_TIMEOUT` | 900 | 推敲の打ち切り秒数。超えたら推敲前の要約を使う |
+| `TAG_BASE` | `文字起こし` | すべての文字起こしノートに付けるタグ |
+| `TAG_LLM` | 1 | タグを LLM にも選ばせる。0 にするとキーワードが出てきたタグだけ付ける |
+| `TAG_MAX` | 3 | LLM が選べるタグの上限。キーワードで付く分は数えない |
 | `AUTO_REC_APPS` | `com.microsoft.teams2` | 自動録音の対象アプリ（bundle id、空白区切り） |
 | `AUTO_REC_STOP_GRACE` | 20 | 対象アプリがマイクを手放してから録音を止めるまでの秒数 |
 | `REC_KEEP_DAYS` | 7 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
@@ -139,11 +148,13 @@ bin/           実行エントリ
   cleanup-recordings.sh 古い録音(wav)を消す。SwiftBar が1日1回呼ぶ（--dry-run で確認だけ）
   suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
+  retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
 lib/           部品
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
   polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
   terms.py              用語集の読み込みと適用（summarize.py が import する）
+  tags.py               文字起こしノートに付けるタグを要約から選ぶ（辞書にあるタグだけ）
   build-whisper-prompt.sh  vocab.txt → whisper の初期プロンプト
 data/          辞書とプロンプト
 docs/          設計ドキュメント
@@ -172,18 +183,43 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 | `vocab-ignore.txt` | 候補探し | 「これは誤認識ではない」と判断済みの語。提案から除くため |
 | `corrections.tsv` | 候補探し | **現在どこにも適用されていない**（※下記「既知の問題」） |
 | `me.txt` | 要約時 | 会議で自分がどう呼ばれるか。自分のタスクを「相手待ち」に振り分けさせないため |
+| `tags.tsv` | 要約後 | 文字起こしノートに付けてよいタグと、その手がかりになるキーワード |
 
-このうち `noise.tsv` 以外の 5 つには顧客名や人名が入るので、**git には入れない**（`.gitignore` 済み）。
+このうち `noise.tsv` 以外の 6 つには顧客名や人名が入るので、**git には入れない**（`.gitignore` 済み）。
 代わりに架空の例を入れた `*.example` を置いてあるので、使い始めるときに複製して自分の会議に合わせて育てる。
 `whisper-prompt.txt` は `vocab.txt` から生成されるファイルで、これも git には入れない。
 
 ```sh
-for f in terms.tsv me.txt vocab.txt vocab-ignore.txt corrections.tsv; do
+for f in terms.tsv me.txt vocab.txt vocab-ignore.txt corrections.tsv tags.tsv; do
   [ -f "data/$f" ] || cp "data/$f.example" "data/$f"
 done
 ```
 
-辞書が無くても動く（用語の正規化と自分の呼ばれ方の扱いが効かなくなるだけ）。
+辞書が無くても動く（用語の正規化と自分の呼ばれ方の扱いが効かなくなり、
+タグは `文字起こし` だけになる）。
+
+### タグ（tags.tsv）
+
+タグは「あとで同じ案件・同じ話題の録音をまとめて引く」ために付ける。
+表記がゆれると引けなくなるので、**ノートに書くのは `tags.tsv` に登録したタグだけ**にしている。
+
+```
+タグ <TAB> キーワード（カンマ区切り） <TAB> 補足
+efTIP	EFTIP	自社商品
+?定例		毎週・隔週などの定例会議
+```
+
+- タグ名かキーワードが要約かタイトルに出てきたら、そのタグが付く（固有名詞向き）。
+- それとは別に、LLM が一覧を見て主題に合うタグを最大 `TAG_MAX` 個選ぶ。補足は LLM が読む。
+- 先頭に `?` を付けた語は機械的には探さず、LLM の判断だけに任せる。
+  「定例」「テスト」のように、語が出てきただけでは付けたくないタグに使う。
+- LLM が「一覧に無いが主題になっている」と見た語は、ノートには書かず
+  `data/tag-candidates.tsv` に貯まる。`lib/tags.py --candidates` で回数の多い順に見て、
+  何度も挙がる語を `tags.tsv` へ足す。足したら `bin/retag-notes.sh` で過去のノートにも効かせる。
+
+`bin/retag-notes.sh` が書き換えるのはフロントマターの `tags` だけで、
+辞書に無いタグ（手で足したもの）は残す。書き込む前に vault の
+`.transcripts_backup_<日時>/` へ元のファイルを退避する。
 
 **文字起こし本文は書き換えない**という方針になっている。生の記録として残し、
 用語の正規化は要約を作るときに文脈込みで行う。
@@ -253,7 +289,8 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 
 ```
 $VAULT/daily_notes/YYYY-MM-DD.md     要約の追記先（録音を開始した日のノート）
-$VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし
+$VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし（フロントマターにタグ）
+data/tag-candidates.tsv                          辞書に無いタグの候補（日付・候補・ノート名）
 $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 
 /tmp/rec-pid           録音中の ffmpeg の PID（mic/sys の2行）

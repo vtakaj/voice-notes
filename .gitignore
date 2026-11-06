@@ -11,3 +11,6 @@ data/vocab-ignore.txt
 data/corrections.tsv
 # vocab.txt から lib/build-whisper-prompt.sh が生成する
 data/whisper-prompt.txt
+data/tags.tsv
+# lib/tags.py が貯める、辞書に無いタグの候補
+data/tag-candidates.tsv
