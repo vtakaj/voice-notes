@@ -127,6 +127,7 @@ bin/retag-notes.sh                    # 過去の文字起こしノートにタ�
 VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
 SUM_MODEL=qwen2.5:7b bin/rec-stop.sh
 YOMIYASU=0 bin/rec-stop.sh       # 推敲を飛ばし、何も外部に送らない
+BLEED_DEDUP=0 bin/rec-stop.sh    # スピーカーで聞いていても、漏れ込みの除去を掛けない
 ```
 
 推敲は `claude` コマンドが見つからない・失敗した・時間切れ・推敲後の本文が検証に落ちた、
@@ -152,6 +153,7 @@ bin/           実行エントリ
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
+  dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
   polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
@@ -296,6 +298,7 @@ $VAULT/daily_notes/YYYY-MM-DD.md     要約の追記先（録音を開始した�
 $VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし（フロントマターにタグ）
 data/tag-candidates.tsv                          辞書に無いタグの候補（日付・候補・ノート名）
 $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
+$REC_DIR/YYYYmmdd-HHMMSS_out.txt                 録音開始時の出力デバイス名（漏れ込みの除去を掛けるかの判断に使う）
 
 /tmp/rec-pid           録音中のプロセスの PID（mic/sys の2行）
 /tmp/rec-audio-*.log   録音プログラムのログ（録れた長さと、無音で埋めた欠落。mic/sys）

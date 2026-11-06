@@ -67,6 +67,7 @@ for f in "$REC_DIR"/*.wav; do
   size=$(stat -f %z "$f" 2>/dev/null || echo 0)
   if [ "$DRY" -eq 0 ]; then
     rm -f "$f" || { log "失敗 $name を消せませんでした"; continue; }
+    rm -f "$REC_DIR/${id}_out.txt"     # rec-start.sh が残した出力デバイス名。wav と一緒に片付ける
   fi
   log "削除 $name $(mb "$size")（$why）"
   n_del=$((n_del + 1)); b_del=$((b_del + size))

@@ -55,6 +55,15 @@ export SUM_MODEL="${SUM_MODEL:-gemma4:latest}"
 export YOMIYASU="${YOMIYASU:-1}"
 export YOMIYASU_MODEL="${YOMIYASU_MODEL:-sonnet}"   # 推敲は定型作業。高いモデルは要らない
 
+# --- 相手の声の漏れ込みの除去 ---
+# スピーカーで聞いていると相手の声がマイクにも入り、同じ発言が「自分」としても文字起こしされる。
+# lib/dedup-bleed.py が、同じ時間帯の「相手」と同じ文を「自分」から落とす。
+#   auto … 録音開始時の出力デバイス名が BLEED_OUTPUTS（grep -E）に合う録音にだけ掛ける（既定）
+#   1    … 出力に関係なく掛ける / 0 … 掛けない
+# ヘッドホンでは漏れないので掛けない（実測: mic と sys の相関がスピーカー 0.5、Shokz 0.02）。
+BLEED_DEDUP="${BLEED_DEDUP:-auto}"
+BLEED_OUTPUTS="${BLEED_OUTPUTS:-スピーカー|Mac と BlackHole}"
+
 # --- 文字起こしノートのタグ ---
 # 文字起こしノート（transcripts/）のフロントマターに付けるタグ。lib/tags.py が要約から選ぶ。
 # 付けてよいタグは辞書 data/tags.tsv に書く（書き方は data/tags.tsv.example）。

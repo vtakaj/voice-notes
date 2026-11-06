@@ -77,6 +77,9 @@ fi
 BASE="$REC_DIR/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$REC_DIR"
 echo "$BASE" > /tmp/rec-current
+# いま音を聞いているデバイスを録音と一緒に残す。process-audio.sh が、スピーカーで聞いていた
+# 録音にだけ「漏れ込みの除去」を掛けるのに使う。後日まとめ直すときにも要るので /tmp には置かない。
+printf '%s\n' "$PREV_OUT" > "${BASE}_out.txt"
 
 # マイクとBlackHoleを別々に単一デバイス録音（16kHz mono）
 #   録音プロセスは Terminal の tty から切り離して（新しいセッションで）起動する。

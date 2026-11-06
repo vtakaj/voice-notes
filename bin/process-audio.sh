@@ -100,9 +100,12 @@ TRANSCRIPT=""
 if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
   # === 話者別（Lv1）: mic=自分 / sys=相手 を別々に文字起こしして時系列統合 ===
   SEG=/tmp/rec-seg.tsv; : > "$SEG"
+  # トラックごとの結果。無音で飛ばしたトラックに前回の中身が残らないよう、先に空にする。
+  : > /tmp/rec-seg-mic.tsv; : > /tmp/rec-seg-sys.tsv
   USED=0
 
-  # 1ファイル分を処理して SEG に「offset(ms)<TAB>話者<TAB>text」を追記
+  # 1ファイル分を処理して /tmp/rec-seg-<キー>.tsv に
+  # 「開始(ms)<TAB>話者<TAB>text<TAB>終了(ms)」を書く（終了は漏れ込みの判定で使う）
   process_one() { # 話者ラベル キー ファイル
     local SPK="$1" KEY="$2" F="$3"
     [ -f "$F" ] || return 0
@@ -115,7 +118,7 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     #   統合後だと相手の発言が間に挟まって「連続」でなくなり畳めないので、
     #   時系列に混ぜる前のここで落とす。句読点・空白の違いは無視して比較する。
     jq -r --arg spk "$SPK" \
-      '.transcription[] | "\(.offsets.from)\t\($spk)\t\(.text|gsub("^\\s+|\\s+$";""))"' \
+      '.transcription[] | "\(.offsets.from)\t\($spk)\t\(.text|gsub("^\\s+|\\s+$";""))\t\(.offsets.to)"' \
       "$PFX.json" \
       | awk -F'\t' 'NF>=3 && $3!=""' \
       | awk -F'\t' '{ k=$3; gsub(/[ 　、。,.!?！？]/,"",k); if (k!=prev) print; prev=k }' \
@@ -127,7 +130,6 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
       # 全角文字の直前の変数は ${} で閉じる（$RAW→ だと変数名が壊れる）
       echo "  ⚠ $SPK: ${RAW}→${KEPT} セグメント。同じ文の繰り返しが多く、whisperが暴走した可能性があります"
     fi
-    cat "/tmp/rec-seg-$KEY.tsv" >> "$SEG"
     USED=1
   }
 
@@ -139,6 +141,31 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
     exit 0
   fi
+
+  # --- 相手の声の漏れ込みを「自分」から落とす（lib/dedup-bleed.py）---
+  #   スピーカーで聞いていると相手の声がマイクにも入り、同じ発言が「自分」としても
+  #   文字起こしされる（実測で「自分」の行の76%がこの重複だった）。
+  #   掛けるのはスピーカーで聞いていた録音だけ。ヘッドホンでは漏れないので、
+  #   相手の言葉を復唱した自分の発言を誤って落とす危険だけが残るため。
+  #   出力デバイスは rec-start.sh が <BASE>_out.txt に残している。無ければ掛けない。
+  #   出力に関係なく掛けたい時: BLEED_DEDUP=1 bin/process-audio.sh <BASE>（0 で常に掛けない）
+  OUT_NAME=$(head -1 "${ARG}_out.txt" 2>/dev/null || true)
+  case "$BLEED_DEDUP" in
+    1) DO_DEDUP=1 ;;
+    0) DO_DEDUP=0 ;;
+    *) DO_DEDUP=0
+       if [ -n "$OUT_NAME" ] && printf '%s' "$OUT_NAME" | grep -Eq "$BLEED_OUTPUTS"; then DO_DEDUP=1; fi ;;
+  esac
+  if [ "$DO_DEDUP" != "1" ]; then
+    echo "漏れ込みの除去: 掛けない（出力: ${OUT_NAME:-不明}）"
+  elif [ -s /tmp/rec-seg-mic.tsv ] && [ -s /tmp/rec-seg-sys.tsv ]; then
+    if "$LIB/dedup-bleed.py" --stats /tmp/rec-seg-mic.tsv /tmp/rec-seg-sys.tsv > /tmp/rec-seg-mic.kept.tsv; then
+      mv /tmp/rec-seg-mic.kept.tsv /tmp/rec-seg-mic.tsv
+    else
+      echo "⚠ 漏れ込みの除去に失敗したため、除去せずに続行します"
+    fi
+  fi
+  cat /tmp/rec-seg-mic.tsv /tmp/rec-seg-sys.tsv > "$SEG"
 
   # 時系列に統合し、連続する同一話者はまとめて [mm:ss 話者] text 形式に
   TRANSCRIPT=$(sort -n -k1,1 -t$'\t' "$SEG" | awk -F'\t' '
