@@ -1,6 +1,6 @@
 #!/bin/bash
 # SwiftBarメニュー用: 録音の実体(rec-start.sh)を Terminal 経由で起動する。
-# 理由: SwiftBarが直接spawnするffmpegは孫プロセスのCLIでマイク権限を取れない。
+# 理由: SwiftBarが直接spawnする録音プロセスは孫プロセスのCLIでマイク権限を取れない。
 #   Terminal(マイク許可済み・前面GUIアプリ)に実行させると責任プロセスになり録音できる。
 #
 # ウィンドウは 1 枚を使い回す。毎回 do script で新しく開くと録音のたびに 1 枚ずつ溜まるため、

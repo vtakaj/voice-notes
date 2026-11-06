@@ -9,8 +9,8 @@ Obsidian のデイリーノートに追記する。メニューバー（SwiftBar
 
 ```
 🎤 マイク ─┐                                                      ┌→ daily_notes/YYYY-MM-DD.md（要約）
-           ├→ ffmpeg → whisper.cpp → Ollama → Claude(yomiyasu) ──┤
-🔊 BlackHole ┘  (録音)   (文字起こし)   (要約)      (推敲)          └→ transcripts/…md（全文文字起こし）
+           ├→ rec-audio → whisper.cpp → Ollama → Claude(yomiyasu) ──┤
+🔊 BlackHole ┘   (録音)     (文字起こし)   (要約)      (推敲)          └→ transcripts/…md（全文文字起こし）
 ```
 
 - 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
@@ -138,7 +138,8 @@ YOMIYASU=0 bin/rec-stop.sh       # 推敲を飛ばし、何も外部に送らな
 ```
 config.sh      置き場所・入力デバイス・使うモデル。外部パスはすべてここに集約
 bin/           実行エントリ
-  rec-start.sh          録音開始（デバイス名→index解決、出力を録音用に切替、ffmpeg×2）
+  rec-start.sh          録音開始（出力を録音用に切替、rec-audio×2。無ければビルドする）
+  rec-audio             ↑がビルドする録音プログラム（git には入れない）
   rec-stop.sh           停止 → process-audio.sh
   rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため。ウィンドウは1枚を使い回す）
   rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
@@ -150,6 +151,7 @@ bin/           実行エントリ
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
 lib/           部品
+  rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
   polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
@@ -232,7 +234,8 @@ efTIP	EFTIP	自社商品
 
 | | 用途 |
 |---|---|
-| ffmpeg | 録音と前処理 |
+| Xcode Command Line Tools (`swiftc`) | 録音プログラム `bin/rec-audio` のビルド（`xcode-select --install`）。無ければ ffmpeg で録る（音が約1割欠ける） |
+| ffmpeg | 前処理。録音プログラムが使えないときの代役 |
 | whisper.cpp (`whisper-cli`) | 文字起こし |
 | jq | whisper の JSON を読む |
 | switchaudio-osx (`SwitchAudioSource`) | 出力デバイスの自動切替 |
@@ -282,8 +285,9 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 ### 3. `REC_DIR` を変えると野良プロセスの検出が外れる
 
 `rec-start.sh` と `rec-stop.sh` が多重録音を防ぐために
-`pgrep -f "ffmpeg.*avfoundation.*recordings/"` というパターンを使っている。
-`config.sh` で `REC_DIR` をディレクトリ名ごと変える場合は、この2箇所も直す必要がある。
+`pgrep -f "(rec-audio|ffmpeg.*avfoundation).*recordings/"` というパターンを使っている
+（`config.sh` の `REC_PROC_PATTERN`）。
+`REC_DIR` をディレクトリ名ごと変える場合は、このパターンも直す必要がある。
 
 ## 出力先と一時ファイル
 
@@ -293,7 +297,9 @@ $VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし�
 data/tag-candidates.tsv                          辞書に無いタグの候補（日付・候補・ノート名）
 $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 
-/tmp/rec-pid           録音中の ffmpeg の PID（mic/sys の2行）
+/tmp/rec-pid           録音中のプロセスの PID（mic/sys の2行）
+/tmp/rec-audio-*.log   録音プログラムのログ（録れた長さと、無音で埋めた欠落。mic/sys）
+/tmp/rec-build.log     録音プログラムのビルドログ
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）

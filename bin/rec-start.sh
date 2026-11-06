@@ -4,9 +4,11 @@
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 #
-# 【方式】RecInput(機器セット)は使わない。マイクとBlackHoleを別々のffmpegで
+# 【方式】RecInput(機器セット)は使わない。マイクとBlackHoleを別々のプロセスで
 #   単一デバイス録音し（各々単一クロックで安定）、停止後に process-audio.sh が
 #   オフラインで合成する。機器セットの「無音病」を回避できる。
+#   録るのは bin/rec-audio（lib/rec-audio.swift）。ffmpeg の avfoundation 入力は
+#   音声バッファの約1割を取りこぼすので、録音には使わない（REC_ENGINE=ffmpeg で戻せる）。
 #
 # 入力デバイス名(MIC_NAME / SYS_NAME)は config.sh で設定する。
 
@@ -50,10 +52,26 @@ case "$OUT_DEV" in
 esac
 
 # 多重録音・野良プロセス防止
-if pgrep -f "ffmpeg.*avfoundation.*recordings/" >/dev/null 2>&1; then
+if pgrep -f "$REC_PROC_PATTERN" >/dev/null 2>&1; then
   echo "⚠ 既存の録音プロセスを停止します"
-  pkill -INT -f "ffmpeg.*avfoundation.*recordings/" 2>/dev/null
+  pkill -INT -f "$REC_PROC_PATTERN" 2>/dev/null
   sleep 1.5
+fi
+
+# --- 録音プログラム（bin/rec-audio）を用意する ---
+#   無いか、ソースより古ければ作り直す（初回は30秒ほどかかる。Xcode Command Line Tools が要る）。
+#   作れなかったら ffmpeg で録る。音は約1割欠けるが、録れないよりはよい。
+REC_BIN="${REC_BIN:-$ROOT/bin/rec-audio}"
+REC_SRC="$LIB/rec-audio.swift"
+if [ "$REC_ENGINE" != "ffmpeg" ] && { [ ! -x "$REC_BIN" ] || [ "$REC_SRC" -nt "$REC_BIN" ]; }; then
+  echo "🔨 録音プログラムをビルド中…"
+  if swiftc -O -o "$REC_BIN.tmp" "$REC_SRC" >/tmp/rec-build.log 2>&1 && mv "$REC_BIN.tmp" "$REC_BIN"; then
+    echo "   完了: $REC_BIN"
+  else
+    rm -f "$REC_BIN.tmp"
+    echo "⚠ ビルドに失敗しました（/tmp/rec-build.log）。ffmpeg で録音します（音が約1割欠けます）"
+    REC_ENGINE=ffmpeg
+  fi
 fi
 
 BASE="$REC_DIR/$(date +%Y%m%d-%H%M%S)"
@@ -61,20 +79,43 @@ mkdir -p "$REC_DIR"
 echo "$BASE" > /tmp/rec-current
 
 # マイクとBlackHoleを別々に単一デバイス録音（16kHz mono）
-#   ffmpeg は Terminal の tty から切り離して（新しいセッションで）起動する。
+#   録音プロセスは Terminal の tty から切り離して（新しいセッションで）起動する。
 #   SwiftBar 経由のときは Terminal の録音用ウィンドウ（rec-start-term.sh が使い回す）の中で動く。
 #   tty に紐づいたままだと、そのウィンドウを閉じたときに巻き添えで止まる／
 #   「プロセスを終了しますか」と聞かれる。切り離しておけば閉じても録音は続く。
 #   マイク権限の責任プロセスは Terminal のまま（setsid では変わらない。実測で確認済み）。
 #   macOS に setsid コマンドは無いので perl で代用する。停止は rec-stop.sh が PID へ SIGINT を送る。
 detach() { /usr/bin/perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die "exec: $!"' -- "$@"; }
-detach ffmpeg -hide_banner -loglevel warning -nostdin -thread_queue_size 8192 \
-  -f avfoundation -i ":$MIC" -ac 1 -ar 16000 "${BASE}_mic.wav" </dev/null >/tmp/rec-ffmpeg-mic.log 2>&1 &
-MPID=$!
-detach ffmpeg -hide_banner -loglevel warning -nostdin -thread_queue_size 8192 \
-  -f avfoundation -i ":$BH" -ac 1 -ar 16000 "${BASE}_sys.wav" </dev/null >/tmp/rec-ffmpeg-sys.log 2>&1 &
-SPID=$!
+start_rec() { # デバイス名 ffmpeg用index 出力wav ログ
+  if [ "$REC_ENGINE" = "ffmpeg" ]; then
+    detach ffmpeg -hide_banner -loglevel warning -nostdin -thread_queue_size 8192 \
+      -f avfoundation -i ":$2" -ac 1 -ar 16000 "$3" </dev/null >"$4" 2>&1 &
+  else
+    detach "$REC_BIN" "$1" "$3" </dev/null >"$4" 2>&1 &
+  fi
+}
+start_both() {
+  start_rec "$MIC_NAME" "$MIC" "${BASE}_mic.wav" /tmp/rec-audio-mic.log; MPID=$!
+  start_rec "$SYS_NAME" "$BH"  "${BASE}_sys.wav" /tmp/rec-audio-sys.log; SPID=$!
+}
+start_both
+
+# rec-audio が起動直後に落ちたら（権限がない、想定外の音声形式など）ffmpeg でやり直す。
+# 会議の録音を丸ごと失うより、1割欠けた録音が残るほうがよい。
+if [ "$REC_ENGINE" != "ffmpeg" ]; then
+  sleep 1
+  if ! kill -0 "$MPID" 2>/dev/null || ! kill -0 "$SPID" 2>/dev/null; then
+    echo "⚠ rec-audio が起動できませんでした。ffmpeg で録音します（音が約1割欠けます）"
+    sed 's/^/   /' /tmp/rec-audio-mic.log /tmp/rec-audio-sys.log 2>/dev/null
+    # 片方だけ生き残っていることがある。$MPID/$SPID は detach を包むサブシェルの PID で、
+    # 録音プロセス本体ではないので、rec-stop.sh と同じくパターンで止める。
+    pkill -INT -f "$REC_PROC_PATTERN" 2>/dev/null; sleep 1
+    rm -f "${BASE}_mic.wav" "${BASE}_sys.wav"
+    REC_ENGINE=ffmpeg
+    start_both
+  fi
+fi
 
 printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
 echo "録音開始: ${BASE}_{mic,sys}.wav"
-echo "  mic[$MIC] (pid $MPID) + sys[$BH] (pid $SPID)  出力=$OUT_DEV"
+echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"

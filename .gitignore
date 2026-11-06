@@ -14,3 +14,7 @@ data/whisper-prompt.txt
 data/tags.tsv
 # lib/tags.py が貯める、辞書に無いタグの候補
 data/tag-candidates.tsv
+
+# lib/rec-audio.swift から bin/rec-start.sh がビルドする録音プログラム
+bin/rec-audio
+bin/rec-audio.tmp

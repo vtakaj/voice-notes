@@ -22,10 +22,17 @@ export LIB="$ROOT/lib"       # 文字起こしの後処理と要約
 # Obsidian vault。デイリーノート(daily_notes/)と全文文字起こし(transcripts/)の保存先。
 export VAULT="${VAULT:-$HOME/vtakaj/haru}"
 # 録音した wav の置き場所。
-# ※ rec-start.sh / rec-stop.sh は野良 ffmpeg の検出に
-#   "ffmpeg.*avfoundation.*recordings/" というパターンを使っている。
-#   ここを変えるなら、その2箇所も合わせて直すこと。
+# ※ ディレクトリ名を変えるなら、下の REC_PROC_PATTERN も合わせて直すこと。
 export REC_DIR="${REC_DIR:-$HOME/recordings}"
+# rec-start.sh / rec-stop.sh が、止め損ねた録音プロセスを探すのに使うパターン（pgrep -f）。
+REC_PROC_PATTERN="${REC_PROC_PATTERN:-(rec-audio|ffmpeg.*avfoundation).*recordings/}"
+
+# --- 録音に使うプログラム ---
+# rec-audio … bin/rec-audio（lib/rec-audio.swift を rec-start.sh が初回にビルドする）。既定。
+# ffmpeg    … ffmpeg の avfoundation 入力。音声バッファの約1割を取りこぼす（実測で録音の
+#             10〜12% が欠落）ので、rec-audio が使えないときの保険。
+# rec-audio のビルドや起動に失敗したときは、rec-start.sh が自動で ffmpeg に切り替える。
+REC_ENGINE="${REC_ENGINE:-rec-audio}"
 
 # --- 録音に使う入力デバイス ---
 # ffmpeg -f avfoundation -list_devices true -i "" で出る名前と一致させる。

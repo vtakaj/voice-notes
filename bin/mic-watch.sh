@@ -5,7 +5,7 @@
 #   統合ログへ「いまマイク/カメラ/位置情報を使っているアプリの一覧」を書く。
 #     Sorted active attributions from SystemStatus update: [[mic] Microsoft Teams (com.microsoft.teams2), [mic] ffmpeg ()]
 #   これを `log stream` で流し、AUTO_REC_APPS のどれかが [mic] として載っているかを見る。
-#   アプリ単位で区別できるので、自分の ffmpeg がマイクを使っていても混ざらない。
+#   アプリ単位で区別できるので、自分の録音プロセス（上の例では ffmpeg）がマイクを使っていても混ざらない。
 #   一覧は「変化があったときだけ」出る。定期的には出ない（macOS 26.6 で実測。
 #   初版は10秒ごとに出ると誤解し、沈黙を「使い終えた」と判断して会議中に停止→再開を繰り返した）。
 #   そのため取りこぼしの保険として、RESYNC_SEC ごとに log show で直近の1行を読み直す。
