@@ -239,6 +239,14 @@ fi
 # タイトルが取れなければ従来どおり「録音メモ」にフォールバック
 TITLE=$(head -1 "$TITLE_FILE" 2>/dev/null | strip_ansi | tr -d '\n' || true)
 [ -z "$TITLE" ] && TITLE="録音メモ"
+# 録音開始時に Teams から取れた会議名（rec-start.sh が <BASE>_title.txt に残す）があれば、
+# 要約から作ったタイトルより優先する。人が付けた名前のほうが、後から探すときの手がかりになる。
+# ファイル名に使えない文字は、下の TR_NAME を作るところで _ に置き換わる。
+MEETING=$(head -1 "${ARG}_title.txt" 2>/dev/null | tr -d '\r\n' || true)
+if [ -n "$MEETING" ]; then
+  echo "会議名: $MEETING（要約から作ったタイトル「$TITLE」より優先）"
+  TITLE="$MEETING"
+fi
 
 # --- 見出しに使う「開始〜終了」時刻を求める ---
 #   開始: 録音ファイル名($REC_DIR/YYYYmmdd-HHMMSS)から

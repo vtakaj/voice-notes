@@ -88,6 +88,16 @@ export MIC_WATCH_LOG="${MIC_WATCH_LOG:-/tmp/mic-watch.log}"
 # 「いまの録音は自動で始めた」という印。自動停止はこの印がある録音にだけ働く。
 export REC_AUTO_MARK="${REC_AUTO_MARK:-/tmp/rec-auto}"
 
+# --- 会議名の取得 ---
+# 録音開始時に、通話アプリ（AUTO_REC_APPS）の「ウィンドウ」メニューから会議名を読み、
+# ノートの見出しと文字起こしのファイル名に使う（lib/meeting-title.sh）。取れなければ要約から作る。
+# Terminal に「アクセシビリティ」の権限が要る（システム設定 > プライバシーとセキュリティ）。
+# 権限を付けたくないときは MEETING_TITLE=0。
+export MEETING_TITLE="${MEETING_TITLE:-1}"
+# Teams のメイン画面のウィンドウも「チャット | 組織名 | アカウント」と会議と同じ形で並ぶので、
+# 先頭がこれらの画面名なら会議ではないと見なす（空白区切り。表示言語に合わせて足す）。
+export TEAMS_MAIN_PAGES="${TEAMS_MAIN_PAGES:-アクティビティ チャット チーム チームとチャネル カレンダー 通話 OneDrive Copilot アプリ ファイル Activity Chat Teams Calendar Calls Apps Files}"
+
 # --- 古い録音の片付け ---
 # 録音(wav)は 16kHz mono でも 1 時間あたり mic+sys で 230MB ほどになり、放っておくと
 # ディスクを食いつぶす。文字起こし（$VAULT/transcripts/）が残っていれば wav は

@@ -56,6 +56,28 @@ bin/auto-rec-toggle.sh on|off|status   # メニューを使わずに切り替え
 bin/mic-watch.sh                       # 監視だけ手で動かす（状態は /tmp/mic-watch-state に出る）
 ```
 
+### 会議名を見出しに使う
+
+録音を始めるとき、Teams の会議ウィンドウの名前を読んで、デイリーノートの見出しと
+文字起こしのファイル名に使う（手動・自動どちらの開始でも）。取れなければ今まで通り
+要約から作ったタイトルになる。
+
+- 読むのは Teams の「ウィンドウ」メニューの項目。会議ウィンドウは「会議名 | 組織名 | アカウント」
+  という名前で載るので、後ろ 2 つを落として会議名にする。メイン画面のウィンドウ
+  （「チャット | …」など）は画面名で除く（`TEAMS_MAIN_PAGES`）。
+- 会議を 2 つ以上開いていれば手前のものを採り、それでも決まらなければ要約から作る。
+- 1 対 1 の通話では相手の名前が会議名になる。
+- **Terminal に「アクセシビリティ」の権限が要る**（システム設定 > プライバシーとセキュリティ >
+  アクセシビリティ で「ターミナル」を ON）。録音開始は Terminal の中で動くため。初回は
+  「ターミナルが System Events を制御することを許可」のダイアログも出るので許可する。
+  権限が無いと録音用の Terminal ウィンドウに「読めませんでした」と出るだけで、録音は普通に進む。
+- 権限を付けたくないときは `MEETING_TITLE=0`。
+
+```sh
+lib/meeting-title.sh --debug   # いま何が読めて、どう判断したかを見る
+bin/teams-windows.sh --watch   # Teams のウィンドウ名を全部、変わるたびに表示する（調べもの用）
+```
+
 ### 古い録音を自動で片付ける
 
 録音の wav は 1 時間の会議で mic+sys 合わせて 230MB ほどになり、放っておくとディスクを
@@ -121,6 +143,8 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | `TAG_MAX` | 3 | LLM が選べるタグの上限。キーワードで付く分は数えない |
 | `AUTO_REC_APPS` | `com.microsoft.teams2` | 自動録音の対象アプリ（bundle id、空白区切り） |
 | `AUTO_REC_STOP_GRACE` | 20 | 対象アプリがマイクを手放してから録音を止めるまでの秒数 |
+| `MEETING_TITLE` | 1 | 録音開始時に Teams の会議名を読んで見出しに使う。0 で止める（アクセシビリティの権限が不要になる） |
+| `TEAMS_MAIN_PAGES` | `アクティビティ チャット …` | 会議ではないと見なす Teams の画面名（空白区切り） |
 | `REC_KEEP_DAYS` | 7 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
 | `REC_KEEP_DAYS_UNPROCESSED` | 60 | 文字起こしが無い録音を何日残すか |
 
@@ -301,6 +325,7 @@ $VAULT/transcripts/<日付>_<時刻>_<タイトル>.md   全文文字起こし�
 data/tag-candidates.tsv                          辞書に無いタグの候補（日付・候補・ノート名）
 $REC_DIR/YYYYmmdd-HHMMSS_{mic,sys}.wav           録音
 $REC_DIR/YYYYmmdd-HHMMSS_out.txt                 録音開始時の出力デバイス名（漏れ込みの除去を掛けるかの判断に使う）
+$REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から読めた会議名（無ければファイルも無い）
 
 /tmp/rec-pid           録音中のプロセスの PID（mic/sys の2行）
 /tmp/rec-audio-*.log   録音プログラムのログ（録れた長さと、無音で埋めた欠落。mic/sys）

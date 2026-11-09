@@ -122,3 +122,17 @@ fi
 printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
 echo "録音開始: ${BASE}_{mic,sys}.wav"
 echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+
+# --- 会議名を残す ---
+#   通話アプリの「ウィンドウ」メニューから会議名を読み（lib/meeting-title.sh）、<BASE>_title.txt に残す。
+#   process-audio.sh がノートの見出しと文字起こしのファイル名に使う。取れなければファイルを作らず、
+#   今まで通り要約から作ったタイトルになる。読むのに数秒かかることがあるので、録音を始めてから読む。
+#   System Events を使うので Terminal に「アクセシビリティ」の権限が要る（無ければ 2 で返ってくる）。
+if [ "$MEETING_TITLE" = "1" ]; then
+  MT=$("$LIB/meeting-title.sh"); MT_RC=$?
+  case "$MT_RC" in
+    0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT" ;;
+    2) echo "  会議名: 読めませんでした（Terminal にアクセシビリティの権限が要ります。要約からタイトルを作ります）" ;;
+    *) echo "  会議名: 見つかりませんでした（要約からタイトルを作ります）" ;;
+  esac
+fi
