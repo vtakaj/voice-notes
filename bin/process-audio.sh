@@ -87,9 +87,38 @@ else
   echo "初期プロンプト(語彙ヒント): 不使用（whisperの暴走を避けるため既定OFF）"
 fi
 
-# whisperで文字起こし→JSON（<prefix>.json を生成）
-#   -mc は既定(-1=文脈保持)。無音幻聴はVADで抑えるため -mc 0 は使わない。
+# --- 文字起こしのプログラム（config.sh の ASR_ENGINE）---
+#   apple … bin/speech-ja（lib/speech-ja.swift）。無いか、ソースより古ければ作り直す。
+#           作れなければ whisper に切り替える。speech-ja は whisper-cli の -oj と同じ形の
+#           JSON を書くので、後段（jq 以降）は共通。
+ASR_BIN="${ASR_BIN:-$ROOT/bin/speech-ja}"
+ASR_SRC="$LIB/speech-ja.swift"
+if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$ASR_BIN" ]; }; then
+  echo "🔨 音声認識プログラムをビルド中…"
+  if swiftc -O -parse-as-library -o "$ASR_BIN.tmp" "$ASR_SRC" >/tmp/rec-asr-build.log 2>&1 && mv "$ASR_BIN.tmp" "$ASR_BIN"; then
+    echo "   完了: $ASR_BIN"
+  else
+    rm -f "$ASR_BIN.tmp"
+    echo "⚠ ビルドに失敗しました（/tmp/rec-asr-build.log）。whisper で文字起こしします"
+    ASR_ENGINE=whisper
+  fi
+fi
+case "$ASR_ENGINE" in
+  apple) echo "文字起こし: Apple の音声認識（speech-ja）" ;;
+  *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp" ;;
+esac
+
+# 文字起こし→JSON（<prefix>.json を生成）。形は whisper-cli の -oj と同じ。
+#   whisper: -mc は既定(-1=文脈保持)。無音幻聴はVADで抑えるため -mc 0 は使わない。
+#   apple:   失敗したら（音声サービスに届かない等）そのトラックだけ whisper で取り直す。
 transcribe_json() { # wav prefix
+  if [ "$ASR_ENGINE" = "apple" ]; then
+    if "$ASR_BIN" "$1" "$2.json" 2>/tmp/rec-asr.log; then
+      tail -1 /tmp/rec-asr.log | sed 's/^/  /'
+      return 0
+    fi
+    echo "  ⚠ Apple の音声認識に失敗したため whisper で取り直します: $(tail -1 /tmp/rec-asr.log)"
+  fi
   whisper-cli -m "$WHISPER_MODEL" -l ja -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4 >/dev/null 2>&1
 }

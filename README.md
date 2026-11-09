@@ -130,6 +130,7 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `ADECLICK` | 1 | クリックノイズの除去 |
+| `ASR_ENGINE` | `whisper` | 文字起こしのプログラム。`apple` で macOS 26 以降の音声認識に切り替える（試作。幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある） |
 | `VAD` | 0 | 無音区間のスキップ。ONにすると**話者の並び順が壊れる** |
 | `WPROMPT` | 0 | 語彙ヒントの初期プロンプト。ONにすると**whisper が暴走することがある** |
 | `SUM_MODEL` | `gemma4:latest` | 要約に使う Ollama のモデル |
@@ -179,6 +180,7 @@ bin/           実行エントリ
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
+  speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
@@ -264,7 +266,7 @@ efTIP	EFTIP	自社商品
 |---|---|
 | Xcode Command Line Tools (`swiftc`) | 録音プログラム `bin/rec-audio` のビルド（`xcode-select --install`）。無ければ ffmpeg で録る（音が約1割欠ける） |
 | ffmpeg | 前処理。録音プログラムが使えないときの代役 |
-| whisper.cpp (`whisper-cli`) | 文字起こし |
+| whisper.cpp (`whisper-cli`) | 文字起こし（既定）。`ASR_ENGINE=apple` なら macOS 26 以降の音声認識を使い、whisper は失敗時の代役になる |
 | jq | whisper の JSON を読む |
 | switchaudio-osx (`SwitchAudioSource`) | 出力デバイスの自動切替 |
 | BlackHole 2ch | Mac の出力音を録音側へ引き込む仮想オーディオ |

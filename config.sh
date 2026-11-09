@@ -39,6 +39,15 @@ REC_ENGINE="${REC_ENGINE:-rec-audio}"
 MIC_NAME="${MIC_NAME:-MacBook Proのマイク}"   # 自分の声
 SYS_NAME="${SYS_NAME:-BlackHole 2ch}"          # 相手の声/PC音
 
+# --- 文字起こしに使うプログラム ---
+# whisper … whisper.cpp（whisper-cli）。既定。語彙と数字は正確だが、無音部で幻聴と
+#           同じ文の繰り返し（暴走）を起こす。
+# apple   … macOS 26 以降の音声認識（lib/speech-ja.swift を process-audio.sh が初回にビルドする）。
+#           Mac の中だけで処理し、幻聴と暴走が起きず、20 分の録音を数秒で処理する。
+#           句読点付きで読みやすいが、発言を落とすことがある（朝会で whisper より 2 割少なかった）。試作中。
+# apple のビルドや実行に失敗したときは whisper に切り替える。
+ASR_ENGINE="${ASR_ENGINE:-whisper}"
+
 # --- モデル ---
 # whisper.cpp のモデル。
 WHISPER_MODEL="${WHISPER_MODEL:-$HOME/whisper-models/ggml-large-v3-turbo.bin}"

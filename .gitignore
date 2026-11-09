@@ -18,3 +18,6 @@ data/tag-candidates.tsv
 # lib/rec-audio.swift から bin/rec-start.sh がビルドする録音プログラム
 bin/rec-audio
 bin/rec-audio.tmp
+# lib/speech-ja.swift から bin/process-audio.sh がビルドする音声認識プログラム（ASR_ENGINE=apple）
+bin/speech-ja
+bin/speech-ja.tmp
