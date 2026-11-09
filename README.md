@@ -95,6 +95,7 @@ cat summary.md | lib/tags.py --pick --title タイトル --stats   # タグ選�
 lib/tags.py                           # タグ辞書の一覧
 lib/tags.py --candidates              # 辞書に無いタグの候補（LLM が挙げた回数の多い順）
 bin/retag-notes.sh                    # 過去の文字起こしノートにタグを付け直す（プレビュー。--apply で書き込む）
+bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから漏れ込みの重複を落とす（プレビュー。--apply で書き込む）
 ```
 
 `~/bin/` に同名の symlink があるので、`~/bin/rec-stop.sh` のような従来の呼び方もそのまま使える。
@@ -151,6 +152,7 @@ bin/           実行エントリ
   suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
+  dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
