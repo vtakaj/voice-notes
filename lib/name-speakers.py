@@ -25,6 +25,7 @@ import sys
 import time
 
 APPLY = '--apply' in sys.argv
+LABEL_BASE = '相手'
 
 
 def die(msg):
@@ -95,6 +96,11 @@ def main():
     print(f'声を覚える: {", ".join(added) if added else "（新しいものなし）"} → {voices_file}')
 
     # 2. 3. ノートを直す
+    #   相手が 1 人だけの録音では diarize.py はラベルを「相手」のまま残す（話者ファイルの鍵は 相手A）。
+    #   その場合はノート側では「相手」を名前に置き換える。要約の「相手待ち」「相手側」は役割の語なので触らない
+    note_renames = dict(renames)
+    if len(speakers) == 1 and list(speakers) == list(renames):
+        note_renames = {LABEL_BASE: next(iter(renames.values()))}
     hhmm = f'{rec_id[9:11]}:{rec_id[11:13]}'
     tr_dir = os.path.join(vault, 'transcripts')
     prefix = f'{date}_{rec_id[9:13]}_'
@@ -106,7 +112,7 @@ def main():
         path = os.path.join(tr_dir, fn)
         text = open(path, encoding='utf-8').read()
         n = 0
-        for label, name in renames.items():
+        for label, name in note_renames.items():
             text, k = re.subn(r'(\[\d\d:\d\d )' + re.escape(label) + r'\]', lambda m: m.group(1) + name + ']', text)
             n += k
         edits.append((path, text, n))
@@ -119,8 +125,8 @@ def main():
             stop = m.end() + end.start() if end else len(text)
             section = text[m.start():stop]
             n = 0
-            for label, name in renames.items():
-                section, k = re.subn(re.escape(label) + r'(?![A-Z])', name, section)
+            for label, name in note_renames.items():
+                section, k = re.subn(re.escape(label) + r'(?![A-Z]|待ち|側|先)', name, section)
                 n += k
             edits.append((daily, text[:m.start()] + section + text[stop:], n))
         else:
