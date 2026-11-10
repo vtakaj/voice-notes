@@ -5,7 +5,7 @@ mic=自分 / sys=相手 の分け方では、相手が何人いても全員「�
 pyannote（speaker-diarization-community-1）をかけて「何秒〜何秒は誰の声か」を求め、
 文字起こしの各セグメントを、いちばん長く重なる声の持ち主に割り当てる。
 
-  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] sys.wav sys.tsv > 話者を付けたsys.tsv
+  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] sys.wav sys.tsv > 話者を付けたsys.tsv
   入力:   開始(ms) <TAB> 話者 <TAB> 本文 <TAB> 終了(ms)   （process-audio.sh が作る）
   出力:   話者欄を「相手A」「相手B」…に書き換えた同じ形式。統計は --stats で標準エラーに出す
   実行:   pyannote の入った Python で動かす（config.sh の DIARIZE_PY。標準の python3 では動かない）
@@ -18,10 +18,18 @@ A・B… は最初に話した順に付ける。
   ・1 人しか見つからなければ何も書き換えない（「相手」のまま）
   ・声の区間と重ならないセグメントは、2 秒以内にある最も近い区間の話者にする。それも無ければ「相手」のまま
   ・合計 5 秒に満たない話者は相づちや雑音の寄せ集めなので、話者として数えない
+  ・短いセグメント（10 字未満か 1.5 秒未満）は声の判定を信用せず、時間的に最も近い長いセグメントの
+    話者に合わせる。短い声は特徴が取れず、「はい」「そうですね」ばかりの架空の話者ができるため。
+    相手が 1 人だった 2 つの会議（11/10 の 1on1 と DSU）が、どちらも「主役 + 短い発言だけの 1 人」の
+    2 人に分かれていた。クラスタリングの閾値を上げても直らず（0.9 でも 2 人のまま、朝会は 5 人→3 人に崩れる）、
+    この後処理なら 1 人になり、5 人の朝会は 5 人のまま残った
+  ・それでも残った小さな話者（文字量が全体の 15% 未満で、文の長さの中央値が 12 字以下）は、
+    時間的に近い別の話者に畳む。長く話す人は中央値が長いので畳まれない
   ・pyannote が無い・モデルが無い・失敗した、のどれでも終了コード 2 で終わる。
     呼ぶ側（process-audio.sh）は、そのときは入力をそのまま使う
 """
 import os
+import re
 import sys
 import time
 
@@ -38,6 +46,12 @@ LABEL_BASE = '相手'
 NEAR_MS = 2000
 # これより合計の短い話者は数えない（ミリ秒）
 MIN_SPEAKER_MS = 5000
+# 声の判定を信用するセグメントの下限。これ未満は近くの長いセグメントの話者に合わせる
+TRUST_CHARS = 10
+TRUST_MS = 1500
+# 畳む話者の条件: 文字量の割合がこれ未満、かつ文の長さの中央値がこれ以下
+FOLD_SHARE = 0.15
+FOLD_MEDIAN_CHARS = 12
 
 STATS = '--stats' in sys.argv
 
@@ -75,8 +89,11 @@ def pick_device(name):
     return torch.device(name)
 
 
-def diarize(wav, device_name):
-    """(開始ms, 終了ms, 話者id) の一覧と、かかった秒数を返す。"""
+def diarize(wav, device_name, threshold=None):
+    """(開始ms, 終了ms, 話者id) の一覧と、かかった秒数を返す。
+
+    threshold は声を同じ人とみなす緩さ（クラスタリングの閾値。モデルの既定は 0.6）。
+    大きくすると人数が減る。"""
     try:
         import soundfile as sf
         import torch
@@ -89,6 +106,10 @@ def diarize(wav, device_name):
         fail(f'モデルを読み込めません（{os.environ["HF_HUB_CACHE"]}）: {e}')
     if pipeline is None:
         fail('モデルを読み込めません')
+    if threshold is not None:
+        params = pipeline.parameters(instantiated=True)
+        params['clustering']['threshold'] = threshold
+        pipeline.instantiate(params)
     device = pick_device(device_name)
     pipeline.to(device)
 
@@ -101,6 +122,47 @@ def diarize(wav, device_name):
     ann = getattr(out, 'exclusive_speaker_diarization', None) or getattr(out, 'speaker_diarization', out)
     turns = [(int(t.start * 1000), int(t.end * 1000), spk) for t, _, spk in ann.itertracks(yield_label=True)]
     return turns, elapsed, str(device), audio.shape[0] / rate
+
+
+def nchars(text):
+    return len(re.sub(r'[\s、。,.!?！？]', '', text))
+
+
+def nearest(i, rows, candidates):
+    """rows[i] に時間的に最も近い candidates の添字を返す。"""
+    s, e = rows[i][0], rows[i][1]
+    return min(candidates, key=lambda k: min(abs(rows[k][0] - e), abs(s - rows[k][1])))
+
+
+def smooth(rows, assigned):
+    """短いセグメントを近くの長いセグメントの話者に合わせ、小さな話者を畳む。"""
+    long_idx = [i for i, (s, e, cols, _) in enumerate(rows)
+                if s is not None and assigned[i] is not None
+                and nchars(cols[2]) >= TRUST_CHARS and e - s >= TRUST_MS]
+    if not long_idx:
+        return assigned
+    out = list(assigned)
+    for i, (s, e, cols, _) in enumerate(rows):
+        if s is None or i in long_idx:
+            continue
+        out[i] = assigned[long_idx[0] if len(long_idx) == 1 else nearest(i, rows, long_idx)]
+
+    chars, lens = {}, {}
+    for i, (s, e, cols, _) in enumerate(rows):
+        if out[i] is None:
+            continue
+        n = nchars(cols[2])
+        chars[out[i]] = chars.get(out[i], 0) + n
+        lens.setdefault(out[i], []).append(n)
+    total = sum(chars.values()) or 1
+    small = {spk for spk, n in chars.items()
+             if n / total < FOLD_SHARE and sorted(lens[spk])[len(lens[spk]) // 2] <= FOLD_MEDIAN_CHARS}
+    keep = [i for i in range(len(rows)) if out[i] is not None and out[i] not in small]
+    if small and keep:
+        for i in range(len(rows)):
+            if out[i] in small:
+                out[i] = out[nearest(i, rows, keep)]
+    return out
 
 
 def assign(rows, turns):
@@ -138,19 +200,27 @@ def assign(rows, turns):
 def main():
     args = [a for a in sys.argv[1:] if a != '--stats']
     device_name = 'auto'
+    threshold = None
     if '--device' in args:
         i = args.index('--device')
         device_name = args[i + 1]
         del args[i:i + 2]
+    if '--threshold' in args:
+        i = args.index('--threshold')
+        threshold = float(args[i + 1])
+        del args[i:i + 2]
     if len(args) != 2:
-        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] sys.wav sys.tsv')
+        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] sys.wav sys.tsv')
     wav, tsv = args
 
     rows = load_segments(tsv)
     if not rows:
         return
-    turns, elapsed, device, duration = diarize(wav, device_name)
+    turns, elapsed, device, duration = diarize(wav, device_name, threshold)
     assigned, totals = assign(rows, turns)
+    assigned = smooth(rows, assigned)
+    # 畳まれて消えた話者は秒数の表からも落とす
+    totals = {spk: ms for spk, ms in totals.items() if spk in set(assigned)}
 
     # 最初に話した順に A, B, C …
     order = []
