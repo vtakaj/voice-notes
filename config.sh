@@ -77,6 +77,15 @@ export DIARIZE="${DIARIZE:-1}"
 export DIARIZE_PY="${DIARIZE_PY:-$HOME/.cache/voice-notes/pyannote-venv/bin/python}"
 export DIARIZE_DEVICE="${DIARIZE_DEVICE:-auto}"   # auto（MPS があれば使う）/ mps / cpu
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$HOME/.cache/voice-notes/hf}"
+# 声を覚えて名前を付ける（lib/diarize.py + bin/name-speakers.sh）。
+#   処理のたびに話者ごとの声の特徴を SPEAKERS_DIR/<録音ID>.json に残し、
+#   bin/name-speakers.sh で「相手A は河地さん」と教えると VOICES_FILE に名前付きで溜まる。
+#   以後は似た声に最初から名前を書く。類似度が VOICE_MATCH_MIN 以上で、2 番目に似た人との差が
+#   VOICE_MATCH_MARGIN 以上のときだけ。声の特徴は個人の生体情報なので、どちらも git に入れない。
+export SPEAKERS_DIR="${SPEAKERS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/speakers}"
+export VOICES_FILE="${VOICES_FILE:-$DATA/voices.json}"
+export VOICE_MATCH_MIN="${VOICE_MATCH_MIN:-0.7}"
+export VOICE_MATCH_MARGIN="${VOICE_MATCH_MARGIN:-0.1}"
 
 # --- 相手の声の漏れ込みの除去 ---
 # スピーカーで聞いていると相手の声がマイクにも入り、同じ発言が「自分」としても文字起こしされる。

@@ -17,8 +17,10 @@ Mac の中で動く。外に出るのは推敲にかける要約の本文だけ�
 
 - 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
   この2系統を別々に文字起こしするので、**話者が「自分／相手」に分かれる**。
-- 相手側は声の特徴で「相手A」「相手B」…に分かれる（`DIARIZE=1`、既定）。誰が A かは録音ごとで、
-  人の特定はしない。準備（`bin/setup-diarize.sh`）が無ければ全員「相手」のまま。
+- 相手側は声の特徴で「相手A」「相手B」…に分かれる（`DIARIZE=1`、既定）。準備（`bin/setup-diarize.sh`）が
+  無ければ全員「相手」のまま。
+- 「この録音の相手A は河地さん」と一度教えると（`bin/name-speakers.sh`）、ノートのラベルが実名になり、
+  その声を覚える。以後の会議では似た声に最初から名前が付く。迷ったら名前を付けず「相手A」のまま残す。
 - 文字起こしは既定で macOS 26 以降の音声認識（`ASR_ENGINE=apple`）。whisper.cpp は無音部で同じ文を
   繰り返す暴走を起こし、本当の発言まで失うことがあったため。`ASR_ENGINE=whisper` で戻せる。
 - 全文文字起こしのノートには、要約から選んだ**タグ**（案件・顧客・話題・会議の種別）が付く。
@@ -114,6 +116,7 @@ bin/rec-stop.sh                       # 停止して文字起こし→要約→�
 bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理し直す
 ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # whisper で処理し直して比べる
 bin/setup-diarize.sh                  # 話者分離に要る Python 環境とモデルを用意する（初回だけ）
+bin/name-speakers.sh 20261110-140049 A=河地 B=ソミ          # 相手A・B が誰だったかを教える（表示だけ。--apply で書き込む）
 
 cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
 cat transcript.txt | lib/summarize.py --stats        # 要約だけ
@@ -139,6 +142,8 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | `ADECLICK` | 1 | クリックノイズの除去 |
 | `DIARIZE` | 1 | 相手側を声で分けて「相手A」「相手B」…と書く（pyannote）。`bin/setup-diarize.sh` で準備する。準備が無ければ飛ばして「相手」のまま。0 で止める |
 | `DIARIZE_DEVICE` | `auto` | 話者分離に使う計算装置。`auto` は Mac の GPU（MPS）があれば使う。`cpu` で強制 |
+| `VOICE_MATCH_MIN` | 0.7 | 覚えた声と「同じ人」とみなす類似度（コサイン）の下限。実測では同じ人が 0.67〜0.91、別の人が最大 0.68 |
+| `VOICE_MATCH_MARGIN` | 0.1 | いちばん似た人と 2 番目との差がこれ未満なら名前を付けない |
 | `ASR_ENGINE` | `apple` | 文字起こしのプログラム。`apple` は macOS 26 以降の音声認識（幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）。`whisper` で whisper.cpp に戻す |
 | `VAD` | 0 | 無音区間のスキップ。ONにすると**話者の並び順が壊れる** |
 | `WPROMPT` | 0 | 語彙ヒントの初期プロンプト。ONにすると**whisper が暴走することがある** |
@@ -190,6 +195,7 @@ bin/           実行エントリ
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
   setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
+  name-speakers.sh        「相手A は河地さん」と教える。ノートを実名にし、声を覚える（lib/name-speakers.py の入口）
   open-daily-note.sh      今日のデイリーノートを Obsidian で開く（SwiftBar用）
   teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
 lib/           部品
@@ -197,7 +203,8 @@ lib/           部品
   meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
   speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（既定の ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
-  diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）
+  diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）。覚えた声には名前を付ける
+  name-speakers.py      ↑に名前を教える。ノートのラベルを実名に書き換え、声を data/voices.json に溜める
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
   polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
@@ -232,8 +239,10 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 | `corrections.tsv` | 候補探し | **現在どこにも適用されていない**（※下記「既知の問題」） |
 | `me.txt` | 要約時 | 会議で自分がどう呼ばれるか。自分のタスクを「相手待ち」に振り分けさせないため |
 | `tags.tsv` | 要約後 | 文字起こしノートに付けてよいタグと、その手がかりになるキーワード |
+| `voices.json` | 話者分離時 | 会議の相手の声の特徴（名前付き）。`bin/name-speakers.sh` が溜める。手では書かない |
 
-このうち `noise.tsv` 以外の 6 つには顧客名や人名が入るので、**git には入れない**（`.gitignore` 済み）。
+このうち `noise.tsv` 以外の 7 つには顧客名や人名（`voices.json` は声の特徴という生体情報）が入るので、
+**git には入れない**（`.gitignore` 済み）。
 代わりに架空の例を入れた `*.example` を置いてあるので、使い始めるときに複製して自分の会議に合わせて育てる。
 `whisper-prompt.txt` は `vocab.txt` から生成されるファイルで、これも git には入れない。
 
@@ -304,7 +313,7 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 
 ## 既知の問題
 
-作業中に見つかったもの。いずれも**未修正**。
+作業中に見つかったもの。4 以外は**未修正**。
 
 ### 1. `suggest-corrections.sh` と `refix-notes.sh` が何も拾わない
 
@@ -394,6 +403,7 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 /tmp/mic-watch-pid     監視スクリプトの PID
 /tmp/mic-watch.log     監視のログ（マイク使用の変化が1行ずつ残る）
 /tmp/auto-rec.log      自動開始・停止の判断ログ（何を根拠に動いたか）
+~/.config/voice-notes/speakers/<録音ID>.json   その録音の話者ごとの声の特徴と秒数（数 KB）。name-speakers.sh が後から読む
 ~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
 ~/.config/voice-notes/cleanup.log    古い録音を消した記録（何をいつ消したか）
 ~/.config/voice-notes/cleanup-last   前回の片付けの日時と結果。SwiftBar が「今日はもう走ったか」の判断に使う

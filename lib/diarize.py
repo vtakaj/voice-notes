@@ -5,13 +5,21 @@ mic=自分 / sys=相手 の分け方では、相手が何人いても全員「�
 pyannote（speaker-diarization-community-1）をかけて「何秒〜何秒は誰の声か」を求め、
 文字起こしの各セグメントを、いちばん長く重なる声の持ち主に割り当てる。
 
-  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] sys.wav sys.tsv > 話者を付けたsys.tsv
+  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--save 話者.json] sys.wav sys.tsv > 話者を付けたsys.tsv
   入力:   開始(ms) <TAB> 話者 <TAB> 本文 <TAB> 終了(ms)   （process-audio.sh が作る）
-  出力:   話者欄を「相手A」「相手B」…に書き換えた同じ形式。統計は --stats で標準エラーに出す
+  出力:   話者欄を「相手A」「相手B」…（声を覚えている人なら名前）に書き換えた同じ形式。統計は --stats で標準エラーに出す
   実行:   pyannote の入った Python で動かす（config.sh の DIARIZE_PY。標準の python3 では動かない）
 
-誰が A で誰が B かは録音ごとに決まり、別の録音とは対応しない（人を特定しているわけではない）。
-A・B… は最初に話した順に付ける。
+誰が A で誰が B かは録音ごとに決まり、別の録音とは対応しない。A・B… は最初に話した順に付ける。
+
+声を覚えている人には名前を付ける（data/voices.json、config.sh の VOICES_FILE）:
+  ・bin/name-speakers.sh で「この録音の相手A は河地さん」と教えると、その声の特徴（256 個の数値）が
+    名前付きで voices.json に溜まる。以後は、話者ごとの声を溜めたものと比べ、似ていれば名前を書く
+  ・「迷ったら書かない」… いちばん似た人との類似度が VOICE_MATCH_MIN 以上で、2 番目に似た人との差が
+    VOICE_MATCH_MARGIN 以上のときだけ名前にする。似た声の人が増えても、誤って名前を付けるより文字のまま残す
+  ・--save に渡したファイルへ、話者ごとの声の特徴と秒数を残す（数 KB）。wav が消えた後からでも
+    name-speakers.sh で教えられるようにするため
+  ・声の特徴は個人の生体情報。Mac の外に出さず、voices.json は git に入れない
 
   ・モデルは ~/.cache/voice-notes/hf（HF_HUB_CACHE）から読み、通信はしない。pyannote の利用統計の
     送信も止める。音声は外に出ない
@@ -52,6 +60,11 @@ TRUST_MS = 1500
 # 畳む話者の条件: 文字量の割合がこれ未満、かつ文の長さの中央値がこれ以下
 FOLD_SHARE = 0.15
 FOLD_MEDIAN_CHARS = 12
+# 声の照合（コサイン類似度）。環境変数で上書きできる
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+VOICES_FILE = os.environ.get('VOICES_FILE') or os.path.join(ROOT, 'data', 'voices.json')
+VOICE_MATCH_MIN = float(os.environ.get('VOICE_MATCH_MIN', '0.7'))
+VOICE_MATCH_MARGIN = float(os.environ.get('VOICE_MATCH_MARGIN', '0.1'))
 
 STATS = '--stats' in sys.argv
 
@@ -121,7 +134,97 @@ def diarize(wav, device_name, threshold=None):
     # 重なりを除いた版（1 時刻に 1 人）があればそれを使う
     ann = getattr(out, 'exclusive_speaker_diarization', None) or getattr(out, 'speaker_diarization', out)
     turns = [(int(t.start * 1000), int(t.end * 1000), spk) for t, _, spk in ann.itertracks(yield_label=True)]
-    return turns, elapsed, str(device), audio.shape[0] / rate
+    # 話者ごとの声の特徴（speaker_diarization.labels() の順に並んでいる）
+    vectors = {}
+    emb = getattr(out, 'speaker_embeddings', None)
+    if emb is not None:
+        base = getattr(out, 'speaker_diarization', ann)
+        for spk, vec in zip(base.labels(), emb):
+            vectors[spk] = [float(x) for x in vec]
+    return turns, elapsed, str(device), audio.shape[0] / rate, vectors
+
+
+def centroid(pairs):
+    """(ベクトル, 重み) の一覧から、重み付き平均を長さ 1 にして返す。空なら None。"""
+    pairs = [(v, w) for v, w in pairs if v]
+    if not pairs:
+        return None
+    dim = len(pairs[0][0])
+    total = sum(w for _, w in pairs) or len(pairs)
+    acc = [0.0] * dim
+    for v, w in pairs:
+        w = w if total else 1
+        for i in range(dim):
+            acc[i] += v[i] * (w or 1)
+    norm = sum(x * x for x in acc) ** 0.5 or 1.0
+    return [x / norm for x in acc]
+
+
+def cosine(a, b):
+    na = sum(x * x for x in a) ** 0.5 or 1.0
+    nb = sum(x * x for x in b) ** 0.5 or 1.0
+    return sum(x * y for x, y in zip(a, b)) / (na * nb)
+
+
+def load_voices():
+    """data/voices.json → {名前: [ベクトル, …]}。無ければ空。"""
+    import json
+    try:
+        with open(VOICES_FILE, encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        print(f'diarize: {VOICES_FILE} を読めません（声の照合を飛ばします）: {e}', file=sys.stderr)
+        return {}
+    return {name: [s['vec'] for s in samples if s.get('vec')] for name, samples in data.items()}
+
+
+def match_voices(centroids, voices):
+    """話者ごとの声を、覚えている声と比べる。戻り値は ({話者id: 名前}, {話者id: 類似度})。
+
+    いちばん似た人との類似度が VOICE_MATCH_MIN 以上で、2 番目に似た人との差が VOICE_MATCH_MARGIN 以上の
+    ときだけ名前を付ける。同じ名前に 2 人が当たったら、似ているほうだけに付ける。"""
+    if not voices:
+        return {}, {}
+    best = {}
+    for spk, vec in centroids.items():
+        if vec is None:
+            continue
+        scored = sorted(((max(cosine(vec, v) for v in vecs), name) for name, vecs in voices.items() if vecs),
+                        reverse=True)
+        if not scored:
+            continue
+        top, name = scored[0]
+        second = scored[1][0] if len(scored) > 1 else -1.0
+        if top >= VOICE_MATCH_MIN and top - second >= VOICE_MATCH_MARGIN:
+            best[spk] = (name, top)
+    names, sims, taken = {}, {}, {}
+    for spk, (name, sim) in sorted(best.items(), key=lambda x: -x[1][1]):
+        if name in taken:
+            continue
+        taken[name] = spk
+        names[spk], sims[spk] = name, sim
+    return names, sims
+
+
+def save_speakers(path, wav, order, labels, centroids, seconds):
+    """話者ごとの声の特徴と秒数を JSON に残す（name-speakers.sh が後から読む）。"""
+    import json
+    import time as _time
+    data = {
+        'wav': os.path.basename(wav),
+        'created': _time.strftime('%Y-%m-%d %H:%M:%S'),
+        'speakers': {
+            labels[s]: {'seconds': round(seconds[s], 1), 'vec': centroids[s]}
+            for s in order if centroids.get(s) is not None
+        },
+    }
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, path)
 
 
 def nchars(text):
@@ -209,27 +312,55 @@ def main():
         i = args.index('--threshold')
         threshold = float(args[i + 1])
         del args[i:i + 2]
+    save_path = None
+    if '--save' in args:
+        i = args.index('--save')
+        save_path = args[i + 1]
+        del args[i:i + 2]
     if len(args) != 2:
-        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] sys.wav sys.tsv')
+        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--save 話者.json] sys.wav sys.tsv')
     wav, tsv = args
 
     rows = load_segments(tsv)
     if not rows:
         return
-    turns, elapsed, device, duration = diarize(wav, device_name, threshold)
-    assigned, totals = assign(rows, turns)
-    assigned = smooth(rows, assigned)
-    # 畳まれて消えた話者は秒数の表からも落とす
-    totals = {spk: ms for spk, ms in totals.items() if spk in set(assigned)}
+    turns, elapsed, device, duration, vectors = diarize(wav, device_name, threshold)
+    raw_totals = {}
+    for s, e, spk in turns:
+        raw_totals[spk] = raw_totals.get(spk, 0) + (e - s)
+    assigned0, totals = assign(rows, turns)
+    assigned = smooth(rows, assigned0)
 
-    # 最初に話した順に A, B, C …
+    # 最初に話した順に並べる
     order = []
     for spk in assigned:
         if spk is not None and spk not in order:
             order.append(spk)
-    labels = {spk: LABEL_BASE + chr(ord('A') + i) for i, spk in enumerate(order)}
+    # 畳まれて消えた話者の声は、畳んだ先に合算する（秒数で重み付け）。
+    # 短いセグメントの付け替えだけで残っている話者は、相手の声に混ぜない
+    merged = {spk: {spk} for spk in order}
+    alive = set(order)
+    for a0, a1 in zip(assigned0, assigned):
+        if a0 is not None and a1 is not None and a0 != a1 and a0 not in alive and a1 in merged:
+            merged[a1].add(a0)
+    centroids = {spk: centroid([(vectors[m], raw_totals.get(m, 0)) for m in members if m in vectors])
+                 for spk, members in merged.items()}
+    seconds = {spk: sum(raw_totals.get(m, 0) for m in members) / 1000 for spk, members in merged.items()}
 
-    if len(order) <= 1:
+    # 声を覚えている人なら名前を、そうでなければ最初に話した順に A, B, C …
+    names, sims = match_voices(centroids, load_voices())
+    labels, n = {}, 0
+    for spk in order:
+        if spk in names:
+            labels[spk] = names[spk]
+        else:
+            labels[spk] = LABEL_BASE + chr(ord('A') + n)
+            n += 1
+
+    if save_path:
+        save_speakers(save_path, wav, order, labels, centroids, seconds)
+
+    if len(order) <= 1 and not names:
         for _, _, _, line in rows:
             print(line)
         log(f'話者分離: 相手は 1 人（{device}、{elapsed:.0f} 秒）。ラベルは変えません')
@@ -244,8 +375,12 @@ def main():
         cols[1] = labels[spk]
         print('\t'.join(cols))
 
-    detail = ' / '.join(f'{labels[s]} {totals[s] / 1000:.0f}秒' for s in order)
-    log(f'話者分離: 相手 {len(order)} 人（{detail}）。音声 {duration:.0f} 秒を {device} で {elapsed:.0f} 秒'
+    def desc(s):
+        d = f'{labels[s]} {seconds[s]:.0f}秒'
+        if s in sims:
+            d += f'（声の一致 {sims[s]:.2f}）'
+        return d
+    log(f'話者分離: 相手 {len(order)} 人（{" / ".join(desc(s) for s in order)}）。音声 {duration:.0f} 秒を {device} で {elapsed:.0f} 秒'
         + (f'。割り当てられず「相手」のまま {unassigned} 行' if unassigned else ''))
 
 

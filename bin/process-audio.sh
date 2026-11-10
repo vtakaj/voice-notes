@@ -202,7 +202,8 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     DIAR_WAV=/tmp/rec-clean-sys.wav; [ -f "$DIAR_WAV" ] || DIAR_WAV="$SYSF"
     if [ ! -x "$DIARIZE_PY" ]; then
       echo "⚠ 話者分離: pyannote の Python が無いため飛ばします（bin/setup-diarize.sh で用意できます）"
-    elif "$DIARIZE_PY" "$LIB/diarize.py" --stats --device "$DIARIZE_DEVICE" "$DIAR_WAV" /tmp/rec-seg-sys.tsv \
+    elif "$DIARIZE_PY" "$LIB/diarize.py" --stats --device "$DIARIZE_DEVICE" \
+           --save "$SPEAKERS_DIR/$REC_ID.json" "$DIAR_WAV" /tmp/rec-seg-sys.tsv \
            > /tmp/rec-seg-sys.labeled.tsv 2>/tmp/rec-diarize.log; then
       mv /tmp/rec-seg-sys.labeled.tsv /tmp/rec-seg-sys.tsv
       grep -E '^話者分離' /tmp/rec-diarize.log || true

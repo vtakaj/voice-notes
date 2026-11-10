@@ -14,6 +14,8 @@ data/whisper-prompt.txt
 data/tags.tsv
 # lib/tags.py が貯める、辞書に無いタグの候補
 data/tag-candidates.tsv
+# bin/name-speakers.sh が溜める、会議の相手の声の特徴（名前付き）。生体情報なので git に入れない
+data/voices.json
 
 # lib/rec-audio.swift から bin/rec-start.sh がビルドする録音プログラム
 bin/rec-audio
