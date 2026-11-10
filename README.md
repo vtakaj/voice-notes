@@ -1,10 +1,12 @@
 # voice-notes
 
-Mac の音声（自分の声＋Mac が鳴らす音）を録音し、ローカルの Whisper で文字起こし、
-ローカルの LLM で要約し、Claude の yomiyasu スキルで読みやすく整えてから
+Mac の音声（自分の声＋Mac が鳴らす音）を録音し、macOS の音声認識で文字起こし、
+相手の声を話者ごとに分け、ローカルの LLM で要約し、Claude の yomiyasu スキルで読みやすく整えてから
 Obsidian のデイリーノートに追記する。メニューバー（SwiftBar）から開始／停止する。
+Teams の会議に合わせて自動で録音することもできる。
 
-**音声と文字起こしは外部に送らない**。外に出るのは推敲にかける要約の本文だけで、
+**音声と文字起こしは外部に送らない**。文字起こし（macOS の音声認識）も話者分離（pyannote）も
+Mac の中で動く。外に出るのは推敲にかける要約の本文だけで、
 これも `YOMIYASU=0` で止められる（止めるとローカル LLM の要約がそのまま入る）。
 
 ```
@@ -15,7 +17,10 @@ Obsidian のデイリーノートに追記する。メニューバー（SwiftBar
 
 - 自分の声はマイク、相手の声は BlackHole 経由の「Mac が鳴らす音」から録る。
   この2系統を別々に文字起こしするので、**話者が「自分／相手」に分かれる**。
-- 相手側は何人いても全員「相手」にまとまる（マイク以外は区別できないため）。
+- 相手側は声の特徴で「相手A」「相手B」…に分かれる（`DIARIZE=1`、既定）。誰が A かは録音ごとで、
+  人の特定はしない。準備（`bin/setup-diarize.sh`）が無ければ全員「相手」のまま。
+- 文字起こしは既定で macOS 26 以降の音声認識（`ASR_ENGINE=apple`）。whisper.cpp は無音部で同じ文を
+  繰り返す暴走を起こし、本当の発言まで失うことがあったため。`ASR_ENGINE=whisper` で戻せる。
 - 全文文字起こしのノートには、要約から選んだ**タグ**（案件・顧客・話題・会議の種別）が付く。
   付けてよいタグは辞書 `data/tags.tsv` で決める。
 
@@ -107,6 +112,8 @@ REC_KEEP_DAYS=14 bin/cleanup-recordings.sh  # 一時的に 14 日まで残す
 bin/rec-start.sh                      # 録音開始
 bin/rec-stop.sh                       # 停止して文字起こし→要約→追記まで
 bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理し直す
+ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # whisper で処理し直して比べる
+bin/setup-diarize.sh                  # 話者分離に要る Python 環境とモデルを用意する（初回だけ）
 
 cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
 cat transcript.txt | lib/summarize.py --stats        # 要約だけ
@@ -156,6 +163,7 @@ VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
 SUM_MODEL=qwen2.5:7b bin/rec-stop.sh
 YOMIYASU=0 bin/rec-stop.sh       # 推敲を飛ばし、何も外部に送らない
 BLEED_DEDUP=0 bin/rec-stop.sh    # スピーカーで聞いていても、漏れ込みの除去を掛けない
+DIARIZE=0 bin/rec-stop.sh        # 相手を分けず、全員「相手」にする
 ```
 
 推敲は `claude` コマンドが見つからない・失敗した・時間切れ・推敲後の本文が検証に落ちた、
@@ -167,8 +175,9 @@ BLEED_DEDUP=0 bin/rec-stop.sh    # スピーカーで聞いていても、漏れ
 ```
 config.sh      置き場所・入力デバイス・使うモデル。外部パスはすべてここに集約
 bin/           実行エントリ
-  rec-start.sh          録音開始（出力を録音用に切替、rec-audio×2。無ければビルドする）
+  rec-start.sh          録音開始（出力を録音用に切替、rec-audio×2。無ければビルドする。Teams の会議名も読む）
   rec-audio             ↑がビルドする録音プログラム（git には入れない）
+  speech-ja             process-audio.sh がビルドする音声認識プログラム（git には入れない）
   rec-stop.sh           停止 → process-audio.sh
   rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため。ウィンドウは1枚を使い回す）
   rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
@@ -181,8 +190,11 @@ bin/           実行エントリ
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
   setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
+  open-daily-note.sh      今日のデイリーノートを Obsidian で開く（SwiftBar用）
+  teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
+  meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
   speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（既定の ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
   diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）
@@ -271,7 +283,7 @@ efTIP	EFTIP	自社商品
 | Xcode Command Line Tools (`swiftc`) | 録音プログラム `bin/rec-audio` のビルド（`xcode-select --install`）。無ければ ffmpeg で録る（音が約1割欠ける） |
 | ffmpeg | 前処理。録音プログラムが使えないときの代役 |
 | whisper.cpp (`whisper-cli`) | 文字起こし。既定（`ASR_ENGINE=apple`）では macOS 26 以降の音声認識を使い、whisper は失敗時の代役。`ASR_ENGINE=whisper` で主役に戻せる |
-| jq | whisper の JSON を読む |
+| jq | 文字起こしの JSON を読む |
 | switchaudio-osx (`SwitchAudioSource`) | 出力デバイスの自動切替 |
 | BlackHole 2ch | Mac の出力音を録音側へ引き込む仮想オーディオ |
 | Ollama | 要約（`http://localhost:11434`） |
@@ -280,8 +292,12 @@ efTIP	EFTIP	自社商品
 | python3 | 標準ライブラリのみ。追加パッケージなし |
 | uv + pyannote.audio（任意） | 話者分離（`DIARIZE=1`）。`bin/setup-diarize.sh` が `~/.cache/voice-notes/pyannote-venv` に作る（約 1GB）。モデルの初回取得に Hugging Face のアカウントが要る。無ければ「相手」のまま書くだけ |
 
-モデルは `~/whisper-models/ggml-large-v3-turbo.bin`（1.5GB）。
-置き場所は `config.sh` で変えられる。
+モデルの置き場所（`config.sh` で変えられる）:
+
+- whisper … `~/whisper-models/ggml-large-v3-turbo.bin`（1.5GB）
+- macOS の音声認識 … 日本語モデルは初回に macOS が自動で取る（システム設定の管理下）
+- 話者分離 … `~/.cache/voice-notes/hf/`（pyannote のモデル、31MB）と `~/.cache/voice-notes/pyannote-venv/`
+  （Python 環境、約 1GB）。どちらも `bin/setup-diarize.sh` が作る
 
 Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出力先（ヘッドホン等）を
 束ねておく必要がある。プライマリ装置は BlackHole にする。理由は architecture.md に書いた。
@@ -324,6 +340,35 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 （`config.sh` の `REC_PROC_PATTERN`）。
 `REC_DIR` をディレクトリ名ごと変える場合は、このパターンも直す必要がある。
 
+### 4. マイク監視（`mic-watch.sh`）が多重に動くことがある
+
+自動録音の監視は 1 つだけ動く前提で、PID ファイル（`/tmp/mic-watch-pid`）で多重起動を防いでいる。
+ところが実際には、日付が変わる 00:00:01 に新しい監視が起動して、古いものが残ったままになることがあった
+（2026-11-10 時点で 3 本が同時に動き、`/tmp/mic-watch.log` に `mv: rename …: No such file or directory`
+が 1 万行以上）。複数の監視が同じ状態ファイルを書き合うため、SwiftBar 側は「自分が起動した監視の状態」
+と一致しない書き込みを信用せず、**自動開始・自動停止が黙って働かなくなる**（11/10 の朝会は
+Teams がマイクを使い始めても録音が始まらなかった）。
+
+症状の確認と当面の対処:
+
+```sh
+ps -axo pid,lstart,command | grep '[m]ic-watch.sh'   # 2 本以上あれば多重
+cat /tmp/mic-watch-pid                                 # SwiftBar が知っている 1 本
+kill <それ以外の PID>                                   # 残りを止める。SwiftBar が 2 秒以内に正しい 1 本を立て直す
+```
+
+直すなら、状態ファイルの一時名を監視ごとに変える（`$$` を付ける）ことと、
+PID ファイルを上書きする前に古い監視を止めることの両方が要る。00:00:01 に起動する原因は未調査。
+
+### 5. 処理中に `bin/` のスクリプトを書き換えると、その処理が途中で止まる
+
+bash はスクリプトを先読みせず、実行しながらファイルを読む。`process-audio.sh` が走っている最中に
+同じファイルを書き換えると、続きをずれた位置から読んで `正:: command not found` のような
+エラーで止まり（`set -e`）、要約もノートも書かれない（2026-11-10 09:00 の録音で発生。
+`bin/process-audio.sh ~/recordings/<ID>` で処理し直せる）。
+録音の停止直後は数分間、`bin/` と `lib/` のシェルスクリプトを編集しない。
+Python と Swift のプログラムは起動時に読み切るので、この問題は起きない。
+
 ## 出力先と一時ファイル
 
 ```
@@ -337,6 +382,9 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 /tmp/rec-pid           録音中のプロセスの PID（mic/sys の2行）
 /tmp/rec-audio-*.log   録音プログラムのログ（録れた長さと、無音で埋めた欠落。mic/sys）
 /tmp/rec-build.log     録音プログラムのビルドログ
+/tmp/rec-asr-build.log 音声認識プログラム（bin/speech-ja）のビルドログ
+/tmp/rec-asr.log       音声認識の実行ログ（音声の長さ・処理時間・セグメント数）
+/tmp/rec-diarize.log   話者分離の実行ログ（人数・話者ごとの秒数・処理時間。失敗の理由もここ）
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
@@ -352,6 +400,8 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 
 ~/.cache/voice-notes/yomiyasu/   推敲の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
                                  yomiyasu の検査記録(.yomiyasu/)。毎回消してから使う
+~/.cache/voice-notes/hf/             話者分離のモデル（pyannote）。bin/setup-diarize.sh が取る。以降は通信しない
+~/.cache/voice-notes/pyannote-venv/  話者分離の Python 環境（約 1GB）。同上
 ```
 
 日付は**処理した日ではなく録音を開始した日**で決まる。日をまたいだ録音も開始日側に入る。
