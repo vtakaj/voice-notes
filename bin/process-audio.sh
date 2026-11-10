@@ -194,6 +194,24 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
       echo "⚠ 漏れ込みの除去に失敗したため、除去せずに続行します"
     fi
   fi
+  # --- 相手側を声で分ける（lib/diarize.py、DIARIZE=1 のとき）---
+  #   相手の音声に pyannote をかけ、各セグメントを「相手A」「相手B」…に書き換える。
+  #   漏れ込み除去は時間と本文で比べるので、話者欄が「相手A」に変わっても影響しない。
+  #   失敗したら「相手」のまま続ける。
+  if [ "$DIARIZE" = "1" ] && [ -s /tmp/rec-seg-sys.tsv ]; then
+    DIAR_WAV=/tmp/rec-clean-sys.wav; [ -f "$DIAR_WAV" ] || DIAR_WAV="$SYSF"
+    if [ ! -x "$DIARIZE_PY" ]; then
+      echo "⚠ 話者分離: pyannote の Python が無いため飛ばします（bin/setup-diarize.sh で用意できます）"
+    elif "$DIARIZE_PY" "$LIB/diarize.py" --stats --device "$DIARIZE_DEVICE" "$DIAR_WAV" /tmp/rec-seg-sys.tsv \
+           > /tmp/rec-seg-sys.labeled.tsv 2>/tmp/rec-diarize.log; then
+      mv /tmp/rec-seg-sys.labeled.tsv /tmp/rec-seg-sys.tsv
+      grep -E '^話者分離' /tmp/rec-diarize.log || true
+    else
+      echo "⚠ 話者分離に失敗したため「相手」のまま続けます: $(grep -E '^diarize:' /tmp/rec-diarize.log | tail -1)"
+    fi
+  else
+    echo "話者分離: 掛けない（DIARIZE=0）"
+  fi
   cat /tmp/rec-seg-mic.tsv /tmp/rec-seg-sys.tsv > "$SEG"
 
   # 時系列に統合し、連続する同一話者はまとめて [mm:ss 話者] text 形式に

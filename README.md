@@ -130,6 +130,8 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `ADECLICK` | 1 | クリックノイズの除去 |
+| `DIARIZE` | 1 | 相手側を声で分けて「相手A」「相手B」…と書く（pyannote）。`bin/setup-diarize.sh` で準備する。準備が無ければ飛ばして「相手」のまま。0 で止める |
+| `DIARIZE_DEVICE` | `auto` | 話者分離に使う計算装置。`auto` は Mac の GPU（MPS）があれば使う。`cpu` で強制 |
 | `ASR_ENGINE` | `apple` | 文字起こしのプログラム。`apple` は macOS 26 以降の音声認識（幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）。`whisper` で whisper.cpp に戻す |
 | `VAD` | 0 | 無音区間のスキップ。ONにすると**話者の並び順が壊れる** |
 | `WPROMPT` | 0 | 語彙ヒントの初期プロンプト。ONにすると**whisper が暴走することがある** |
@@ -178,10 +180,12 @@ bin/           実行エントリ
   refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
+  setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
   speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（既定の ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
+  diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
   polish-summary.py     要約を Claude Code（claude -p）の /yomiyasu で推敲。駄目なら元に戻す
@@ -274,6 +278,7 @@ efTIP	EFTIP	自社商品
 | Claude Code (`claude`) + yomiyasu スキル | 要約の推敲。`~/.local/bin/claude` と `~/.claude/skills/yomiyasu/`。無ければ推敲を飛ばすだけ |
 | SwiftBar | メニューバーのUI |
 | python3 | 標準ライブラリのみ。追加パッケージなし |
+| uv + pyannote.audio（任意） | 話者分離（`DIARIZE=1`）。`bin/setup-diarize.sh` が `~/.cache/voice-notes/pyannote-venv` に作る（約 1GB）。モデルの初回取得に Hugging Face のアカウントが要る。無ければ「相手」のまま書くだけ |
 
 モデルは `~/whisper-models/ggml-large-v3-turbo.bin`（1.5GB）。
 置き場所は `config.sh` で変えられる。

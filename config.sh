@@ -64,6 +64,20 @@ export SUM_MODEL="${SUM_MODEL:-gemma4:latest}"
 export YOMIYASU="${YOMIYASU:-1}"
 export YOMIYASU_MODEL="${YOMIYASU_MODEL:-sonnet}"   # 推敲は定型作業。高いモデルは要らない
 
+# --- 相手側の話者分離（相手A・相手B…）---
+# 相手の音声に pyannote をかけ、声で区別した参加者ごとに「相手A」「相手B」…と書く（lib/diarize.py）。
+# 誰が A かは録音ごとに決まり、人の特定はしない。1 人しかいなければ「相手」のまま。
+#   既定で有効（1）。DIARIZE=0 で止めると従来どおり全員「相手」になる。
+# 必要なもの（無ければ飛ばして「相手」のまま書く）:
+#   ・pyannote の入った Python … DIARIZE_PY。bin/setup-diarize.sh が uv で作る（PyTorch 込みで約 1GB）
+#   ・モデル … ~/.cache/voice-notes/hf。初回だけ Hugging Face から取る（bin/setup-diarize.sh を参照）。
+#     以降は通信しない。pyannote の利用統計の送信も止めている
+# 処理時間は Mac の GPU（MPS）で音声の 6% ほど（12 分の会議で 46 秒、20 分で 72 秒）。CPU だと 45%。
+export DIARIZE="${DIARIZE:-1}"
+export DIARIZE_PY="${DIARIZE_PY:-$HOME/.cache/voice-notes/pyannote-venv/bin/python}"
+export DIARIZE_DEVICE="${DIARIZE_DEVICE:-auto}"   # auto（MPS があれば使う）/ mps / cpu
+export HF_HUB_CACHE="${HF_HUB_CACHE:-$HOME/.cache/voice-notes/hf}"
+
 # --- 相手の声の漏れ込みの除去 ---
 # スピーカーで聞いていると相手の声がマイクにも入り、同じ発言が「自分」としても文字起こしされる。
 # lib/dedup-bleed.py が、同じ時間帯の「相手」と同じ文を「自分」から落とす。
