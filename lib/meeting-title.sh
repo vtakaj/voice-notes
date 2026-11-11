@@ -9,6 +9,8 @@
 #   メニューにはどちらの場合も正しい名前が載っていた。
 #   メイン画面のウィンドウも「チャット | 組織名 | アカウント」と同じ形で並ぶので、
 #   先頭が TEAMS_MAIN_PAGES（画面の名前）のものは除く。残りが 1 つならそれが会議。
+#   会議に入る前の画面は「会議への参加 | 会議名 | 組織名 | アカウント」と、会議名の前に
+#   画面の名前が付く。TEAMS_TITLE_PREFIXES にある先頭は落とす（入る前と後で同じ会議名になる）。
 #   複数残ったら（会議を 2 つ開いている等）、手前にあるもの（メニューのチェック印か
 #   AX の main）を採る。それでも決まらなければ諦める（要約から作るタイトルに任せる）。
 #
@@ -78,6 +80,15 @@ is_main_page() {
   return 1
 }
 
+# 会議に入る前の画面に付く「会議への参加 | 」のような前置きを落とす
+strip_prefix() {
+  local name="$1" pfx
+  for pfx in $TEAMS_TITLE_PREFIXES; do
+    [[ "$name" == "$pfx | "* ]] && name="${name#"$pfx | "}"
+  done
+  printf '%s' "$name"
+}
+
 # 項目の一覧から会議名を選ぶ。選べたら出力して 0、選べなければ 1
 pick() {
   local mark title name first n=0 best="" best_mark=""
@@ -88,6 +99,7 @@ pick() {
     # 開いた直後は「組織名 | アカウント」だけのことがあり、それは待つ
     if [[ "$title" != *" | "*" | "* ]]; then dbg "  形が違う: $title"; continue; fi
     name="${title% | *}"; name="${name% | *}"      # 後ろ 2 つ（組織名・アカウント）を落とす
+    name="$(strip_prefix "$name")"                 # 「会議への参加 | 」のような前置きを落とす
     first="${name%% | *}"
     if is_main_page "$first"; then dbg "  メイン画面: $title"; continue; fi
     # 同じウィンドウが m と ✓ の両方で出ることがあるのでまとめる

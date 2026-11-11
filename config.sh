@@ -128,6 +128,9 @@ export REC_AUTO_MARK="${REC_AUTO_MARK:-/tmp/rec-auto}"
 export MEETING_TITLE="${MEETING_TITLE:-1}"
 # Teams のメイン画面のウィンドウも「チャット | 組織名 | アカウント」と会議と同じ形で並ぶので、
 # 先頭がこれらの画面名なら会議ではないと見なす（空白区切り。表示言語に合わせて足す）。
+# 会議に入る前の画面では会議名の前に「会議への参加 | 」が付く。ここにある前置きは落とす（空白区切り。
+# 英語表示の Teams なら、その表示に合わせて足す）。
+export TEAMS_TITLE_PREFIXES="${TEAMS_TITLE_PREFIXES:-会議への参加}"
 export TEAMS_MAIN_PAGES="${TEAMS_MAIN_PAGES:-アクティビティ チャット チーム チームとチャネル カレンダー 通話 OneDrive Copilot アプリ ファイル Activity Chat Teams Calendar Calls Apps Files}"
 
 # --- 古い録音の片付け ---
