@@ -352,25 +352,34 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 （`config.sh` の `REC_PROC_PATTERN`）。
 `REC_DIR` をディレクトリ名ごと変える場合は、このパターンも直す必要がある。
 
-### 4. マイク監視（`mic-watch.sh`）が多重に動くことがある
+### 4. マイク監視（`mic-watch.sh`）が多重に動くことがある（2026-11-10 に直した）
 
-自動録音の監視は 1 つだけ動く前提で、PID ファイル（`/tmp/mic-watch-pid`）で多重起動を防いでいる。
-ところが実際には、日付が変わる 00:00:01 に新しい監視が起動して、古いものが残ったままになることがあった
-（2026-11-10 時点で 3 本が同時に動き、`/tmp/mic-watch.log` に `mv: rename …: No such file or directory`
-が 1 万行以上）。複数の監視が同じ状態ファイルを書き合うため、SwiftBar 側は「自分が起動した監視の状態」
-と一致しない書き込みを信用せず、**自動開始・自動停止が黙って働かなくなる**（11/10 の朝会は
-Teams がマイクを使い始めても録音が始まらなかった）。
+日付が変わる 00:00:01 に新しい監視が起動して古いものが残り、2026-11-10 には 3 本が同時に動いていた
+（`/tmp/mic-watch.log` に `mv: rename …: No such file or directory` が 1 万行以上。朝会で Teams が
+マイクを使い始めても録音が始まらなかった）。
 
-症状の確認と当面の対処:
+原因は macOS の `/usr/libexec/tmp_cleaner`（毎日 0:00）。`/tmp` 直下で 3 日より長く触られていない
+ファイルを消すが、macOS は読んでも atime を進めないため、起動時に 1 度書くだけだった
+`/tmp/mic-watch-pid` が 4 日目の 0:00 に消えていた。SwiftBar は監視が死んだと見てもう 1 本起こし、
+古い方は PID ファイルに載っていないので止まらなかった。
+
+直し方: 監視が 5 分ごとに PID ファイルを `touch` し、消えていれば書き直し、別の監視が持ち主になって
+いれば自分が終了する。状態ファイルの一時名にも PID を付けた。SwiftBar 側も、状態を書いた監視が
+PID ファイルの持ち主と違えば止める。詳しくは `docs/architecture.md` の第 8 節。
+
+**直す前から動いている監視には効かない**ので、修正を取り込んだら一度だけ立て直す
+（SwiftBar が 2 秒以内に新しい監視を起こす。会議中でも録音は続く）:
 
 ```sh
-ps -axo pid,lstart,command | grep '[m]ic-watch.sh'   # 2 本以上あれば多重
-cat /tmp/mic-watch-pid                                 # SwiftBar が知っている 1 本
-kill <それ以外の PID>                                   # 残りを止める。SwiftBar が 2 秒以内に正しい 1 本を立て直す
+kill $(cat /tmp/mic-watch-pid)
 ```
 
-直すなら、状態ファイルの一時名を監視ごとに変える（`$$` を付ける）ことと、
-PID ファイルを上書きする前に古い監視を止めることの両方が要る。00:00:01 に起動する原因は未調査。
+確認:
+
+```sh
+ps -axo pid,lstart,command | grep '[m]ic-watch.sh'   # 1 本だけのはず
+cat /tmp/mic-watch-pid; grep wpid /tmp/mic-watch-state   # 一致するはず
+```
 
 ### 5. 処理中に `bin/` のスクリプトを書き換えると、その処理が途中で止まる
 
@@ -397,16 +406,16 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 /tmp/rec-asr-build.log 音声認識プログラム（bin/speech-ja）のビルドログ
 /tmp/rec-asr.log       音声認識の実行ログ（音声の長さ・処理時間・セグメント数）
 /tmp/rec-diarize.log   話者分離の実行ログ（人数・話者ごとの秒数・処理時間。失敗の理由もここ）
+~/.config/voice-notes/speakers/<録音ID>.json   その録音の話者ごとの声の特徴と秒数（数 KB）。name-speakers.sh が後から読む
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
 /tmp/rec-warned-*      止め忘れ通知を出した印
 /tmp/rec-auto          いまの録音を自動で始めた印（call_since/started_at）。自動停止はこれがある時だけ
 /tmp/mic-watch-state   監視の状態（present/since/updated/apps/wpid）
-/tmp/mic-watch-pid     監視スクリプトの PID
+/tmp/mic-watch-pid     監視スクリプトの PID（監視が 5 分ごとに touch する。macOS の tmp_cleaner に消されないため）
 /tmp/mic-watch.log     監視のログ（マイク使用の変化が1行ずつ残る）
 /tmp/auto-rec.log      自動開始・停止の判断ログ（何を根拠に動いたか）
-~/.config/voice-notes/speakers/<録音ID>.json   その録音の話者ごとの声の特徴と秒数（数 KB）。name-speakers.sh が後から読む
 ~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
 ~/.config/voice-notes/cleanup.log    古い録音を消した記録（何をいつ消したか）
 ~/.config/voice-notes/cleanup-last   前回の片付けの日時と結果。SwiftBar が「今日はもう走ったか」の判断に使う
