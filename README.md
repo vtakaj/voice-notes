@@ -409,7 +409,8 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 ~/.config/voice-notes/speakers/<録音ID>.json   その録音の話者ごとの声の特徴と秒数（数 KB）。name-speakers.sh が後から読む
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス
-/tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る）
+/tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る。追記式で、停止ごとに日時の区切り行が入る）
+/tmp/rec-process.lock  処理中の印（pid）。会議が続けて終わって停止処理が重なったとき、後の処理はこれが消えるまで待つ
 /tmp/rec-warned-*      止め忘れ通知を出した印
 /tmp/rec-auto          いまの録音を自動で始めた印（call_since/started_at）。自動停止はこれがある時だけ
 /tmp/mic-watch-state   監視の状態（present/since/updated/apps/wpid）

@@ -5,6 +5,28 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 
 ARG="$1"                       # 録音のBASE（拡張子なし）または 単一WAV
+
+# --- 同時に 2 つ走らせない ---
+#   作業ファイル（/tmp/rec-seg-*.tsv、/tmp/rec-clean-*.wav など）を全部の処理で共用しているため、
+#   会議が続けて終わって停止処理が重なると、互いのファイルを上書きして文字起こしが混ざる
+#   （2026-11-12: 42 分の会議の「自分」の行が、直後の 3 分の通話の mic から入り、3 分の方は
+#   mv に失敗して止まった）。前の処理が終わるまで待つ。処理の持ち主が死んでいれば引き取る。
+LOCK="${REC_PROCESS_LOCK:-/tmp/rec-process.lock}"
+LOCK_WAIT_MAX="${LOCK_WAIT_MAX:-5400}"   # これ以上（秒）待ったら、警告して進む
+waited=0
+while ! mkdir "$LOCK" 2>/dev/null; do
+  owner=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -z "$owner" ] || ! kill -0 "$owner" 2>/dev/null; then
+    echo "前の処理の印が残っていた（pid ${owner:-不明}、終了済み）。引き取ります"
+    rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; continue
+  fi
+  if [ "$waited" -eq 0 ]; then echo "⏳ 前の処理（pid $owner）が終わるのを待ちます…"; fi
+  sleep 5; waited=$((waited + 5))
+  if [ "$waited" -ge "$LOCK_WAIT_MAX" ]; then echo "⚠ ${LOCK_WAIT_MAX}秒待っても終わらないため、待たずに進みます"; break; fi
+done
+echo $$ > "$LOCK/pid" 2>/dev/null || true
+trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null' EXIT
+[ "$waited" -gt 0 ] && echo "   待ち時間 ${waited}秒"
 DAILY_DIR="$VAULT/daily_notes"
 # 追記先は「録音を開始した日」のノート。録音ファイル名(YYYYmmdd-HHMMSS)から取る。
 # 日をまたいだ録音でも開始日側に入る（処理日時ではなく録音日時が基準）。
