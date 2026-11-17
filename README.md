@@ -193,8 +193,7 @@ bin/           実行エントリ
   auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）
   process-audio.sh      文字起こし→補正→要約→ノート追記。本体
   cleanup-recordings.sh 古い録音(wav)を消す。SwiftBar が1日1回呼ぶ（--dry-run で確認だけ）
-  suggest-corrections.sh  辞書に未登録の頻出語を探す（※下記「既知の問題」）
-  refix-notes.sh          過去のノートに補正を遡って適用（※下記「既知の問題」）
+  suggest-corrections.sh  transcripts/ を走査し、辞書に未登録の頻出語を探す（terms.tsv を育てる入口）
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
   setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
@@ -239,7 +238,7 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 | `noise.tsv` | 文字起こし直後 | 「ご視聴ありがとうございました」のような幻聴の定型句を消す |
 | `vocab.txt` | 文字起こし時 | whisper の初期プロンプトの材料（`ASR_ENGINE=whisper` かつ `WPROMPT=1` のときだけ）。既定の Apple 音声認識には語彙を渡す手段がなく**効かない**（docs/architecture.md「Apple の音声認識に語彙ヒントを渡せない理由」） |
 | `vocab-ignore.txt` | 候補探し | 「これは誤認識ではない」と判断済みの語。提案から除くため |
-| `corrections.tsv` | 候補探し | **現在どこにも適用されていない**（※下記「既知の問題」） |
+| `corrections.tsv` | （なし） | **どこからも読まれていない**。中身は `terms.tsv` / `noise.tsv` へ移す（※下記「既知の問題」） |
 | `me.txt` | 要約時 | 会議で自分がどう呼ばれるか。自分のタスクを「相手待ち」に振り分けさせないため |
 | `tags.tsv` | 要約後 | 文字起こしノートに付けてよいタグと、その手がかりになるキーワード |
 | `voices.json` | 話者分離時 | 会議の相手の声の特徴（名前付き）。`bin/name-speakers.sh` が溜める。手では書かない |
@@ -250,7 +249,7 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 `whisper-prompt.txt` は `vocab.txt` から生成されるファイルで、これも git には入れない。
 
 ```sh
-for f in terms.tsv me.txt vocab.txt vocab-ignore.txt corrections.tsv tags.tsv; do
+for f in terms.tsv me.txt vocab.txt vocab-ignore.txt tags.tsv; do
   [ -f "data/$f" ] || cp "data/$f.example" "data/$f"
 done
 ```
@@ -316,9 +315,9 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 
 ## 既知の問題
 
-作業中に見つかったもの。4 以外は**未修正**。
+作業中に見つかったもの。1 と 4 は修正済み、2 と 3 は**未修正**。
 
-### 1. `suggest-corrections.sh` と `refix-notes.sh` が何も拾わない
+### 1. `suggest-corrections.sh` と `refix-notes.sh` が何も拾わない（2026-11-17 に直した）
 
 どちらもデイリーノート内の
 
@@ -326,20 +325,25 @@ Audio MIDI 設定で**複数出力装置**を作り、BlackHole と実際の出�
 <details><summary>全文文字起こし</summary>
 ```
 
-という形式を正規表現で探している。しかし全文文字起こしを `transcripts/` へ
-別ファイルに分離した時点でこの形式は出力されなくなった。現状:
+という形式を正規表現で探していた。しかし全文文字起こしを `transcripts/` へ
+別ファイルに分離した時点でこの形式は出力されなくなり、デイリーノートには
+`文字起こし: [[...]]` のリンクだけが残る。結果、どちらのスクリプトも常に
+「対象が見つかりません」で終わっていた。
 
-- `daily_notes/` 47ファイルのうち、この形式を含むもの **0件**
-- 代わりに `文字起こし: [[...]]` のリンク形式が 43件
-- 実体は `transcripts/` に 154ファイル
+対処:
 
-結果、どちらのスクリプトも常に「対象が見つかりません」で終わる。
-直すなら走査対象を `$VAULT/transcripts/*.md`（本文は ``` で囲まれている）に向ける。
+- `suggest-corrections.sh` は走査対象を `$VAULT/transcripts/*.md`（本文は ``` で囲まれている）に
+  向けた。日数の絞り込みはファイル名の先頭の日付で行い、行頭の `[mm:ss 話者]` は候補から外す。
+  既知語の除外は `vocab.txt` / `vocab-ignore.txt` / `terms.tsv`（正表記と誤認識の例）で行い、
+  `corrections.tsv` は読まなくなった。実データ 30 日分（105 ファイル）で候補が出ることを確認した
+- `refix-notes.sh` は**削除した**。保存済みの文字起こし本文を書き換えるスクリプトで、
+  「文字起こしは生の記録として残し、用語の正規化は要約時に `terms.tsv` で行う」方針と矛盾する。
+  畳み込みの対象（反復ループと幻聴）も既定の Apple 音声認識では起きないので、新形式に直す価値がなかった
 
 ### 2. `corrections.tsv` の59件がどこにも適用されていない
 
-`corrections.tsv` を読んでいるのは `suggest-corrections.sh` だけで、そこでの用途は
-「既知の語だから候補に出さない」というフィルタ。**誤認識を直す辞書としては使われていない**。
+以前は `suggest-corrections.sh` が「既知の語だから候補に出さない」というフィルタに読んでいたが、
+2026-11-17 にその依存も外したので、いまは**どこからも読まれていない**。
 
 実際に効いているのは `noise.tsv`（7件、幻聴の除去）と `terms.tsv`（41語、要約時の正規化）。
 文字起こしを書き換えない方針に変えた際、`corrections.tsv` の中身が
