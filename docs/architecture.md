@@ -177,6 +177,37 @@ jq 以降の後段（トラック内の重複除去、漏れ込み除去、統�
   そのトラックだけ whisper で取り直す
 - **音声は外に出ない** … 認識は Mac の中で行う。初回に日本語モデル（数百 MB）を macOS がダウンロードする
 
+### Apple の音声認識に語彙ヒントを渡せない理由（2026-11-17 調査）
+
+`vocab.txt` の語を Apple の認識器にも教えられないか調べた。結論は **今の構成（`SpeechTranscriber`）では渡す口がなく、
+`DictationTranscriber` に替えれば渡せるが文字起こしの質が落ちるので採用しない**。`vocab.txt` は whisper 専用のまま。
+
+Speech フレームワーク（macOS 26）には `AnalysisContext.contextualStrings` がある。短い語句を最大 100 個登録し、
+`SpeechAnalyzer` の初期化時か `setContext` で渡すと「システム語彙に無い語でも認識されやすくなる」と公式文書にある。
+ただし、この仕組みを「精度向上の手段」として挙げているのは
+[DictationTranscriber の文書](https://developer.apple.com/documentation/speech/dictationtranscriber)だけで、
+[SpeechTranscriber の文書](https://developer.apple.com/documentation/speech/speechtranscriber)には記述がない。
+非公式には「SpeechTranscriber に渡してもコンパイルは通るが何も変わらない」という報告が複数ある
+（[dev.to の記事](https://dev.to/simple_memo/ios-26-didnt-kill-custom-vocabulary-youre-adding-it-to-the-wrong-module-5bdc)、
+[Apple Developer Forums](https://developer.apple.com/forums/thread/818005)。後者は一般ユーザーの投稿）。
+
+これを実測で確かめた。`say` で作った合成音声に架空の固有名詞を入れ、その語をヒントに渡す実験と、
+実際の会議録音（22 分、sys トラック）での比較。
+
+| 認識器 | 合成音声（ヒント無し→有り） | 会議録音 22 分 |
+|---|---|---|
+| `SpeechTranscriber`（現行） | ja・en とも **変化なし**（`setContext` でも初期化時に渡しても同じ） | 157 セグメント・4452 字、処理 6 秒。ヒント有無で差分 0 |
+| `DictationTranscriber` | 効く。「モルバニック→モルヴァニック」「Zafra→Zyphrantor」 | 141 セグメント・**3218 字**、処理 **30 秒**。セグメント最長 **102 秒**。ヒント有無で差分 0 |
+
+`DictationTranscriber` は語彙ヒントを受け付けるものの、同じ録音で文字数が 3 割近く減り（合成音声でも文末が欠けた）、
+処理は 5 倍かかり、100 秒を超えるセグメントが出る。mic と sys を時刻順に統合する後段は長いセグメントで話者の並びが崩れる。
+そして肝心の誤認識（「河地さん」→「河内さん」など）は、`vocab.txt` に正表記があってもヒントでは直らなかった。
+ヒントは「偏らせる」だけで、この程度の誤認識には届かない。
+
+以上から、固有名詞の修正は引き続き要約側の `terms.tsv` で行う。認識段階で直したくなったら、
+`DictationTranscriber` の `customizedLanguage`（`SFSpeechLanguageModel` によるカスタム言語モデル）が残る手段だが、
+上の質の低下は同じモジュールの話なので、そちらを選ぶ理由にはなりにくい。
+
 ### 重複除去を「統合前」に置いている理由
 
 同じ文が連続するのは、無音部で whisper が空回りした跡。これを畳むのだが、

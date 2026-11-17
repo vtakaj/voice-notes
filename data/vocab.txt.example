@@ -1,8 +1,13 @@
 # 会議で出る固有名詞・専門用語（正しい表記）
 #
-# 用途: whisper の初期プロンプト(~/bin/whisper-prompt.txt)の生成元。
+# 用途: whisper の初期プロンプト(data/whisper-prompt.txt)の生成元。
 #       ここに書いた語は「認識されやすくなる」。
-# 反映: ~/bin/build-whisper-prompt.sh を実行（process-audio.sh が自動で実行）
+# 反映: lib/build-whisper-prompt.sh を実行（process-audio.sh が自動で実行）
+#
+# ★ 既定の文字起こし（ASR_ENGINE=apple、macOS の音声認識）ではこのファイルは使われない。
+#   Apple の SpeechTranscriber には語彙を渡す口がなく、渡しても結果が変わらないことを
+#   実測で確認済み（docs/architecture.md「Apple の音声認識に語彙ヒントを渡せない理由」）。
+#   固有名詞の誤認識を直したいときは data/terms.tsv に書く（要約時に効く）。
 #
 # ★重要★ whisper の初期プロンプトは 224トークン(日本語で概ね200文字)までしか
 #   効かない。それを超えた分は無視される。優先度の高い語を上に書くこと。
