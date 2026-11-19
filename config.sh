@@ -86,6 +86,14 @@ export SPEAKERS_DIR="${SPEAKERS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-not
 export VOICES_FILE="${VOICES_FILE:-$DATA/voices.json}"
 export VOICE_MATCH_MIN="${VOICE_MATCH_MIN:-0.7}"
 export VOICE_MATCH_MARGIN="${VOICE_MATCH_MARGIN:-0.1}"
+# 対面の会議（同席者の声も mic に入り、sys がほぼ無音）では mic 側にも掛け、「話者A」「話者B」…と書く。
+#   auto … sys が無音で飛ばされた（か空だった）録音にだけ掛ける（既定）
+#   1    … Teams の会議でも掛ける / 0 … 掛けない。DIARIZE=0 ならどちらも掛けない
+# 自分の声を覚えさせてあれば、一致した話者は「自分」になる（残りが 話者A・B…）。覚えさせ方:
+#   bin/diarize-mic.sh <自分だけが mic に入っている録音ID>    → 話者ごとの秒数を表示し <録音ID>.mic.json を残す
+#   bin/name-speakers.sh --apply --voice-only <録音ID> 話者A=自分
+# 覚えさせていなければ、自分も 話者A・B… のどれかになる（1 人しか居なければ「自分」のまま）。
+export DIARIZE_MIC="${DIARIZE_MIC:-auto}"
 
 # --- 相手の声の漏れ込みの除去 ---
 # スピーカーで聞いていると相手の声がマイクにも入り、同じ発言が「自分」としても文字起こしされる。
