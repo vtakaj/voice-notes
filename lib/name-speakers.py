@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """「この録音の相手A は河地さん」と教える。ノートのラベルを実名にし、その声を名前付きで覚える。
 
-  使い方: bin/name-speakers.sh [--apply] <録音ID> A=河地 B=ソミ …
+  使い方: bin/name-speakers.sh [--apply] [--no-voice] <録音ID> A=河地 B=ソミ …
           （bin/name-speakers.sh が config.sh を読んでからこれを呼ぶ。直接呼ぶなら VAULT 等を環境変数で渡す）
   --apply を付けなければ、何をどう変えるかを表示するだけ。
+  --no-voice を付けると、ノートのラベルだけ直して声は覚えない（2 人が混ざった塊や、
+  自分の声が相手側に漏れたもの（A=自分）など、その声を記録に残したくないとき）。
 
 やること:
   1. 録音の話者ファイル（$SPEAKERS_DIR/<録音ID>.json。diarize.py が処理時に残す）から、
@@ -25,6 +27,7 @@ import sys
 import time
 
 APPLY = '--apply' in sys.argv
+NO_VOICE = '--no-voice' in sys.argv
 LABEL_BASE = '相手'
 
 
@@ -40,7 +43,7 @@ def env(name, default=None):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != '--apply']
+    args = [a for a in sys.argv[1:] if a not in ('--apply', '--no-voice')]
     if len(args) < 2 or not re.fullmatch(r'\d{8}-\d{6}', args[0]):
         sys.exit(__doc__)
     rec_id, pairs = args[0], args[1:]
@@ -82,6 +85,8 @@ def main():
     date = f'{rec_id[0:4]}-{rec_id[4:6]}-{rec_id[6:8]}'
     added = []
     for label, name in renames.items():
+        if NO_VOICE:
+            break
         vec = speakers[label].get('vec')
         if not vec:
             print(f'⚠ {label} の声の特徴が無いので覚えられない（ノートだけ直す）')
@@ -93,7 +98,10 @@ def main():
         samples.append({'rec': rec_id, 'label': label, 'date': date,
                         'seconds': speakers[label].get('seconds'), 'vec': vec})
         added.append(f'{name}（{label}、{speakers[label].get("seconds", 0):.0f}秒）')
-    print(f'声を覚える: {", ".join(added) if added else "（新しいものなし）"} → {voices_file}')
+    if NO_VOICE:
+        print('声は覚えない（--no-voice）')
+    else:
+        print(f'声を覚える: {", ".join(added) if added else "（新しいものなし）"} → {voices_file}')
 
     # 2. 3. ノートを直す
     #   相手が 1 人だけの録音では diarize.py はラベルを「相手」のまま残す（話者ファイルの鍵は 相手A）。
@@ -155,7 +163,7 @@ def main():
         os.replace(tmp, path)
     for label, name in renames.items():
         speakers[label]['name'] = name
-    for path, data in ((voices_file, voices), (sp_path, sp)):
+    for path, data in (((sp_path, sp),) if NO_VOICE else ((voices_file, voices), (sp_path, sp))):
         os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
         tmp = path + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
