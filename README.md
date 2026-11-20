@@ -120,6 +120,7 @@ bin/rec-start.sh                      # 録音開始
 bin/rec-stop.sh                       # 停止して文字起こし→要約→追記まで
 bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理し直す
 ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # whisper で処理し直して比べる
+ASR_LANG=en bin/process-audio.sh ~/recordings/20261120-140034      # 英語中心の会議を英語で処理し直す
 bin/setup-diarize.sh                  # 話者分離に要る Python 環境とモデルを用意する（初回だけ）
 bin/name-speakers.sh 20261110-140049 A=河地 B=ソミ          # 相手A・B が誰だったかを教える（表示だけ。--apply で書き込む）
 bin/diarize-mic.sh 20261119-085936                          # mic 側だけを声で分け、話者ごとの秒数を表示（自分の声を覚えさせる前段）
@@ -153,6 +154,7 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | `VOICE_MATCH_MIN` | 0.7 | 覚えた声と「同じ人」とみなす類似度（コサイン）の下限。実測では同じ人が 0.67〜0.91、別の人が最大 0.68 |
 | `VOICE_MATCH_MARGIN` | 0.1 | いちばん似た人と 2 番目との差がこれ未満なら名前を付けない |
 | `ASR_ENGINE` | `apple` | 文字起こしのプログラム。`apple` は macOS 26 以降の音声認識（幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）。`whisper` で whisper.cpp に戻す |
+| `ASR_LANG` | `ja` | 文字起こしの言語。英語中心の会議は `ASR_LANG=en bin/process-audio.sh <録音>` で処理し直せる。`apple` は 1 言語しか指定できず（ja→ja-JP、en→en-US）、日英混在だと指定しなかった側が崩れる。`whisper` は `-l` にそのまま渡す（`auto` も可） |
 | `VAD` | 0 | 無音区間のスキップ。ONにすると**話者の並び順が壊れる** |
 | `WPROMPT` | 0 | 語彙ヒントの初期プロンプト。ONにすると**whisper が暴走することがある** |
 | `SUM_MODEL` | `gemma4:latest` | 要約に使う Ollama のモデル |

@@ -47,6 +47,12 @@ SYS_NAME="${SYS_NAME:-BlackHole 2ch}"          # 相手の声/PC音
 #           同じ文の繰り返し（暴走）を起こし、本当の発言まで失うことがある。
 # apple のビルドや実行に失敗したときは whisper に切り替える。
 ASR_ENGINE="${ASR_ENGINE:-apple}"
+# 文字起こしの言語。既定は日本語（ja）。英語中心の会議は ASR_LANG=en で処理し直せる。
+#   apple   … ロケールに変換して渡す（ja→ja-JP、en→en-US。en-GB のように完全な形でも書ける）。
+#             1 つの言語しか指定できないので、日英が混ざる会議では指定しなかった側の言葉が崩れる。
+#   whisper … -l にそのまま渡す（ja / en / auto）。
+#   例: ASR_LANG=en bin/process-audio.sh ~/recordings/20261120-140034
+export ASR_LANG="${ASR_LANG:-ja}"
 
 # --- モデル ---
 # whisper.cpp のモデル。

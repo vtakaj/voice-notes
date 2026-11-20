@@ -126,8 +126,8 @@ if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$AS
   fi
 fi
 case "$ASR_ENGINE" in
-  apple) echo "文字起こし: Apple の音声認識（speech-ja）" ;;
-  *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp" ;;
+  apple) echo "文字起こし: Apple の音声認識（speech-ja）、言語 $ASR_LANG" ;;
+  *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp、言語 $ASR_LANG" ;;
 esac
 
 # 文字起こし→JSON（<prefix>.json を生成）。形は whisper-cli の -oj と同じ。
@@ -141,7 +141,7 @@ transcribe_json() { # wav prefix
     fi
     echo "  ⚠ Apple の音声認識に失敗したため whisper で取り直します: $(tail -1 /tmp/rec-asr.log)"
   fi
-  whisper-cli -m "$WHISPER_MODEL" -l ja -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+  whisper-cli -m "$WHISPER_MODEL" -l "$ASR_LANG" -f "$1" -oj -of "$2" "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4 >/dev/null 2>&1
 }
 
@@ -303,7 +303,7 @@ else
     osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
     exit 0
   fi
-  whisper-cli -m "$WHISPER_MODEL" -l ja -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
+  whisper-cli -m "$WHISPER_MODEL" -l "$ASR_LANG" -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4
   TRANSCRIPT=$(cat /tmp/transcript.txt | strip_ansi)
 fi

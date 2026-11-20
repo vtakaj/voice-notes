@@ -1,8 +1,10 @@
-// macOS 26 以降の音声認識（Speech フレームワークの SpeechAnalyzer）で日本語を文字起こしし、
+// macOS 26 以降の音声認識（Speech フレームワークの SpeechAnalyzer）で文字起こしし、
 // whisper-cli の -oj と同じ形の JSON（.transcription[].offsets.from/to, .text）に書く。
 // process-audio.sh が ASR_ENGINE=apple のときに whisper-cli の代わりに呼ぶ。
 //
 //   使い方: speech-ja <wav> <出力.json>
+//   言語は環境変数 ASR_LANG（config.sh、既定 ja）。ja→ja-JP、en→en-US のように補い、
+//   en-GB のような完全な形はそのまま使う。1 つの言語しか指定できない。
 //
 // すべて Mac の中で処理する（音声は外に出ない）。初回だけ日本語モデル（数百 MB）を
 // macOS がダウンロードする。認識結果は文の切れ目（。！？）と 1 秒以上の間で区切り、
@@ -36,15 +38,20 @@ struct Main {
         }
         let url = URL(fileURLWithPath: args[1])
         let outPath = args[2]
-        let locale = Locale(identifier: "ja-JP")
+        // 言語: ASR_LANG（ja / en / en-GB …）。2 文字の言語コードだけなら地域を補う
+        let lang = ProcessInfo.processInfo.environment["ASR_LANG"].flatMap { $0.isEmpty ? nil : $0 } ?? "ja"
+        let regionDefaults = ["ja": "ja-JP", "en": "en-US", "zh": "zh-CN", "ko": "ko-KR", "de": "de-DE", "fr": "fr-FR", "es": "es-ES"]
+        let localeId = lang.contains("-") ? lang : (regionDefaults[lang] ?? lang)
+        let langPrefix = localeId.split(separator: "-").first.map(String.init) ?? localeId
+        let locale = Locale(identifier: localeId)
 
         // サンドボックスなどで音声サービスに届かないと、対応一覧が空で返る
         let supported = await SpeechTranscriber.supportedLocales
-        guard supported.contains(where: { $0.identifier(.bcp47).hasPrefix("ja") }) else {
+        guard supported.contains(where: { $0.identifier(.bcp47).hasPrefix(langPrefix) }) else {
             throw NSError(domain: "speech-ja", code: 3, userInfo: [
                 NSLocalizedDescriptionKey: supported.isEmpty
                     ? "音声認識サービスに届きません（対応ロケールが空）"
-                    : "ja-JP が未対応: \(supported.map { $0.identifier(.bcp47) })"])
+                    : "\(localeId) が未対応: \(supported.map { $0.identifier(.bcp47) })"])
         }
 
         let transcriber = SpeechTranscriber(
@@ -53,10 +60,10 @@ struct Main {
             reportingOptions: [],
             attributeOptions: [.audioTimeRange])
 
-        // 日本語モデルが入っていなければ macOS にダウンロードさせる（初回だけ。数百 MB）
+        // その言語のモデルが入っていなければ macOS にダウンロードさせる（言語ごとに初回だけ。数百 MB）
         let installed = await SpeechTranscriber.installedLocales
-        if !installed.contains(where: { $0.identifier(.bcp47).hasPrefix("ja") }) {
-            warn("日本語の音声認識モデルをダウンロード中…（初回だけ）")
+        if !installed.contains(where: { $0.identifier(.bcp47).hasPrefix(langPrefix) }) {
+            warn("\(localeId) の音声認識モデルをダウンロード中…（初回だけ）")
         }
         if let req = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             try await req.downloadAndInstall()
