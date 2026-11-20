@@ -21,6 +21,9 @@ Mac の中で動く。外に出るのは推敲にかける要約の本文だけ�
   無ければ全員「相手」のまま。
 - 「この録音の相手A は河地さん」と一度教えると（`bin/name-speakers.sh`）、ノートのラベルが実名になり、
   その声を覚える。以後の会議では似た声に最初から名前が付く。迷ったら名前を付けず「相手A」のまま残す。
+- 対面の会議（同席者の声も自分のマイクに入り、BlackHole 側が無音）では mic 側も声で分け、「自分」「話者A」
+  「話者B」…と書く（`DIARIZE_MIC=auto`、既定）。「自分」が付くのは自分の声を一度覚えさせてから
+  （`bin/diarize-mic.sh` → `bin/name-speakers.sh … 話者A=自分`）。覚えさせていなければ自分も 話者A・B… のどれかになる。
 - 文字起こしは既定で macOS 26 以降の音声認識（`ASR_ENGINE=apple`）。whisper.cpp は無音部で同じ文を
   繰り返す暴走を起こし、本当の発言まで失うことがあったため。`ASR_ENGINE=whisper` で戻せる。
 - 全文文字起こしのノートには、要約から選んだ**タグ**（案件・顧客・話題・会議の種別）が付く。
@@ -119,6 +122,8 @@ bin/process-audio.sh ~/recordings/20261021-130000   # 既存の録音を処理�
 ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # whisper で処理し直して比べる
 bin/setup-diarize.sh                  # 話者分離に要る Python 環境とモデルを用意する（初回だけ）
 bin/name-speakers.sh 20261110-140049 A=河地 B=ソミ          # 相手A・B が誰だったかを教える（表示だけ。--apply で書き込む）
+bin/diarize-mic.sh 20261119-085936                          # mic 側だけを声で分け、話者ごとの秒数を表示（自分の声を覚えさせる前段）
+bin/name-speakers.sh --apply --voice-only 20261119-085936 話者A=自分   # 自分の声を覚える。以後、対面の会議で「自分」が付く
 
 cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
 cat transcript.txt | lib/summarize.py --stats        # 要約だけ
@@ -144,6 +149,7 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | `ADECLICK` | 1 | クリックノイズの除去 |
 | `DIARIZE` | 1 | 相手側を声で分けて「相手A」「相手B」…と書く（pyannote）。`bin/setup-diarize.sh` で準備する。準備が無ければ飛ばして「相手」のまま。0 で止める |
 | `DIARIZE_DEVICE` | `auto` | 話者分離に使う計算装置。`auto` は Mac の GPU（MPS）があれば使う。`cpu` で強制 |
+| `DIARIZE_MIC` | `auto` | mic 側も声で分けて「話者A」「話者B」…と書く（対面の会議向け）。`auto` は BlackHole 側が無音で飛ばされた録音にだけ掛ける。`1` で Teams の会議でも掛ける、`0` で掛けない。自分の声を覚えさせてあれば一致した話者は「自分」 |
 | `VOICE_MATCH_MIN` | 0.7 | 覚えた声と「同じ人」とみなす類似度（コサイン）の下限。実測では同じ人が 0.67〜0.91、別の人が最大 0.68 |
 | `VOICE_MATCH_MARGIN` | 0.1 | いちばん似た人と 2 番目との差がこれ未満なら名前を付けない |
 | `ASR_ENGINE` | `apple` | 文字起こしのプログラム。`apple` は macOS 26 以降の音声認識（幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）。`whisper` で whisper.cpp に戻す |
@@ -197,7 +203,8 @@ bin/           実行エントリ
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
   setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
-  name-speakers.sh        「相手A は河地さん」と教える。ノートを実名にし、声を覚える（lib/name-speakers.py の入口）
+  name-speakers.sh        「相手A は河地さん」と教える。ノートを実名にし、声を覚える（lib/name-speakers.py の入口）。「話者A=自分」で自分の声も
+  diarize-mic.sh          録音の mic 側だけを声で分け、話者ごとの声の特徴を残す（自分の声を覚えさせる前段。ノートには触らない）
   open-daily-note.sh      今日のデイリーノートを Obsidian で開く（SwiftBar用）
   teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
 lib/           部品
@@ -205,7 +212,8 @@ lib/           部品
   meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
   speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（既定の ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
-  diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）。覚えた声には名前を付ける
+  diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）。覚えた声には名前を付ける。
+                        対面の会議では mic 側にも掛け（--label 話者）、「自分」「話者A」「話者B」…に分ける
   name-speakers.py      ↑に名前を教える。ノートのラベルを実名に書き換え、声を data/voices.json に溜める
   fix-transcript.py     反復ループの圧縮と幻聴の除去
   summarize.py          Ollama で要約。完結性を検証して駄目なら作り直す
@@ -241,7 +249,7 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 | `corrections.tsv` | （なし） | **どこからも読まれていない**。中身は `terms.tsv` / `noise.tsv` へ移す（※下記「既知の問題」） |
 | `me.txt` | 要約時 | 会議で自分がどう呼ばれるか。自分のタスクを「相手待ち」に振り分けさせないため |
 | `tags.tsv` | 要約後 | 文字起こしノートに付けてよいタグと、その手がかりになるキーワード |
-| `voices.json` | 話者分離時 | 会議の相手の声の特徴（名前付き）。`bin/name-speakers.sh` が溜める。手では書かない |
+| `voices.json` | 話者分離時 | 会議の相手の声の特徴（名前付き）。`bin/name-speakers.sh` が溜める。手では書かない。「自分」の名前で自分の声も入れられる（対面の会議で自分を見分けるため） |
 
 このうち `noise.tsv` 以外の 7 つには顧客名や人名（`voices.json` は声の特徴という生体情報）が入るので、
 **git には入れない**（`.gitignore` 済み）。
@@ -410,7 +418,9 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 /tmp/rec-asr-build.log 音声認識プログラム（bin/speech-ja）のビルドログ
 /tmp/rec-asr.log       音声認識の実行ログ（音声の長さ・処理時間・セグメント数）
 /tmp/rec-diarize.log   話者分離の実行ログ（人数・話者ごとの秒数・処理時間。失敗の理由もここ）
+/tmp/rec-diarize-mic.log   同じく mic 側（対面の会議で掛けたとき）
 ~/.config/voice-notes/speakers/<録音ID>.json   その録音の話者ごとの声の特徴と秒数（数 KB）。name-speakers.sh が後から読む
+~/.config/voice-notes/speakers/<録音ID>.mic.json   同じく mic 側（対面の会議、または bin/diarize-mic.sh で作ったもの）
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス
 /tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る。追記式で、停止ごとに日時の区切り行が入る）

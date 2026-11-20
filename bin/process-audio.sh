@@ -154,13 +154,14 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
   # トラックごとの結果。無音で飛ばしたトラックに前回の中身が残らないよう、先に空にする。
   : > /tmp/rec-seg-mic.tsv; : > /tmp/rec-seg-sys.tsv
   USED=0
+  SILENT_mic=0; SILENT_sys=0   # 無音で飛ばしたトラック（mic 側の話者分離を掛けるかの判断に使う）
 
   # 1ファイル分を処理して /tmp/rec-seg-<キー>.tsv に
   # 「開始(ms)<TAB>話者<TAB>text<TAB>終了(ms)」を書く（終了は漏れ込みの判定で使う）
   process_one() { # 話者ラベル キー ファイル
     local SPK="$1" KEY="$2" F="$3"
     [ -f "$F" ] || return 0
-    if is_silent "$F"; then echo "・$SPK: ほぼ無音のためスキップ"; return 0; fi
+    if is_silent "$F"; then echo "・$SPK: ほぼ無音のためスキップ"; eval "SILENT_$KEY=1"; return 0; fi
     echo "・$SPK: 文字起こし中…"
     local CLEAN="/tmp/rec-clean-$KEY.wav" PFX="/tmp/rec-tr-$KEY"
     preprocess "$F" "$CLEAN"
@@ -232,8 +233,47 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     else
       echo "⚠ 話者分離に失敗したため「相手」のまま続けます: $(grep -E '^diarize:' /tmp/rec-diarize.log | tail -1)"
     fi
+  elif [ "$DIARIZE" = "1" ]; then
+    echo "話者分離: 掛けない（相手の声が無い）"
   else
     echo "話者分離: 掛けない（DIARIZE=0）"
+  fi
+  # --- mic 側も声で分ける（対面の会議。DIARIZE_MIC=auto|1|0）---
+  #   対面の会議では同席者の声も全部 mic に入り、sys は無音になるので、文字起こしが全部「自分」になる。
+  #   そこで sys が無音で飛ばされたか、sys の文字起こしがほぼ無い（mic の 5% 未満。11/19 の対面会議は
+  #   sys のピークが -31dB で無音ガードを通り、「あ」1 セグメントだけ出た）ときは mic にも pyannote をかけ、
+  #   「話者A」「話者B」…に分ける（sys 側の「相手A」と区別するため接頭語を変える）。
+  #   自分の声を覚えさせてあれば（bin/diarize-mic.sh → bin/name-speakers.sh … 話者A=自分）、
+  #   一致した話者は「自分」になる。1 人しか見つからなければ「自分」のまま。
+  #   Teams の会議（sys に声がある）では掛けない。mic は自分だけで、漏れ込みは dedup-bleed.py が落とすから。
+  #   話者ファイルは sys 側と別名（<録音ID>.mic.json）にして、両方掛けたときも上書きしない。
+  case "$DIARIZE_MIC" in
+    1) DO_MIC=1 ;;
+    0) DO_MIC=0 ;;
+    *) DO_MIC=0
+       MIC_CHARS=$(cut -f3 /tmp/rec-seg-mic.tsv | tr -d '[:space:]' | wc -m | tr -d ' ')
+       SYS_CHARS=$(cut -f3 /tmp/rec-seg-sys.tsv | tr -d '[:space:]' | wc -m | tr -d ' ')
+       if [ "$SILENT_sys" = 1 ] || [ ! -s /tmp/rec-seg-sys.tsv ] || [ $((SYS_CHARS * 20)) -lt "$MIC_CHARS" ]; then
+         DO_MIC=1; echo "話者分離(mic): 相手の声が sys にほぼ無い（sys ${SYS_CHARS}字 / mic ${MIC_CHARS}字）ため、対面の会議として mic を分けます"
+       fi ;;
+  esac
+  if [ "$DIARIZE" != "1" ] || [ ! -s /tmp/rec-seg-mic.tsv ]; then
+    DO_MIC=0
+  fi
+  if [ "$DO_MIC" = "1" ]; then
+    DIAR_WAV=/tmp/rec-clean-mic.wav; [ -f "$DIAR_WAV" ] || DIAR_WAV="$MICF"
+    if [ ! -x "$DIARIZE_PY" ]; then
+      echo "⚠ 話者分離(mic): pyannote の Python が無いため飛ばします（bin/setup-diarize.sh で用意できます）"
+    elif "$DIARIZE_PY" "$LIB/diarize.py" --stats --label 話者 --device "$DIARIZE_DEVICE" \
+           --save "$SPEAKERS_DIR/$REC_ID.mic.json" "$DIAR_WAV" /tmp/rec-seg-mic.tsv \
+           > /tmp/rec-seg-mic.labeled.tsv 2>/tmp/rec-diarize-mic.log; then
+      mv /tmp/rec-seg-mic.labeled.tsv /tmp/rec-seg-mic.tsv
+      grep -E '^話者分離' /tmp/rec-diarize-mic.log | sed 's/^話者分離/話者分離(mic)/' || true
+    else
+      echo "⚠ 話者分離(mic)に失敗したため「自分」のまま続けます: $(grep -E '^diarize:' /tmp/rec-diarize-mic.log | tail -1)"
+    fi
+  elif [ "$DIARIZE" = "1" ] && [ "$DIARIZE_MIC" != "0" ]; then
+    echo "話者分離(mic): 掛けない（相手の声は sys にある。対面の会議で sys が無音なら自動で掛ける。強制は DIARIZE_MIC=1）"
   fi
   cat /tmp/rec-seg-mic.tsv /tmp/rec-seg-sys.tsv > "$SEG"
 

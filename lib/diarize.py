@@ -5,10 +5,15 @@ mic=自分 / sys=相手 の分け方では、相手が何人いても全員「�
 pyannote（speaker-diarization-community-1）をかけて「何秒〜何秒は誰の声か」を求め、
 文字起こしの各セグメントを、いちばん長く重なる声の持ち主に割り当てる。
 
-  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--save 話者.json] sys.wav sys.tsv > 話者を付けたsys.tsv
+  使い方: lib/diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--label 相手] [--save 話者.json] sys.wav sys.tsv > 話者を付けたsys.tsv
   入力:   開始(ms) <TAB> 話者 <TAB> 本文 <TAB> 終了(ms)   （process-audio.sh が作る）
   出力:   話者欄を「相手A」「相手B」…（声を覚えている人なら名前）に書き換えた同じ形式。統計は --stats で標準エラーに出す
   実行:   pyannote の入った Python で動かす（config.sh の DIARIZE_PY。標準の python3 では動かない）
+
+  --label は仮の名前の接頭語（既定「相手」）。対面の会議では相手の声も mic に入るので、process-audio.sh が
+  mic 側にも --label 話者 で掛け、「話者A」「話者B」…と書く（sys 側の「相手A」と区別するため）。
+  自分の声を覚えさせてあれば（bin/diarize-mic.sh → bin/name-speakers.sh … 話者A=自分）、一致した話者は「自分」になる。
+  tsv に - を渡すと文字起こしは読まず、声の特徴を --save に残すだけ（自分の声を覚えさせるときに使う）。
 
 誰が A で誰が B かは録音ごとに決まり、別の録音とは対応しない。A・B… は最初に話した順に付ける。
 
@@ -23,7 +28,7 @@ pyannote（speaker-diarization-community-1）をかけて「何秒〜何秒は�
 
   ・モデルは ~/.cache/voice-notes/hf（HF_HUB_CACHE）から読み、通信はしない。pyannote の利用統計の
     送信も止める。音声は外に出ない
-  ・1 人しか見つからなければ何も書き換えない（「相手」のまま）
+  ・1 人しか見つからなければ何も書き換えない（「相手」のまま。mic 側なら「自分」のまま）
   ・声の区間と重ならないセグメントは、2 秒以内にある最も近い区間の話者にする。それも無ければ「相手」のまま
   ・合計 5 秒に満たない話者は相づちや雑音の寄せ集めなので、話者として数えない
   ・短いセグメント（10 字未満か 1.5 秒未満）は声の判定を信用せず、時間的に最も近い長いセグメントの
@@ -301,7 +306,12 @@ def assign(rows, turns):
 
 
 def main():
+    global LABEL_BASE
     args = [a for a in sys.argv[1:] if a != '--stats']
+    if '--label' in args:
+        i = args.index('--label')
+        LABEL_BASE = args[i + 1]
+        del args[i:i + 2]
     device_name = 'auto'
     threshold = None
     if '--device' in args:
@@ -318,16 +328,38 @@ def main():
         save_path = args[i + 1]
         del args[i:i + 2]
     if len(args) != 2:
-        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--save 話者.json] sys.wav sys.tsv')
+        sys.exit('使い方: diarize.py [--stats] [--device auto|mps|cpu] [--threshold 0.6] [--label 相手] [--save 話者.json] sys.wav sys.tsv')
     wav, tsv = args
 
-    rows = load_segments(tsv)
-    if not rows:
+    rows = load_segments(tsv) if tsv != '-' else []
+    if not rows and tsv != '-':
         return
     turns, elapsed, device, duration, vectors = diarize(wav, device_name, threshold)
     raw_totals = {}
     for s, e, spk in turns:
         raw_totals[spk] = raw_totals.get(spk, 0) + (e - s)
+    if not rows:
+        # 文字起こしなし（tsv が -）: 声の特徴を残すだけ。話者は最初に話した順、短すぎる話者は数えない
+        order = []
+        for s, e, spk in sorted(turns):
+            if spk not in order and raw_totals[spk] >= MIN_SPEAKER_MS:
+                order.append(spk)
+        centroids = {spk: vectors.get(spk) for spk in order}
+        seconds = {spk: raw_totals[spk] / 1000 for spk in order}
+        names, sims = match_voices(centroids, load_voices())
+        labels, n = {}, 0
+        for spk in order:
+            if spk in names:
+                labels[spk] = names[spk]
+            else:
+                labels[spk] = LABEL_BASE + chr(ord('A') + n)
+                n += 1
+        if save_path:
+            save_speakers(save_path, wav, order, labels, centroids, seconds)
+        parts = [f'{labels[s]} {seconds[s]:.0f}秒' + (f'（声の一致 {sims[s]:.2f}）' if s in sims else '') for s in order]
+        log(f'話者分離: {LABEL_BASE} {len(order)} 人（{" / ".join(parts)}）。音声 {duration:.0f} 秒を {device} で {elapsed:.0f} 秒'
+            + (f'。声の特徴を {save_path} に残しました' if save_path else ''))
+        return
     assigned0, totals = assign(rows, turns)
     assigned = smooth(rows, assigned0)
 
@@ -363,7 +395,7 @@ def main():
     if len(order) <= 1 and not names:
         for _, _, _, line in rows:
             print(line)
-        log(f'話者分離: 相手は 1 人（{device}、{elapsed:.0f} 秒）。ラベルは変えません')
+        log(f'話者分離: {LABEL_BASE}は 1 人（{device}、{elapsed:.0f} 秒）。ラベルは変えません')
         return
 
     unassigned = 0
@@ -380,8 +412,8 @@ def main():
         if s in sims:
             d += f'（声の一致 {sims[s]:.2f}）'
         return d
-    log(f'話者分離: 相手 {len(order)} 人（{" / ".join(desc(s) for s in order)}）。音声 {duration:.0f} 秒を {device} で {elapsed:.0f} 秒'
-        + (f'。割り当てられず「相手」のまま {unassigned} 行' if unassigned else ''))
+    log(f'話者分離: {LABEL_BASE} {len(order)} 人（{" / ".join(desc(s) for s in order)}）。音声 {duration:.0f} 秒を {device} で {elapsed:.0f} 秒'
+        + (f'。割り当てられず元の話者のまま {unassigned} 行' if unassigned else ''))
 
 
 if __name__ == '__main__':
