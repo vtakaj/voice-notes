@@ -83,11 +83,17 @@ bin/mic-watch.sh                       # 監視だけ手で動かす（状態は
   アクセシビリティ で「ターミナル」を ON）。録音開始は Terminal の中で動くため。初回は
   「ターミナルが System Events を制御することを許可」のダイアログも出るので許可する。
   権限が無いと録音用の Terminal ウィンドウに「読めませんでした」と出るだけで、録音は普通に進む。
+- 録音を始めた直後に見つからなければ（入室前でウィンドウ名が揃っていない等）、録音が続く間
+  15 秒おきに読み直す（`MEETING_TITLE_RETRY_SEC`、最長 `MEETING_TITLE_RETRY_MAX`=900 秒）。
+  取れた時点で通知が出る。停止後に読まないのは、自動停止のときには会議ウィンドウがもう閉じているため。
+- 何が読めてどう判断したかは `/tmp/rec-meeting-title.log` に残る（`MEETING_TITLE_LOG`）。
+  会議名が付かなかったら、まずここを見る。
 - 権限を付けたくないときは `MEETING_TITLE=0`。
 
 ```sh
 lib/meeting-title.sh --debug   # いま何が読めて、どう判断したかを見る
 bin/teams-windows.sh --watch   # Teams のウィンドウ名を全部、変わるたびに表示する（調べもの用）
+tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と読み直しの経過
 ```
 
 ### 古い録音を自動で片付ける

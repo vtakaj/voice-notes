@@ -128,11 +128,24 @@ echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENG
 #   process-audio.sh がノートの見出しと文字起こしのファイル名に使う。取れなければファイルを作らず、
 #   今まで通り要約から作ったタイトルになる。読むのに数秒かかることがあるので、録音を始めてから読む。
 #   System Events を使うので Terminal に「アクセシビリティ」の権限が要る（無ければ 2 で返ってくる）。
+#   何が読めてどう判断したかは MEETING_TITLE_LOG に残す（この Terminal の出力は保存されないため）。
+#   見つからなかったときは、録音が続く間 lib/meeting-title-watch.sh が裏で読み直す
+#   （入室前でウィンドウ名がまだ揃っていない、会議ウィンドウが開く途中、などに備える）。
 if [ "$MEETING_TITLE" = "1" ]; then
-  MT=$("$LIB/meeting-title.sh"); MT_RC=$?
+  MT_DBG=$(mktemp "${TMPDIR:-/tmp}/rec-title-dbg.XXXXXX")
+  MT=$("$LIB/meeting-title.sh" --debug 2>"$MT_DBG"); MT_RC=$?
+  {
+    echo "===== $(date '+%F %T') 録音開始 $BASE ====="
+    cat "$MT_DBG"
+  } >> "$MEETING_TITLE_LOG"
+  rm -f "$MT_DBG"
   case "$MT_RC" in
-    0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT" ;;
-    2) echo "  会議名: 読めませんでした（Terminal にアクセシビリティの権限が要ります。要約からタイトルを作ります）" ;;
-    *) echo "  会議名: 見つかりませんでした（要約からタイトルを作ります）" ;;
+    0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT"
+       echo "結果: 取れた「$MT」" >> "$MEETING_TITLE_LOG" ;;
+    2) echo "  会議名: 読めませんでした（Terminal にアクセシビリティの権限が要ります。要約からタイトルを作ります）"
+       echo "結果: 読めない（アクセシビリティの権限）" >> "$MEETING_TITLE_LOG" ;;
+    *) echo "  会議名: まだ見つかりません。録音中 ${MEETING_TITLE_RETRY_SEC} 秒おきに読み直します（取れなければ要約から作ります）"
+       echo "結果: 見つからない → 録音中に読み直す" >> "$MEETING_TITLE_LOG"
+       detach "$LIB/meeting-title-watch.sh" "$BASE" </dev/null >>"$MEETING_TITLE_LOG" 2>&1 & ;;
   esac
 fi

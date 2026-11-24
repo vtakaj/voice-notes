@@ -140,6 +140,12 @@ export REC_AUTO_MARK="${REC_AUTO_MARK:-/tmp/rec-auto}"
 # Terminal に「アクセシビリティ」の権限が要る（システム設定 > プライバシーとセキュリティ）。
 # 権限を付けたくないときは MEETING_TITLE=0。
 export MEETING_TITLE="${MEETING_TITLE:-1}"
+# 録音開始時に見つからなかったら（入室前でウィンドウ名が揃っていない等）、録音が続く間
+# lib/meeting-title-watch.sh が MEETING_TITLE_RETRY_SEC 秒おきに読み直す。MEETING_TITLE_RETRY_MAX 秒で諦める。
+export MEETING_TITLE_RETRY_SEC="${MEETING_TITLE_RETRY_SEC:-15}"
+export MEETING_TITLE_RETRY_MAX="${MEETING_TITLE_RETRY_MAX:-900}"
+# 何が読めてどう判断したかの記録。録音開始は Terminal の中で動き、その出力は残らないのでここに書く。
+export MEETING_TITLE_LOG="${MEETING_TITLE_LOG:-/tmp/rec-meeting-title.log}"
 # Teams のメイン画面のウィンドウも「チャット | 組織名 | アカウント」と会議と同じ形で並ぶので、
 # 先頭がこれらの画面名なら会議ではないと見なす（空白区切り。表示言語に合わせて足す）。
 # 会議に入る前の画面では会議名の前に「会議への参加 | 」が付く。ここにある前置きは落とす（空白区切り。
