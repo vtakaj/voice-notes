@@ -8,7 +8,10 @@
 #   meeting … 通話アプリ（AUTO_REC_APPS）の会議ウィンドウ 1 枚だけ（screencapture -l <CGWindowID>）。
 #             ウィンドウ単位で撮るので、メニューバー（SwiftBar の 🔴 表示）も他のアプリも写らない。
 #             画面共有された資料は会議ウィンドウの中に出るので、これで足りる。会議ウィンドウが無ければ撮らない。
-#   screen  … メインディスプレイ全体を撮り、メニューバーを切り落とす（対面の会議で自分の画面を見せたとき用）。
+#   front   … いちばん手前にある普通のウィンドウ 1 枚（screencapture -l）。Zoom や Meet など Teams 以外の会議や、
+#             対面で自分の画面の資料を見せているとき用。アプリごとのウィンドウ名の規則に依存しない。
+#             メニューバーは写らない。この録音用の Terminal ウィンドウだけは除く。
+#   screen  … メインディスプレイ全体を撮り、メニューバーを切り落とす（front で足りないとき）。
 #   手動（SHOT_NOW_FLAG が触られたとき＝SwiftBar の「📸 画面を撮る」）は、いま見ている画面を撮る
 #   （screen と同じ。メニューバーは切り落とす）。
 #
@@ -53,8 +56,8 @@ if [ ! -x "$WIN_BIN" ] || [ "$WIN_SRC" -nt "$WIN_BIN" ]; then
     log "  完了: $WIN_BIN"
   else
     rm -f "$WIN_BIN.tmp"
-    log "⚠ ビルドに失敗（/tmp/rec-winlist-build.log）。会議ウィンドウは探せないので SHOT_TARGET=screen として動く"
-    [ "$SHOT_TARGET" = "meeting" ] && SHOT_TARGET=screen
+    log "⚠ ビルドに失敗（/tmp/rec-winlist-build.log）。ウィンドウは探せないので SHOT_TARGET=screen として動く"
+    case "$SHOT_TARGET" in meeting|front) SHOT_TARGET=screen ;; esac
   fi
 fi
 
@@ -140,16 +143,43 @@ perm_warn() {
   notify "画面を撮れません。Terminal に「画面収録」の権限を付けてください（録音は続いています）"
 }
 
+# いちばん手前のウィンドウの CGWindowID を 1 つ出す。無ければ 1。
+#   手前のアプリは lsappinfo front（LaunchServices が見ている最前面のアプリ）で決め、そのアプリのウィンドウのうち
+#   win-list で先頭（手前）にある layer 0・ある程度の大きさのものを採る。win-list の並び順だけで決めないのは、
+#   別の Space にあるウィンドウが混ざると「表示中」の印が当てにならなかったため（実測: Chrome が最前面なのに
+#   Finder が先頭に来た）。録音用の Terminal ウィンドウ（rec-start-term.sh が「🎙 voice-notes 録音」と名付ける）は、
+#   録音開始の直後に手前に居るだけなので除く。
+FRONT_WID=""; FRONT_SEEN=""
+front_window() {
+  local asn pid line wid owner title
+  asn=$(/usr/bin/lsappinfo front 2>/dev/null); [ -n "$asn" ] || return 1
+  pid=$(/usr/bin/lsappinfo info -only pid "$asn" 2>/dev/null | sed -nE 's/.*= *([0-9]+).*/\1/p')
+  [ -n "$pid" ] || return 1
+  line=$("$WIN_BIN" 2>/dev/null | awk -F'\t' -v pid="$pid" \
+    '$2==pid && $4==0 && $7>=300 && $8>=200 && index($9, "voice-notes 録音")==0 { if ($10==1) { print; exit } else if (!b) b=$0 } END { if (b) print b }' | head -1)
+  [ -n "$line" ] || return 1
+  wid=$(cut -f1 <<< "$line"); owner=$(cut -f3 <<< "$line"); title=$(cut -f9 <<< "$line")
+  FRONT_WID="$wid"
+  if [ "$FRONT_SEEN" != "$wid" ]; then log "手前のウィンドウ: id=$wid [$owner]「$title」"; FRONT_SEEN="$wid"; fi
+  return 0
+}
+
 # 1 枚撮って $1 に書く。0=撮れた 1=対象が無い（会議ウィンドウが無い） 2=権限が無い
-capture() { # out.png 種類(meeting|screen)
-  local out="$1" kind="$2" err rc
-  if [ "$kind" = "meeting" ]; then
-    meeting_window; rc=$?
-    case "$rc" in
-      1) return 1 ;;
-      2) perm_warn; return 2 ;;
-    esac
-    err=$(screencapture -x -o -t png -l "$MEETING_WID" "$out" 2>&1); rc=$?
+capture() { # out.png 種類(meeting|front|screen)
+  local out="$1" kind="$2" err rc wid
+  if [ "$kind" = "meeting" ] || [ "$kind" = "front" ]; then
+    if [ "$kind" = "meeting" ]; then
+      meeting_window; rc=$?
+      case "$rc" in
+        1) return 1 ;;
+        2) perm_warn; return 2 ;;
+      esac
+      wid="$MEETING_WID"
+    else
+      front_window || return 1
+      wid="$FRONT_WID"
+    fi
+    err=$(screencapture -x -o -t png -l "$wid" "$out" 2>&1); rc=$?
   else
     err=$(screencapture -x -m -t png "$out" 2>&1); rc=$?
     [ "$rc" -eq 0 ] && [ -s "$out" ] && crop_menubar "$out"
@@ -209,7 +239,7 @@ while recording; do
   fi
   capture "$CAP" "$SHOT_TARGET"; rc=$?
   if [ "$rc" -eq 1 ]; then
-    [ "$NO_WIN_LOGGED" -eq 0 ] && { log "会議ウィンドウが無い（見つかるまで ${INTERVAL}s おきに探す）"; NO_WIN_LOGGED=1; }
+    [ "$NO_WIN_LOGGED" -eq 0 ] && { log "撮る対象のウィンドウが無い（見つかるまで ${INTERVAL}s おきに探す）"; NO_WIN_LOGGED=1; }
     continue
   fi
   [ "$rc" -eq 0 ] || continue

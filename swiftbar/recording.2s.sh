@@ -176,6 +176,7 @@ if [ "$REC" -eq 1 ]; then
       echo "📸  画面を撮る（まとめに入れる） | bash=\"$BIN/rec-shot.sh\" terminal=false refresh=true"
       case "$SHOT_TARGET" in
         meeting) WHAT="会議ウィンドウ" ;;
+        front)   WHAT="手前のウィンドウ" ;;
         *)       WHAT="画面全体" ;;
       esac
       if [ "${SHOT_INTERVAL:-0}" -gt 0 ] 2>/dev/null; then

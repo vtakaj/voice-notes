@@ -828,6 +828,12 @@ PID ファイルを `~/.config` に移す手もあるが、「監視が死んだ
   それだけ撮れば足りる。CGWindowID は System Events（AX）からは取れないので、`lib/win-list.swift`
   （`CGWindowListCopyWindowInfo`）で一覧を出し、どれが会議ウィンドウかは `meeting-title.sh` の判断
   （メイン画面を除いて手前を採る）に任せる。会議ウィンドウが無ければ撮らない。
+  この判定は Teams のウィンドウ名の形（会議名 | 組織名 | アカウント）に依存するので、Zoom や Meet では効かない。
+  そうした会議と対面向けに `SHOT_TARGET=front` がある。最前面のアプリを `lsappinfo front` で決め、そのアプリの
+  ウィンドウのうち `win-list` で手前にある layer 0・300×200 以上のものを撮る。アプリの種類を問わない。
+  資料を見せているウィンドウは手前にあるのが普通。`win-list` の並び順だけで決めないのは、別の Space のウィンドウが
+  混ざると「表示中」の印が当てにならなかったため（Chrome が最前面なのに Finder が先頭に来た）。
+  録音用の Terminal ウィンドウ（開始直後に手前に居る）だけは名前で除く。
   画面全体を撮る `SHOT_TARGET=screen` と手動撮影では、`win-list --screens` のメニューバーの高さ（ポイント）に
   Retina の倍率を掛けたぶんを ffmpeg の `crop` で切り落とす（`sips` の `--cropOffset` は試した限り何も切らなかった）。
 - **変わったときだけ残す理由** … 30 秒おきに全部残すと 1 時間で 120 枚になり、説明の LLM が 10 分かかる上に
