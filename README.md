@@ -28,6 +28,9 @@ Mac の中で動く。外に出るのは推敲にかける要約の本文だけ�
   繰り返す暴走を起こし、本当の発言まで失うことがあったため。`ASR_ENGINE=whisper` で戻せる。
 - 全文文字起こしのノートには、要約から選んだ**タグ**（案件・顧客・話題・会議の種別）が付く。
   付けてよいタグは辞書 `data/tags.tsv` で決める。
+- 録音中は Teams の会議ウィンドウを 30 秒おきに撮り、**画面に出た資料（共有されたスライド等）が変わったときだけ残す**。
+  資料の内容をローカルの LLM に書き出させて要約に混ぜ、画像は文字起こしノートに埋め込む（`SHOTS=1`、既定）。
+  ⌘⇧3/4 で自分が撮ったスクショも取り込む。
 
 詳しい設計と、そうなっている理由は [docs/architecture.md](docs/architecture.md) に書いてある。
 
@@ -94,6 +97,37 @@ bin/mic-watch.sh                       # 監視だけ手で動かす（状態は
 lib/meeting-title.sh --debug   # いま何が読めて、どう判断したかを見る
 bin/teams-windows.sh --watch   # Teams のウィンドウ名を全部、変わるたびに表示する（調べもの用）
 tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と読み直しの経過
+```
+
+### 録音中の画面をスクショに残し、まとめに反映する
+
+会議で画面に出た資料（共有されたスライド・文書）を録音と一緒に残し、要約にも反映する。
+文字起こしだけでは「このスライドのこの数値」のような、画面を見ながら話した中身が落ちるため。
+
+- 録音が始まると `lib/rec-shots.sh` が裏で動き、**Teams の会議ウィンドウだけ**を 30 秒おきに撮る
+  （`SHOT_INTERVAL`）。前回残したものと見た目が変わったとき（SSIM が `SHOT_SIMILAR`=0.90 未満）だけ
+  `~/recordings/<録音ID>_shots/` に残す。人の映像が動いただけでは残らない。
+- ウィンドウ単位で撮る（`screencapture -l`）ので、**メニューバーも SwiftBar の 🔴 も他のアプリも写らない**。
+  会議ウィンドウが無い（対面の会議など）ときは自動では撮らない。画面全体を撮りたいときは
+  `SHOT_TARGET=screen`（メニューバーは切り落とす）。
+- いま見ている画面を残したいときは、メニューの「📸 画面を撮る（まとめに入れる）」。
+  SwiftBar は合図を送るだけで、撮るのは監視側（メニューが閉じてから撮る）。
+- **録音中に ⌘⇧3/4/5 で撮った macOS 標準のスクショも、停止時に取り込まれる**。普段どおりに撮ればよい。
+  保存先は `defaults read com.apple.screencapture location`（既定 ~/Desktop）から読む。
+- 停止後、`lib/describe-shots.py` が 1 枚ずつ Ollama（`SHOT_MODEL`、既定は要約と同じ gemma4）に
+  資料の内容を書き出させる（1 枚 5 秒前後、Mac の中だけで処理）。参加者の映像だけの画面は「資料なし」として捨てる。
+  説明は `[12:34 画面] …` の行として文字起こしの該当時刻に差し込んで要約に渡す。文字起こしノートの本文には混ぜない。
+- 画像は vault の `media/voice-notes/<録音ID>/` に置き、文字起こしノートの末尾「## 画面に出た資料」に
+  説明と一緒に埋め込む。デイリーノートの「文字起こし:」の行に枚数が付く。
+- **Terminal に「画面収録」の権限が要る**（システム設定 > プライバシーとセキュリティ > 画面収録 で
+  「ターミナル」を ON）。無ければ録音開始の直後に 1 回だけ通知が出て、その録音ではスクショを撮らない（録音は普通に進む）。
+- 要らなければ `SHOTS=0`（監視を起こさない）。自動では撮らず、手動と ⌘⇧ のスクショだけ集めるなら `SHOT_INTERVAL=0`。
+
+```sh
+tail /tmp/rec-shots.log                              # 何を撮って何を捨てたか
+lib/describe-shots.py ~/recordings/20261127-103000_shots --stats   # 画像の説明だけ（desc.tsv に溜まる。--force でやり直し）
+SHOTS_TEST=1 lib/rec-shots.sh /tmp/t/20260101-000000  # 録音せずに 1 枚撮って終わる（権限の確認用）
+bin/win-list | awk -F'\t' '$4==0 && $9!=""'          # 画面に出ているウィンドウとタイトル（タイトルが空なら画面収録の権限が無い）
 ```
 
 ### 古い録音を自動で片付ける
@@ -179,6 +213,15 @@ bin/dedup-notes.sh --since=2026-10-26 # 過去の文字起こしノートから�
 | `TEAMS_TITLE_PREFIXES` | `会議への参加` | 会議名の前に付く画面の名前。落として会議名だけにする（空白区切り） |
 | `REC_KEEP_DAYS` | 7 | 文字起こし済みの録音(wav)を何日残すか。0 で自動の片付けを止める |
 | `REC_KEEP_DAYS_UNPROCESSED` | 60 | 文字起こしが無い録音を何日残すか |
+| `SHOTS` | 1 | 録音中に画面のスクショを残し、要約に反映する。0 で止める |
+| `SHOT_TARGET` | `meeting` | 自動で撮る対象。`meeting`=通話アプリの会議ウィンドウだけ（無ければ撮らない）、`screen`=メインディスプレイ全体（メニューバーは切り落とす） |
+| `SHOT_INTERVAL` | 30 | 自動で撮る間隔（秒）。0 で自動は止め、手動と ⌘⇧ のスクショだけ集める |
+| `SHOT_SIMILAR` | 0.90 | 前回残した画面とこれ以上似ていれば（SSIM）残さない。実測: 映像の小さな動き 0.98、別のスライド 0.76 |
+| `SHOT_MAX` | 60 | 1 回の録音で自動で残す上限。説明に回す LLM の時間を抑える |
+| `SHOT_MODEL` | `SUM_MODEL` | 画像の説明に使う Ollama のモデル（`ollama show` の Capabilities に vision があるもの） |
+| `SHOT_DESCRIBE_PX` | 1280 | 説明に渡す前に縮める長辺のピクセル数 |
+| `SHOT_NATIVE_DIR` | （`defaults` から） | ⌘⇧3/4 のスクショの保存先。空なら macOS の設定から読む |
+| `SHOTS_VAULT_DIR` | `$VAULT/media/voice-notes` | ノートに埋め込む画像の置き場所（`<録音ID>/` の下） |
 
 ```sh
 VAD=1 bin/rec-stop.sh            # 一時的にVADを有効にする
@@ -215,9 +258,16 @@ bin/           実行エントリ
   diarize-mic.sh          録音の mic 側だけを声で分け、話者ごとの声の特徴を残す（自分の声を覚えさせる前段。ノートには触らない）
   open-daily-note.sh      今日のデイリーノートを Obsidian で開く（SwiftBar用）
   teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
+  rec-shot.sh             「📸 画面を撮る」（SwiftBar用）。録音中のスクショ監視に合図を送るだけ
+  win-list                lib/rec-shots.sh がビルドするウィンドウ一覧プログラム（git には入れない）
 lib/           部品
   rec-audio.swift       入力デバイス1つを WAV に録る。bin/rec-audio のソース
   meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
+  meeting-title-watch.sh 録音開始時に会議名が取れなかったとき、録音中に読み直す
+  rec-shots.sh          録音中、会議ウィンドウを定期的に撮り、変わったものだけ <BASE>_shots/ に残す（rec-start.sh が起こす）
+  win-list.swift        画面のウィンドウ一覧（CGWindowID・タイトル・位置）を出す。bin/win-list のソース
+  collect-shots.sh      録音中に ⌘⇧3/4 で撮った macOS 標準のスクショを <BASE>_shots/ に取り込む（process-audio.sh が呼ぶ）
+  describe-shots.py     スクショの資料の内容を Ollama（画像入力）に書き出させ、desc.tsv に溜める
   speech-ja.swift       macOS の音声認識で文字起こしし whisper と同じ形の JSON を書く。bin/speech-ja のソース（既定の ASR_ENGINE=apple）
   dedup-bleed.py        スピーカーからマイクに漏れた相手の声（「自分」に出る重複）を落とす
   diarize.py            相手側の文字起こしを声で「相手A」「相手B」…に分ける（pyannote。DIARIZE=1 のとき）。覚えた声には名前を付ける。
@@ -316,6 +366,7 @@ efTIP	EFTIP	自社商品
 | Ollama | 要約（`http://localhost:11434`） |
 | Claude Code (`claude`) + yomiyasu スキル | 要約の推敲。`~/.local/bin/claude` と `~/.claude/skills/yomiyasu/`。無ければ推敲を飛ばすだけ |
 | SwiftBar | メニューバーのUI |
+| Terminal の「画面収録」権限 | 録音中のスクショ（`SHOTS=1`）。システム設定 > プライバシーとセキュリティ > 画面収録。無ければスクショだけ飛ばす |
 | python3 | 標準ライブラリのみ。追加パッケージなし |
 | uv + pyannote.audio（任意） | 話者分離（`DIARIZE=1`）。`bin/setup-diarize.sh` が `~/.cache/voice-notes/pyannote-venv` に作る（約 1GB）。モデルの初回取得に Hugging Face のアカウントが要る。無ければ「相手」のまま書くだけ |
 

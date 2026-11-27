@@ -8,8 +8,9 @@
 #   ・文字起こし済み（$VAULT/transcripts/ に同じ日時のファイルがある）なら REC_KEEP_DAYS 日より前
 #   ・文字起こしが無い（失敗した／無音で飛ばした）なら REC_KEEP_DAYS_UNPROCESSED 日より前
 # 「いつの録音か」はファイル名(YYYYmmdd-HHMMSS)で見る。更新時刻だとコピーや処理し直しでずれるため。
-# 対象は $REC_DIR 直下の YYYYmmdd-HHMMSS{,_mic,_sys,_clean}.wav だけ。
-# サブフォルダや別名のファイル（手で置いた実験用など）には触らない。録音中のファイルも触らない。
+# 対象は $REC_DIR 直下の YYYYmmdd-HHMMSS{,_mic,_sys,_clean}.wav と、その録音に付いた
+# _out.txt / _title.txt / _shots/（録音中の画面のスクショ）だけ。
+# ほかのサブフォルダや別名のファイル（手で置いた実験用など）には触らない。録音中のファイルも触らない。
 # ふだんは SwiftBar プラグインが 1 日 1 回これを裏で呼ぶ。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
@@ -69,6 +70,8 @@ for f in "$REC_DIR"/*.wav; do
     rm -f "$f" || { log "失敗 $name を消せませんでした"; continue; }
     rm -f "$REC_DIR/${id}_out.txt"     # rec-start.sh が残した出力デバイス名。wav と一緒に片付ける
     rm -f "$REC_DIR/${id}_title.txt"   # 同じく rec-start.sh が残した会議名
+    # 録音中の画面のスクショ（lib/rec-shots.sh）。ノートに載せた分は vault（SHOTS_VAULT_DIR）に写しがあるので、ここは消してよい
+    [ -d "$REC_DIR/${id}_shots" ] && rm -rf "$REC_DIR/${id}_shots"
   fi
   log "削除 $name $(mb "$size")（$why）"
   n_del=$((n_del + 1)); b_del=$((b_del + size))

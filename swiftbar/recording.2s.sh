@@ -164,6 +164,34 @@ if [ "$REC" -eq 1 ]; then
   [ -f "$REC_AUTO_MARK" ] && echo "通話アプリに合わせて自動で開始。通話が終われば自動で止まる | size=11 color=gray"
   echo "---"
   echo "⏹  停止して文字起こし | bash=\"$BIN/rec-stop-bg.sh\" terminal=false refresh=true"
+  # --- 画面のスクショ ---
+  #   撮るのは lib/rec-shots.sh（Terminal の中で動く監視）。ここは合図を送るだけ（bin/rec-shot.sh）。
+  #   SwiftBar 自身が撮らないのは、画面収録の権限を SwiftBar に付けさせないためと、
+  #   メニューを閉じてから撮るため。メニューバーは監視側が切り落とす。
+  if [ "${SHOTS:-1}" != "0" ]; then
+    SPID="$(cat "$SHOTS_PID" 2>/dev/null)"
+    N_SHOT=$(ls "${CUR}_shots"/*.png 2>/dev/null | wc -l | tr -d ' ')
+    N_MAN=$(ls "${CUR}_shots"/*m.png 2>/dev/null | wc -l | tr -d ' ')
+    if [ -n "$SPID" ] && kill -0 "$SPID" 2>/dev/null; then
+      echo "📸  画面を撮る（まとめに入れる） | bash=\"$BIN/rec-shot.sh\" terminal=false refresh=true"
+      case "$SHOT_TARGET" in
+        meeting) WHAT="会議ウィンドウ" ;;
+        *)       WHAT="画面全体" ;;
+      esac
+      if [ "${SHOT_INTERVAL:-0}" -gt 0 ] 2>/dev/null; then
+        echo "--${WHAT}を ${SHOT_INTERVAL} 秒おきに撮り、変わったものだけ残す。いま ${N_SHOT} 枚（手動 ${N_MAN}） | size=11 color=gray"
+      else
+        echo "--自動では撮らない（SHOT_INTERVAL=0）。残した画面 ${N_SHOT} 枚 | size=11 color=gray"
+      fi
+      echo "--⌘⇧3/4 で撮ったスクショも、停止時に取り込まれる | size=11 color=gray"
+      echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$SHOTS_LOG\" terminal=false"
+      [ "$N_SHOT" -gt 0 ] && echo "--撮った画面を開く | bash=\"/usr/bin/open\" param1=\"${CUR}_shots\" terminal=false"
+    else
+      echo "📸  画面のスクショ: 監視が動いていない | color=orange"
+      echo "--録音開始から数秒は起動中。それでも出なければ記録を見る（Terminal に「画面収録」の権限が要る） | size=11 color=gray"
+      echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$SHOTS_LOG\" terminal=false"
+    fi
+  fi
 else
   rm -f /tmp/rec-warned-* 2>/dev/null   # 次の録音のために警告の印を消す
   echo "🎙️ | color=gray"

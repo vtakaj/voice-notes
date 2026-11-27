@@ -166,3 +166,36 @@ export REC_KEEP_DAYS_UNPROCESSED="${REC_KEEP_DAYS_UNPROCESSED:-60}"
 export REC_CLEANUP_LOG="${REC_CLEANUP_LOG:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup.log}"
 # 前回いつ走ったかと、その結果の 1 行。SwiftBar が「今日はもう走ったか」の判断とメニュー表示に使う。
 export REC_CLEANUP_LAST="${REC_CLEANUP_LAST:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup-last}"
+
+# --- 録音中のスクリーンショット ---
+# 会議で画面に出た資料（スライド・画面共有）をスクショに残し、要約にも反映する（lib/rec-shots.sh）。
+# 録音開始時に rec-start.sh が監視を起こし、録音が続く間 SHOT_INTERVAL 秒おきに撮って、
+# 前回残したものと見た目が変わったときだけ <BASE>_shots/ に残す。手動（SwiftBar の「📸 画面を撮る」）と
+# 録音中に ⌘⇧3/4 で撮った macOS 標準のスクショは、変化の有無に関わらず残す。
+# 止めるときは SHOTS=0（監視を起こさない。手動も効かない）。
+export SHOTS="${SHOTS:-1}"
+# 何を撮るか。
+#   meeting … 通話アプリ（AUTO_REC_APPS）の会議ウィンドウだけを撮る（既定）。ウィンドウ単位で撮るので、
+#             メニューバー（SwiftBar）や他のアプリは写らない。会議ウィンドウが無ければ撮らない（対面の会議など）。
+#   screen  … メインディスプレイ全体（メニューバーを切り落としたもの）を撮る。対面で自分の画面を資料にしたとき用。
+export SHOT_TARGET="${SHOT_TARGET:-meeting}"
+# 自動で撮る間隔（秒）。0 にすると自動では撮らず、手動と macOS 標準のスクショだけを集める。
+export SHOT_INTERVAL="${SHOT_INTERVAL:-30}"
+# 「前回と同じ画面」と見なす類似度（SSIM、0〜1）。これ以上似ていれば残さない。
+# 実測（白背景の文字スライドを合成して比較）: 右下の小さな映像だけ変わった 0.98、別のスライド 0.76。
+export SHOT_SIMILAR="${SHOT_SIMILAR:-0.90}"
+# 1 回の録音で残す枚数の上限（自動撮影ぶん。手動と macOS 標準のスクショは数えない）。
+# 画像の説明は 1 枚ごとに LLM を回すので、増えすぎると処理が長くなる。
+export SHOT_MAX="${SHOT_MAX:-60}"
+# macOS 標準のスクショ（⌘⇧3/4/5）の保存先。空なら defaults read com.apple.screencapture location から読む（既定 ~/Desktop）。
+export SHOT_NATIVE_DIR="${SHOT_NATIVE_DIR:-}"
+# スクショの内容を説明させる Ollama のモデル（画像入力に対応したもの）。既定は要約と同じ gemma4。
+export SHOT_MODEL="${SHOT_MODEL:-$SUM_MODEL}"
+# 説明に渡す前に縮める長辺のピクセル数（大きいほど細かい字が読めるが遅い）。
+export SHOT_DESCRIBE_PX="${SHOT_DESCRIBE_PX:-1280}"
+# 画像を Obsidian vault のどこに置くか（attachmentFolderPath は ./media）。<録音ID>/ の下に入る。
+export SHOTS_VAULT_DIR="${SHOTS_VAULT_DIR:-$VAULT/media/voice-notes}"
+# 手動撮影の合図（SwiftBar の「📸 画面を撮る」が触る。監視がこれを見て撮る）と、監視の PID・ログ。
+export SHOT_NOW_FLAG="${SHOT_NOW_FLAG:-/tmp/rec-shot-now}"
+export SHOTS_PID="${SHOTS_PID:-/tmp/rec-shots-pid}"
+export SHOTS_LOG="${SHOTS_LOG:-/tmp/rec-shots.log}"

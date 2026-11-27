@@ -23,3 +23,6 @@ bin/rec-audio.tmp
 # lib/speech-ja.swift から bin/process-audio.sh がビルドする音声認識プログラム（ASR_ENGINE=apple）
 bin/speech-ja
 bin/speech-ja.tmp
+# lib/win-list.swift から lib/rec-shots.sh がビルドするウィンドウ一覧プログラム
+bin/win-list
+bin/win-list.tmp

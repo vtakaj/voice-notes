@@ -326,6 +326,64 @@ echo "----- 文字起こし -----"
 printf '%s\n' "$TRANSCRIPT"
 echo "----------------------"
 
+# --- 画面のスクショ（lib/rec-shots.sh が録音中に <BASE>_shots/ に残したもの）---
+#   録音中に ⌘⇧3/4 で撮った macOS 標準のスクショも取り込み（lib/collect-shots.sh）、
+#   1 枚ずつ中身を LLM に書き出させる（lib/describe-shots.py）。結果は /tmp/rec-shots.tsv
+#   「秒<TAB>種類<TAB>ファイル名<TAB>説明」。説明は <BASE>_shots/desc.tsv に溜まるので処理し直しは速い。
+#   要約には [mm:ss 画面] の行として文字起こしに差し込んで渡し、ノートには画像を埋め込む。
+#   文字起こしノートの本文（``` の中）には混ぜない。生の記録のまま残す。
+REC_END=0
+for f in "$MICF" "$SYSF" "$ARG"; do
+  [ -f "$f" ] || continue
+  m=$(stat -f %m "$f" 2>/dev/null || echo 0)       # エポック秒
+  [ "$m" -gt "$REC_END" ] 2>/dev/null && REC_END=$m  # 遅いほうを採用
+done
+SHOTS_DIR="${ARG}_shots"
+SHOT_TSV=/tmp/rec-shots.tsv; : > "$SHOT_TSV"
+if [ "$SHOTS" != "0" ] && [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+  n_user=$("$LIB/collect-shots.sh" "$ARG" "$REC_END" 2>/tmp/rec-shots-collect.log) || n_user=0
+  [ "${n_user:-0}" -gt 0 ] && { echo "画面: 自分で撮ったスクショを ${n_user} 枚取り込んだ"; cat /tmp/rec-shots-collect.log; }
+  HAS_SHOTS=0; for f in "$SHOTS_DIR"/*.png "$SHOTS_DIR"/*.jpg; do [ -f "$f" ] && { HAS_SHOTS=1; break; }; done
+  if [ "$HAS_SHOTS" -eq 1 ]; then
+    if "$LIB/describe-shots.py" --stats "$SHOTS_DIR" > "$SHOT_TSV" 2>/tmp/rec-shots-desc.log; then
+      cat /tmp/rec-shots-desc.log
+    else
+      echo "⚠ 画面の説明に失敗したため、画面は要約に入れません（/tmp/rec-shots-desc.log）"; : > "$SHOT_TSV"
+    fi
+  else
+    echo "画面: スクショなし"
+  fi
+fi
+# 要約に渡す本文。画面の説明がある時刻の位置に [mm:ss 画面] 説明 を差し込む（「資料なし」の画面は入れない）
+SUM_INPUT="$TRANSCRIPT"
+if [ -s "$SHOT_TSV" ]; then
+  SUM_INPUT=$(printf '%s\n' "$TRANSCRIPT" | SHOT_TSV="$SHOT_TSV" python3 -c '
+import os, re, sys
+rows = []
+for ln in open(os.environ["SHOT_TSV"], encoding="utf-8"):
+    f = ln.rstrip("\n").split("\t")
+    if len(f) < 4 or not f[3] or f[3] == "資料なし":
+        continue
+    rows.append((int(f[0]), f[3]))
+rows.sort()
+ts = re.compile(r"^\[(\d+):(\d+) ")
+out = []
+for line in sys.stdin.read().split("\n"):
+    m = ts.match(line)
+    if m:
+        t = int(m.group(1)) * 60 + int(m.group(2))
+        while rows and rows[0][0] <= t:
+            s, d = rows.pop(0)
+            out.append("[%02d:%02d 画面] %s" % (s // 60, s % 60, d))
+    out.append(line)
+for s, d in rows:
+    out.append("[%02d:%02d 画面] %s" % (s // 60, s % 60, d))
+sys.stdout.write("\n".join(out))
+') || SUM_INPUT="$TRANSCRIPT"
+  n_screen=$(printf '%s\n' "$SUM_INPUT" | grep -c ' 画面\] ' || true)
+  echo "画面: ${n_screen} 枚ぶんの説明を要約の入力に差し込んだ"
+fi
+
 # 2) Ollama で要約（HTTP API＝制御文字が混入しない）
 # プロンプト本文は data/summary-prompt.txt にある（編集はそちら）。
 # summarize.py が「5セクションが揃っているか」「文末が途切れていないか」を検証し、
@@ -333,7 +391,7 @@ echo "----------------------"
 #   set -e があるので、失敗しても下の空チェックに落ちるよう || true を付ける
 #   見出しに使うタイトルは summarize.py が会話内容から作り、別ファイルに書き出す。
 TITLE_FILE=/tmp/rec-title.txt; : > "$TITLE_FILE"
-SUMMARY=$(printf '%s\n' "$TRANSCRIPT" | "$LIB/summarize.py" --stats --title-file "$TITLE_FILE" | strip_ansi) || true
+SUMMARY=$(printf '%s\n' "$SUM_INPUT" | "$LIB/summarize.py" --stats --title-file "$TITLE_FILE" | strip_ansi) || true
 if [ -z "$SUMMARY" ]; then
   echo "⚠ 要約の生成に失敗しました（Ollama が起動しているか確認してください）"
   SUMMARY="（要約の生成に失敗しました）"
@@ -367,12 +425,7 @@ fi
 TIME_RANGE="$TIME"
 if [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
   START=$(date -j -f "%Y%m%d-%H%M%S" "$REC_ID" "+%H:%M" 2>/dev/null || true)
-  LAST=0
-  for f in "$MICF" "$SYSF" "$ARG"; do
-    [ -f "$f" ] || continue
-    m=$(stat -f %m "$f" 2>/dev/null || echo 0)     # エポック秒
-    [ "$m" -gt "$LAST" ] 2>/dev/null && LAST=$m     # 遅いほうを採用
-  done
+  LAST="$REC_END"      # 録音ファイルの更新時刻（上の「画面のスクショ」で求めた）
   if [ -n "$START" ] && [ "$LAST" -gt 0 ]; then
     END=$(date -r "$LAST" "+%H:%M" 2>/dev/null || true)
     # ノートは開始日側にあるので、終了が翌日なら「翌」を付けて区別できるようにする
@@ -424,13 +477,46 @@ echo "タグ: $(printf '%s' "$TAGS" | tr '\n' ' ')"
 } > "$TR_FILE"
 echo "文字起こし: $TR_FILE"
 
+# 3c) 画面のスクショを vault に置き、文字起こしノートの末尾に埋め込む
+#   置き場所は SHOTS_VAULT_DIR/<録音ID>/（attachmentFolderPath=./media の下）。
+#   自動で撮ったもので「資料なし」（参加者の映像だけ）と判定された画面は載せない。
+#   自分で撮ったもの（手動・⌘⇧3/4）は判定に関わらず載せる。
+N_SHOTS=0
+if [ -s "$SHOT_TSV" ]; then
+  SHOT_VAULT="$SHOTS_VAULT_DIR/$REC_ID"
+  SHOT_REL="${SHOT_VAULT#"$VAULT"/}"      # ノートに書く vault 内の相対パス
+  SECTION=""
+  while IFS=$'\t' read -r sec kind name desc; do
+    [ -n "$name" ] || continue
+    if [ "$kind" = "auto" ] && [ "$desc" = "資料なし" ]; then continue; fi
+    mkdir -p "$SHOT_VAULT"
+    cp -p "$SHOTS_DIR/$name" "$SHOT_VAULT/$name" 2>/dev/null || continue
+    N_SHOTS=$((N_SHOTS + 1))
+    label=$(printf '%02d:%02d' $((sec / 60)) $((sec % 60)))
+    case "$kind" in manual) label="$label（手動）" ;; user) label="$label（⌘⇧ で撮影）" ;; esac
+    body=$(grep -F "$name	" "$SHOTS_DIR/desc.tsv" 2>/dev/null | head -1 | cut -f2- | sed 's/\\n/\n/g')
+    [ "$body" = "資料なし" ] && body="（資料なし）"
+    SECTION="$SECTION
+### $label
+${body:-（説明なし）}
+
+![[$SHOT_REL/$name]]
+"
+  done < "$SHOT_TSV"
+  if [ "$N_SHOTS" -gt 0 ]; then
+    { echo ""; echo "## 画面に出た資料"; printf '%s\n' "$SECTION"; } >> "$TR_FILE"
+    echo "画面: ${N_SHOTS} 枚を $SHOT_VAULT に置き、文字起こしノートに埋め込んだ"
+  fi
+fi
+
 # 4) デイリーノートには要約とリンクだけを追記
 {
   echo ""
   echo "## 🎙️ $TITLE $TIME_RANGE"
   echo "$SUMMARY"
   echo ""
-  echo "文字起こし: [[$TR_NAME]]"
+  if [ "${N_SHOTS:-0}" -gt 0 ]; then echo "文字起こし: [[$TR_NAME]]（画面 ${N_SHOTS} 枚）"
+  else echo "文字起こし: [[$TR_NAME]]"; fi
 } >> "$NOTE"
 
 echo "追記完了: $NOTE"
