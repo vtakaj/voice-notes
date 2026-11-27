@@ -66,7 +66,7 @@ fi
 
 mkdir -p "$SHOTS_DIR"
 echo $$ > "$SHOTS_PID"
-trap 'rm -f "$SHOTS_PID" "$SHOTS_DIR/.cap.png" "$SHOTS_DIR/.cap-raw.png"' EXIT
+trap 'rm -f "$SHOTS_PID" "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png"' EXIT
 
 # 録音がまだ続いているか（rec-audio / ffmpeg は出力 wav のパスを引数に持つ）
 recording() {
@@ -225,7 +225,7 @@ while recording; do
     [ "$manual" -eq 1 ] || [ "$auto" -eq 1 ] || continue
   fi
   now=$(date +%s); el=$((now - START_EPOCH)); [ "$el" -lt 0 ] && el=0
-  CAP="$SHOTS_DIR/.cap.png"; rm -f "$CAP"
+  CAP="$SHOTS_DIR/cap-tmp.png"; rm -f "$CAP"
 
   if [ "$manual" -eq 1 ]; then
     # 手動＝いま見ている画面。メニューバーは落とす
