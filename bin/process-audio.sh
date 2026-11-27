@@ -20,7 +20,7 @@ while ! mkdir "$LOCK" 2>/dev/null; do
     echo "前の処理の印が残っていた（pid ${owner:-不明}、終了済み）。引き取ります"
     rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; continue
   fi
-  if [ "$waited" -eq 0 ]; then echo "⏳ 前の処理（pid $owner）が終わるのを待ちます…"; fi
+  if [ "$waited" -eq 0 ]; then echo "⏳ 前の処理（pid ${owner}）が終わるのを待ちます…"; fi
   sleep 5; waited=$((waited + 5))
   if [ "$waited" -ge "$LOCK_WAIT_MAX" ]; then echo "⚠ ${LOCK_WAIT_MAX}秒待っても終わらないため、待たずに進みます"; break; fi
 done
@@ -65,7 +65,7 @@ if [ "$VAD" = "1" ] && [ -f "$VAD_MODEL" ]; then
   VAD_ARGS=(--vad --vad-model "$VAD_MODEL")
   echo "VAD(無音スキップ): ON"
 elif [ "$VAD" = "1" ]; then
-  echo "VAD(無音スキップ): OFF（モデル未検出: $VAD_MODEL）"
+  echo "VAD(無音スキップ): OFF（モデル未検出: ${VAD_MODEL}）"
 else
   echo "VAD(無音スキップ): OFF"
 fi
@@ -412,7 +412,7 @@ TITLE=$(head -1 "$TITLE_FILE" 2>/dev/null | strip_ansi | tr -d '\n' || true)
 # ファイル名に使えない文字は、下の TR_NAME を作るところで _ に置き換わる。
 MEETING=$(head -1 "${ARG}_title.txt" 2>/dev/null | tr -d '\r\n' || true)
 if [ -n "$MEETING" ]; then
-  echo "会議名: $MEETING（要約から作ったタイトル「$TITLE」より優先）"
+  echo "会議名: ${MEETING}（要約から作ったタイトル「${TITLE}」より優先）"
   TITLE="$MEETING"
 fi
 
@@ -493,7 +493,7 @@ if [ -s "$SHOT_TSV" ]; then
     cp -p "$SHOTS_DIR/$name" "$SHOT_VAULT/$name" 2>/dev/null || continue
     N_SHOTS=$((N_SHOTS + 1))
     label=$(printf '%02d:%02d' $((sec / 60)) $((sec % 60)))
-    case "$kind" in manual) label="$label（手動）" ;; user) label="$label（⌘⇧ で撮影）" ;; esac
+    case "$kind" in manual) label="${label}（手動）" ;; user) label="${label}（⌘⇧ で撮影）" ;; esac
     body=$(grep -F "$name	" "$SHOTS_DIR/desc.tsv" 2>/dev/null | head -1 | cut -f2- | sed 's/\\n/\n/g')
     [ "$body" = "資料なし" ] && body="（資料なし）"
     SECTION="$SECTION

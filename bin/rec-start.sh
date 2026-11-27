@@ -17,7 +17,7 @@ idx_of() { list_audio | grep -F "$1" | sed -E 's/.*\] \[([0-9]+)\].*/\1/' | head
 
 MIC=$(idx_of "$MIC_NAME"); BH=$(idx_of "$SYS_NAME")
 if [ -z "$MIC" ] || [ -z "$BH" ]; then
-  echo "エラー: 入力デバイスが見つかりません（MIC='$MIC_NAME'→$MIC / SYS='$SYS_NAME'→$BH）"
+  echo "エラー: 入力デバイスが見つかりません（MIC='$MIC_NAME'→$MIC / SYS='$SYS_NAME'→${BH}）"
   echo "現在の入力一覧:"; list_audio | grep -E '\[[0-9]+\]'
   exit 1
 fi
@@ -141,7 +141,7 @@ if [ "$MEETING_TITLE" = "1" ]; then
   rm -f "$MT_DBG"
   case "$MT_RC" in
     0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT"
-       echo "結果: 取れた「$MT」" >> "$MEETING_TITLE_LOG" ;;
+       echo "結果: 取れた「${MT}」" >> "$MEETING_TITLE_LOG" ;;
     2) echo "  会議名: 読めませんでした（Terminal にアクセシビリティの権限が要ります。要約からタイトルを作ります）"
        echo "結果: 読めない（アクセシビリティの権限）" >> "$MEETING_TITLE_LOG" ;;
     *) echo "  会議名: まだ見つかりません。録音中 ${MEETING_TITLE_RETRY_SEC} 秒おきに読み直します（取れなければ要約から作ります）"
@@ -158,5 +158,5 @@ fi
 if [ "$SHOTS" != "0" ]; then
   { echo; echo "===== $(date '+%F %T') 録音開始 $BASE ====="; } >> "$SHOTS_LOG"
   detach "$LIB/rec-shots.sh" "$BASE" </dev/null >>"$SHOTS_LOG" 2>&1 &
-  echo "  画面: ${SHOT_INTERVAL}秒おきに $SHOT_TARGET を撮り、変わったものだけ残す（SwiftBar の 📸 でいつでも 1 枚。記録 $SHOTS_LOG）"
+  echo "  画面: ${SHOT_INTERVAL}秒おきに $SHOT_TARGET を撮り、変わったものだけ残す（SwiftBar の 📸 でいつでも 1 枚。記録 ${SHOTS_LOG}）"
 fi

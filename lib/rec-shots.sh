@@ -31,7 +31,10 @@
 # 【使い方】lib/rec-shots.sh <BASE>     BASE は $REC_DIR/YYYYmmdd-HHMMSS
 #   録音が止まる（<BASE>_mic.wav / _sys.wav を書くプロセスが無くなる）と終わる。
 #   経過は SHOTS_LOG に出る（rec-start.sh が stdout/stderr をそこへ向ける）。
-#   試すだけなら: SHOTS_TEST=1 lib/rec-shots.sh /tmp/test/20260101-000000  （録音の有無を見ず 1 枚撮って終わる）
+#   試すだけなら（録音の有無を見ず 1 枚撮って終わる。権限と切り抜きの確認用）:
+#     SHOTS_TEST=screen  lib/rec-shots.sh /tmp/test/20260101-000000   手動と同じ（画面全体、メニューバーを落とす）。1 でも同じ
+#     SHOTS_TEST=front   lib/rec-shots.sh /tmp/test/20260101-000000   手前のウィンドウ
+#     SHOTS_TEST=meeting lib/rec-shots.sh /tmp/test/20260101-000000   会議ウィンドウ
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 
@@ -67,7 +70,7 @@ trap 'rm -f "$SHOTS_PID" "$SHOTS_DIR/.cap.png" "$SHOTS_DIR/.cap-raw.png"' EXIT
 
 # 録音がまだ続いているか（rec-audio / ffmpeg は出力 wav のパスを引数に持つ）
 recording() {
-  [ "$TEST" = "1" ] && return 0
+  [ "$TEST" != "0" ] && return 0
   pgrep -f "${BASE}_(mic|sys)\.wav" >/dev/null 2>&1
 }
 
@@ -108,7 +111,7 @@ meeting_window() {
   while IFS=$'\t' read -r wid _ _ _ _ _ _ _ title _; do
     [ "$(window_name "$title")" = "$name" ] || continue
     MEETING_WID="$wid"
-    if [ "$MEETING_TITLE_SEEN" != "$title" ]; then log "会議ウィンドウ: id=$wid「$title」"; MEETING_TITLE_SEEN="$title"; fi
+    if [ "$MEETING_TITLE_SEEN" != "$title" ]; then log "会議ウィンドウ: id=${wid}「${title}」"; MEETING_TITLE_SEEN="$title"; fi
     return 0
   done <<< "$wins"
   return 1
@@ -139,7 +142,7 @@ PERM_WARNED=0
 perm_warn() {
   [ "$PERM_WARNED" -eq 1 ] && return
   PERM_WARNED=1
-  log "⚠ 画面を撮れない。Terminal に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ > 画面収録）。録音はそのまま続く"
+  log "⚠ 画面を撮れない。この監視を動かしているアプリ（ふだんは Terminal）に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ > 画面収録）。録音はそのまま続く"
   notify "画面を撮れません。Terminal に「画面収録」の権限を付けてください（録音は続いています）"
 }
 
@@ -160,7 +163,7 @@ front_window() {
   [ -n "$line" ] || return 1
   wid=$(cut -f1 <<< "$line"); owner=$(cut -f3 <<< "$line"); title=$(cut -f9 <<< "$line")
   FRONT_WID="$wid"
-  if [ "$FRONT_SEEN" != "$wid" ]; then log "手前のウィンドウ: id=$wid [$owner]「$title」"; FRONT_SEEN="$wid"; fi
+  if [ "$FRONT_SEEN" != "$wid" ]; then log "手前のウィンドウ: id=$wid [$owner]「${title}」"; FRONT_SEEN="$wid"; fi
   return 0
 }
 
@@ -201,14 +204,19 @@ similarity() { # a.png b.png
 
 mmss() { printf '%02d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
 
-log "===== 監視開始 $REC_ID 対象=$SHOT_TARGET 間隔=${INTERVAL}s 類似度=$SHOT_SIMILAR 上限=$SHOT_MAX ====="
+if [ "$TEST" != "0" ]; then
+  log "===== テスト（SHOTS_TEST=${TEST}）: 1 枚撮って終わる。実行したアプリ: $(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front 2>/dev/null)" 2>/dev/null | sed -nE 's/.*="(.*)".*/\1/p') ====="
+else
+  log "===== 監視開始 $REC_ID 対象=$SHOT_TARGET 間隔=${INTERVAL}s 類似度=$SHOT_SIMILAR 上限=$SHOT_MAX ====="
+fi
 rm -f "$SHOT_NOW_FLAG"
 LAST=""                 # 最後に残した画像（自動の比較相手）
 N_AUTO=0; MAX_WARNED=0; NO_WIN_LOGGED=0
 tick=0
 sleep 2
 while recording; do
-  if [ "$TEST" = "1" ]; then manual=1; auto=0
+  if [ "$TEST" != "0" ]; then
+    case "$TEST" in front|meeting) manual=0; auto=1; SHOT_TARGET="$TEST" ;; *) manual=1; auto=0 ;; esac
   else
     sleep 1; tick=$((tick + 1))
     manual=0; auto=0
@@ -228,7 +236,7 @@ while recording; do
     else
       notify "画面を撮れませんでした（$SHOTS_LOG を参照）"
     fi
-    [ "$TEST" = "1" ] && break
+    [ "$TEST" != "0" ] && break
     continue
   fi
 
@@ -240,9 +248,10 @@ while recording; do
   capture "$CAP" "$SHOT_TARGET"; rc=$?
   if [ "$rc" -eq 1 ]; then
     [ "$NO_WIN_LOGGED" -eq 0 ] && { log "撮る対象のウィンドウが無い（見つかるまで ${INTERVAL}s おきに探す）"; NO_WIN_LOGGED=1; }
+    [ "$TEST" != "0" ] && break
     continue
   fi
-  [ "$rc" -eq 0 ] || continue
+  [ "$rc" -eq 0 ] || { [ "$TEST" != "0" ] && break; continue; }
   NO_WIN_LOGGED=0
   if [ -n "$LAST" ] && [ -f "$LAST" ]; then
     sim=$(similarity "$LAST" "$CAP")
@@ -254,7 +263,9 @@ while recording; do
   fi
   name=$(printf '%05d.png' "$el"); mv "$CAP" "$SHOTS_DIR/$name"; LAST="$SHOTS_DIR/$name"
   N_AUTO=$((N_AUTO + 1))
-  log "自動 $(mmss "$el") → $name（前回との類似度 $sim、${N_AUTO}枚目）"
+  log "自動 $(mmss "$el") → ${name}（前回との類似度 ${sim}、${N_AUTO}枚目）"
+  [ "$TEST" != "0" ] && break
 done
 n=$(ls "$SHOTS_DIR"/*.png 2>/dev/null | wc -l | tr -d ' ')
-log "録音が止まったので終わる。残した画面 ${n} 枚（自動 ${N_AUTO}）"
+if [ "$TEST" != "0" ]; then log "テスト終了。撮れた画面 ${n} 枚 → $SHOTS_DIR"
+else log "録音が止まったので終わる。残した画面 ${n} 枚（自動 ${N_AUTO}）"; fi

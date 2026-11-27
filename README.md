@@ -127,7 +127,7 @@ tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と�
 ```sh
 tail /tmp/rec-shots.log                              # 何を撮って何を捨てたか
 lib/describe-shots.py ~/recordings/20261127-103000_shots --stats   # 画像の説明だけ（desc.tsv に溜まる。--force でやり直し）
-SHOTS_TEST=1 lib/rec-shots.sh /tmp/t/20260101-000000  # 録音せずに 1 枚撮って終わる（権限の確認用）
+SHOTS_TEST=front lib/rec-shots.sh /tmp/t/20260101-000000  # 録音せずに手前のウィンドウを 1 枚撮って終わる（権限の確認用。screen / meeting も可）
 bin/win-list | awk -F'\t' '$4==0 && $9!=""'          # 画面に出ているウィンドウとタイトル（タイトルが空なら画面収録の権限が無い）
 ```
 
