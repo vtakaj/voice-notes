@@ -31,7 +31,7 @@ MAX_PX = int(os.environ.get('SHOT_DESCRIBE_PX', '1280'))
 STATS = '--stats' in sys.argv
 FORCE = '--force' in sys.argv
 NONE = '資料なし'
-NAME_RE = re.compile(r'^(\d{5})([mu]?)\.(png|jpg)$')
+NAME_RE = re.compile(r'^(\d{5,})([mu]?)\.(png|jpg)$')   # 5 桁以上（27 時間を超えても落とさない）
 KIND = {'': 'auto', 'm': 'manual', 'u': 'user'}
 
 # 返事は JSON（Ollama の format で型を固定する）。「資料: あり／なし」を 1 行目に書かせる形では、
