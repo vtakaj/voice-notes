@@ -168,30 +168,39 @@ export REC_CLEANUP_LOG="${REC_CLEANUP_LOG:-${XDG_CONFIG_HOME:-$HOME/.config}/voi
 export REC_CLEANUP_LAST="${REC_CLEANUP_LAST:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/cleanup-last}"
 
 # --- 録音中のスクリーンショット ---
-# 会議で画面に出た資料（スライド・画面共有）をスクショに残し、要約にも反映する（lib/rec-shots.sh）。
-# 録音開始時に rec-start.sh が監視を起こし、録音が続く間 SHOT_INTERVAL 秒おきに撮って、
-# 前回残したものと見た目が変わったときだけ <BASE>_shots/ に残す。手動（SwiftBar の「📸 画面を撮る」）と
-# 録音中に ⌘⇧3/4 で撮った macOS 標準のスクショは、変化の有無に関わらず残す。
-# 止めるときは SHOTS=0（監視を起こさない。手動も効かない）。
-export SHOTS="${SHOTS:-1}"
+# 会議で画面に出た資料（共有されたスライド・文書）をスクショに残し、文字起こしノートに埋め込む（lib/rec-shots.sh）。
+# 録音開始時に監視を起こし、録音が続く間 SHOT_INTERVAL 秒おきに撮って、前回残したものと見た目が変わった
+# ときだけ <BASE>_shots/ に残す。手動（SwiftBar の「📸 画面を撮る」）と、録音中に ⌘⇧3/4 で撮った
+# macOS 標準のスクショは、変化の有無に関わらず残す。
+# 【ON/OFF】ふだんは OFF。要る会議だけメニューの「📸 画面のスクショ」で ON にする（印は SHOTS_FLAG の有無。
+#   自動録音の ON/OFF と同じ仕組みで、再起動後も残る。録音中に ON にすれば、その場から撮り始める）。
+#   SHOTS=1 / SHOTS=0 を環境変数で与えると、印に関係なく強制できる（既定 auto=印に従う）。
+export SHOTS="${SHOTS:-auto}"
+export SHOTS_FLAG="${SHOTS_FLAG:-${XDG_CONFIG_HOME:-$HOME/.config}/voice-notes/shots}"
 # 何を撮るか。
-#   meeting … 通話アプリ（AUTO_REC_APPS）の会議ウィンドウだけを撮る（既定）。ウィンドウ単位で撮るので、
-#             メニューバー（SwiftBar）や他のアプリは写らない。会議ウィンドウが無ければ撮らない（対面の会議など）。
-#   front   … いちばん手前にあるウィンドウ 1 枚を撮る。Zoom や Meet など Teams 以外の会議、対面で自分の画面を
-#             資料にしたとき用。アプリの種類を問わない。メニューバーは写らない。
+#   front   … いちばん手前にあるウィンドウ 1 枚を撮る（既定）。自分が資料を共有しているときは、その資料のウィンドウが
+#             手前にあり、Teams の会議ウィンドウには資料が出ない。Zoom や Meet、対面でも同じ理屈で使える。
+#             ウィンドウ単位で撮るので、メニューバー（SwiftBar）は写らない。
+#   meeting … 通話アプリ（AUTO_REC_APPS）の会議ウィンドウだけを撮る。相手の共有を見ている会議向け。
+#             自分が共有しているときは資料が写らない（2026-11-30 の会議で実際に撮れなかった）。
 #   screen  … メインディスプレイ全体（メニューバーを切り落としたもの）を撮る。front で足りないとき。
-export SHOT_TARGET="${SHOT_TARGET:-meeting}"
+export SHOT_TARGET="${SHOT_TARGET:-front}"
 # 自動で撮る間隔（秒）。0 にすると自動では撮らず、手動と macOS 標準のスクショだけを集める。
 export SHOT_INTERVAL="${SHOT_INTERVAL:-30}"
 # 「前回と同じ画面」と見なす類似度（SSIM、0〜1）。これ以上似ていれば残さない。
-# 実測（白背景の文字スライドを合成して比較）: 右下の小さな映像だけ変わった 0.98、別のスライド 0.76。
-export SHOT_SIMILAR="${SHOT_SIMILAR:-0.90}"
+# 実測: 参加者の映像だけの Teams ウィンドウは、映像の揺れで 0.84〜0.90（0.90 では 30 分で 33 枚残った）。
+#       資料が切り替わると 0.65〜0.76。0.80 で分ける。
+export SHOT_SIMILAR="${SHOT_SIMILAR:-0.80}"
 # 1 回の録音で残す枚数の上限（自動撮影ぶん。手動と macOS 標準のスクショは数えない）。
-# 画像の説明は 1 枚ごとに LLM を回すので、増えすぎると処理が長くなる。
+# ノートに全部埋め込むので、増えすぎると読みにくい。SHOT_DESCRIBE=1 なら LLM の時間も比例して増える。
 export SHOT_MAX="${SHOT_MAX:-60}"
 # macOS 標準のスクショ（⌘⇧3/4/5）の保存先。空なら defaults read com.apple.screencapture location から読む（既定 ~/Desktop）。
 export SHOT_NATIVE_DIR="${SHOT_NATIVE_DIR:-}"
-# スクショの内容を説明させる Ollama のモデル（画像入力に対応したもの）。既定は要約と同じ gemma4。
+# スクショの内容を LLM に書き出させて要約に混ぜるか（lib/describe-shots.py）。既定は 0（画像と時刻だけをノートに埋め込む）。
+#   1 にすると 1 枚ずつ Ollama の画像入力で資料の内容を書き出し、[mm:ss 画面] の行として要約に渡す。
+#   実画面で 1 枚 10〜30 秒かかるので、停止後の処理が長くなる。参加者の映像だけの画面は「資料なし」として捨てる。
+export SHOT_DESCRIBE="${SHOT_DESCRIBE:-0}"
+# 説明に使う Ollama のモデル（画像入力に対応したもの）。既定は要約と同じ gemma4。
 export SHOT_MODEL="${SHOT_MODEL:-$SUM_MODEL}"
 # 説明に渡す前に縮める長辺のピクセル数（大きいほど細かい字が読めるが遅い）。
 export SHOT_DESCRIBE_PX="${SHOT_DESCRIBE_PX:-1280}"

@@ -2,6 +2,7 @@
 """録音中に残したスクショ（<BASE>_shots/*.png）の内容を、画像入力に対応したローカル LLM に書き出させる。
 
   lib/describe-shots.py <shots_dir> [--stats] [--force]
+  lib/describe-shots.py <shots_dir> --no-llm      LLM を呼ばず、一覧だけを出す（説明は desc.tsv にあればそれ、無ければ空）
 
 1 枚ごとに Ollama（SHOT_MODEL、既定は要約と同じ gemma4）へ画像を送り、
 画面に写っている資料の内容（見出し・箇条書き・表の数値・図の説明）を日本語で書き出させる。
@@ -30,6 +31,7 @@ MODEL = os.environ.get('SHOT_MODEL') or os.environ.get('SUM_MODEL', 'gemma4:late
 MAX_PX = int(os.environ.get('SHOT_DESCRIBE_PX', '1280'))
 STATS = '--stats' in sys.argv
 FORCE = '--force' in sys.argv
+NO_LLM = '--no-llm' in sys.argv   # 一覧だけ（SHOT_DESCRIBE=0 のとき process-audio.sh が使う）
 NONE = '資料なし'
 NAME_RE = re.compile(r'^(\d{5,})([mu]?)\.(png|jpg)$')   # 5 桁以上（27 時間を超えても落とさない）
 KIND = {'': 'auto', 'm': 'manual', 'u': 'user'}
@@ -123,8 +125,9 @@ def main():
             if '\t' in ln:
                 k, v = ln.rstrip('\n').split('\t', 1)
                 done[k] = v.replace('\\n', '\n')
-    todo = [f for f in shots if f not in done]
-    log(f'画面の説明: {len(shots)}枚（新規 {len(todo)}）モデル {MODEL}')
+    todo = [] if NO_LLM else [f for f in shots if f not in done]
+    if not NO_LLM:
+        log(f'画面の説明: {len(shots)}枚（新規 {len(todo)}）モデル {MODEL}')
     import time
     for f in todo:
         t0 = time.time()

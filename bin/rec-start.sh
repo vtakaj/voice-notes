@@ -151,12 +151,9 @@ if [ "$MEETING_TITLE" = "1" ]; then
 fi
 
 # --- 画面のスクショ ---
-#   録音が続く間、lib/rec-shots.sh が会議ウィンドウ（SHOT_TARGET）を SHOT_INTERVAL 秒おきに撮り、
-#   見た目が変わったものだけ ${BASE}_shots/ に残す。process-audio.sh が中身を要約に混ぜ、ノートに埋め込む。
-#   会議名の読み直しと同じく Terminal の中で切り離して動かすので、「画面収録」の権限は Terminal に付ける。
-#   権限が無ければ 1 回通知して黙る（録音には影響しない）。止めるときは SHOTS=0。
-if [ "$SHOTS" != "0" ]; then
-  { echo; echo "===== $(date '+%F %T') 録音開始 $BASE ====="; } >> "$SHOTS_LOG"
-  detach "$LIB/rec-shots.sh" "$BASE" </dev/null >>"$SHOTS_LOG" 2>&1 &
-  echo "  画面: ${SHOT_INTERVAL}秒おきに $SHOT_TARGET を撮り、変わったものだけ残す（SwiftBar の 📸 でいつでも 1 枚。記録 ${SHOTS_LOG}）"
-fi
+#   スクショが ON（メニューの「📸 画面のスクショ」、印は SHOTS_FLAG）なら、録音が続く間 lib/rec-shots.sh が
+#   手前のウィンドウ（SHOT_TARGET）を SHOT_INTERVAL 秒おきに撮り、見た目が変わったものだけ ${BASE}_shots/ に残す。
+#   process-audio.sh がノートに埋め込む。会議名の読み直しと同じく Terminal の中で切り離して動かすので、
+#   「画面収録」の権限は Terminal に付ける。権限が無ければ 1 回通知して黙る（録音には影響しない）。
+#   OFF のまま録音を始めても、録音中にメニューで ON にすれば SwiftBar がその場で監視を起こす。
+"$LIB/rec-shots-start.sh" || true

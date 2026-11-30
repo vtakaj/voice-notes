@@ -340,18 +340,24 @@ for f in "$MICF" "$SYSF" "$ARG"; do
 done
 SHOTS_DIR="${ARG}_shots"
 SHOT_TSV=/tmp/rec-shots.tsv; : > "$SHOT_TSV"
-if [ "$SHOTS" != "0" ] && [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+#   スクショが ON だった録音（<BASE>_shots/ がある）だけを扱う。OFF の録音で ⌘⇧3/4 を押していても拾わない。
+#   内容の説明（SHOT_DESCRIBE=1）は既定では行わず、画像と時刻だけをノートに埋め込む。
+if [ -d "$SHOTS_DIR" ] && [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
   n_user=$("$LIB/collect-shots.sh" "$ARG" "$REC_END" 2>/tmp/rec-shots-collect.log) || n_user=0
   [ "${n_user:-0}" -gt 0 ] && { echo "画面: 自分で撮ったスクショを ${n_user} 枚取り込んだ"; cat /tmp/rec-shots-collect.log; }
   HAS_SHOTS=0; for f in "$SHOTS_DIR"/*.png "$SHOTS_DIR"/*.jpg; do [ -f "$f" ] && { HAS_SHOTS=1; break; }; done
-  if [ "$HAS_SHOTS" -eq 1 ]; then
+  if [ "$HAS_SHOTS" -eq 0 ]; then
+    echo "画面: スクショなし"
+  elif [ "$SHOT_DESCRIBE" = "1" ]; then
     if "$LIB/describe-shots.py" --stats "$SHOTS_DIR" > "$SHOT_TSV" 2>/tmp/rec-shots-desc.log; then
       cat /tmp/rec-shots-desc.log
     else
-      echo "⚠ 画面の説明に失敗したため、画面は要約に入れません（/tmp/rec-shots-desc.log）"; : > "$SHOT_TSV"
+      echo "⚠ 画面の説明に失敗したため、画像だけをノートに入れます（/tmp/rec-shots-desc.log）"
+      "$LIB/describe-shots.py" --no-llm "$SHOTS_DIR" > "$SHOT_TSV" 2>/dev/null || : > "$SHOT_TSV"
     fi
   else
-    echo "画面: スクショなし"
+    "$LIB/describe-shots.py" --no-llm "$SHOTS_DIR" > "$SHOT_TSV" 2>/dev/null || : > "$SHOT_TSV"
+    echo "画面: $(grep -c . "$SHOT_TSV" || true) 枚（内容の説明は SHOT_DESCRIBE=0 のため省略。画像だけをノートに入れる）"
   fi
 fi
 # 要約に渡す本文。画面の説明がある時刻の位置に [mm:ss 画面] 説明 を差し込む（「資料なし」の画面は入れない）
@@ -381,7 +387,7 @@ for s, d in rows:
 sys.stdout.write("\n".join(out))
 ') || SUM_INPUT="$TRANSCRIPT"
   n_screen=$(printf '%s\n' "$SUM_INPUT" | grep -c ' 画面\] ' || true)
-  echo "画面: ${n_screen} 枚ぶんの説明を要約の入力に差し込んだ"
+  [ "${n_screen:-0}" -gt 0 ] && echo "画面: ${n_screen} 枚ぶんの説明を要約の入力に差し込んだ"
 fi
 
 # 2) Ollama で要約（HTTP API＝制御文字が混入しない）
@@ -479,8 +485,8 @@ echo "文字起こし: $TR_FILE"
 
 # 3c) 画面のスクショを vault に置き、文字起こしノートの末尾に埋め込む
 #   置き場所は SHOTS_VAULT_DIR/<録音ID>/（attachmentFolderPath=./media の下）。
-#   自動で撮ったもので「資料なし」（参加者の映像だけ）と判定された画面は載せない。
-#   自分で撮ったもの（手動・⌘⇧3/4）は判定に関わらず載せる。
+#   説明を付けたとき（SHOT_DESCRIBE=1）、自動で撮ったもので「資料なし」（参加者の映像だけ）と判定された画面は載せない。
+#   自分で撮ったもの（手動・⌘⇧3/4）は判定に関わらず載せる。説明が無いときは全部を時刻だけで載せる。
 N_SHOTS=0
 if [ -s "$SHOT_TSV" ]; then
   SHOT_VAULT="$SHOTS_VAULT_DIR/$REC_ID"
@@ -494,12 +500,15 @@ if [ -s "$SHOT_TSV" ]; then
     N_SHOTS=$((N_SHOTS + 1))
     label=$(printf '%02d:%02d' $((sec / 60)) $((sec % 60)))
     case "$kind" in manual) label="${label}（手動）" ;; user) label="${label}（⌘⇧ で撮影）" ;; esac
-    body=$(grep -F "$name	" "$SHOTS_DIR/desc.tsv" 2>/dev/null | head -1 | cut -f2- | sed 's/\\n/\n/g')
-    [ "$body" = "資料なし" ] && body="（資料なし）"
+    body=""
+    if [ -n "$desc" ]; then
+      body=$(grep -F "$name	" "$SHOTS_DIR/desc.tsv" 2>/dev/null | head -1 | cut -f2- | sed 's/\\n/\n/g')
+      [ "$body" = "資料なし" ] && body="（資料なし）"
+    fi
     SECTION="$SECTION
 ### $label
-${body:-（説明なし）}
-
+${body:+$body
+}
 ![[$SHOT_REL/$name]]
 "
   done < "$SHOT_TSV"

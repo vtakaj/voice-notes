@@ -104,6 +104,9 @@ if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
   fi
 fi
 
+# 画面のスクショの ON/OFF（印は SHOTS_FLAG。SHOTS=1/0 の環境変数があればそちらが勝つ）
+case "${SHOTS:-auto}" in 1) SHOTS_ON=1 ;; 0) SHOTS_ON=0 ;; *) SHOTS_ON=0; [ -f "$SHOTS_FLAG" ] && SHOTS_ON=1 ;; esac
+
 if [ "$REC" -eq 1 ]; then
   CUR="$(cat /tmp/rec-current 2>/dev/null)"
   REC_ID="$(basename "${CUR:-}")"
@@ -168,11 +171,15 @@ if [ "$REC" -eq 1 ]; then
   #   撮るのは lib/rec-shots.sh（Terminal の中で動く監視）。ここは合図を送るだけ（bin/rec-shot.sh）。
   #   SwiftBar 自身が撮らないのは、画面収録の権限を SwiftBar に付けさせないためと、
   #   メニューを閉じてから撮るため。メニューバーは監視側が切り落とす。
-  if [ "${SHOTS:-1}" != "0" ]; then
-    SPID="$(cat "$SHOTS_PID" 2>/dev/null)"
-    N_SHOT=$(ls "${CUR}_shots"/*.png 2>/dev/null | wc -l | tr -d ' ')
-    N_MAN=$(ls "${CUR}_shots"/*m.png 2>/dev/null | wc -l | tr -d ' ')
-    if [ -n "$SPID" ] && kill -0 "$SPID" 2>/dev/null; then
+  #   録音中にメニューで ON にされたら、ここから Terminal 経由で監視を起こす（自動録音の開始と同じ経路）。
+  #   起こすのは録音ごとに 1 回だけ（印 /tmp/rec-shots-started-<録音ID>）。権限が無くて撮れないときに
+  #   Terminal のウィンドウを増やし続けないため。
+  SPID="$(cat "$SHOTS_PID" 2>/dev/null)"
+  SWATCH=0; [ -n "$SPID" ] && kill -0 "$SPID" 2>/dev/null && SWATCH=1
+  N_SHOT=$(ls "${CUR}_shots"/*.png 2>/dev/null | wc -l | tr -d ' ')
+  N_MAN=$(ls "${CUR}_shots"/*m.png 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$SHOTS_ON" -eq 1 ]; then
+    if [ "$SWATCH" -eq 1 ]; then
       echo "📸  画面を撮る（まとめに入れる） | bash=\"$BIN/rec-shot.sh\" terminal=false refresh=true"
       case "$SHOT_TARGET" in
         meeting) WHAT="会議ウィンドウ" ;;
@@ -187,11 +194,18 @@ if [ "$REC" -eq 1 ]; then
       echo "--⌘⇧3/4 で撮ったスクショも、停止時に取り込まれる | size=11 color=gray"
       echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$SHOTS_LOG\" terminal=false"
       [ "$N_SHOT" -gt 0 ] && echo "--撮った画面を開く | bash=\"/usr/bin/open\" param1=\"${CUR}_shots\" terminal=false"
+    elif [ -n "$REC_ID" ] && [ ! -f "/tmp/rec-shots-started-$REC_ID" ]; then
+      : > "/tmp/rec-shots-started-$REC_ID"
+      echo "$(date '+%F %T') メニューで ON になったので監視を起こす（Terminal 経由）" >> "$SHOTS_LOG"
+      "$BIN/rec-start-term.sh" "$ROOT/lib/rec-shots-start.sh"
+      echo "📸  画面のスクショ: 起動中… | color=orange"
     else
       echo "📸  画面のスクショ: 監視が動いていない | color=orange"
-      echo "--録音開始から数秒は起動中。それでも出なければ記録を見る（Terminal に「画面収録」の権限が要る） | size=11 color=gray"
+      echo "--起動から数秒は待つ。それでも出なければ記録を見る（Terminal に「画面収録」の権限が要る） | size=11 color=gray"
       echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$SHOTS_LOG\" terminal=false"
     fi
+  elif [ "$N_SHOT" -gt 0 ]; then
+    echo "📸  画面のスクショ: OFF（この録音で撮った ${N_SHOT} 枚は停止時にノートへ入る） | size=11 color=gray"
   fi
 else
   rm -f /tmp/rec-warned-* 2>/dev/null   # 次の録音のために警告の印を消す
@@ -223,6 +237,20 @@ if [ "$AUTO" -eq 1 ]; then
 else
   echo "🤖 Teams 会議の自動録音: OFF | bash=\"$BIN/auto-rec-toggle.sh\" terminal=false refresh=true"
   echo "--ON にすると、Teams がマイクを使い始めたら録音を開始し、終われば停止する | size=11 color=gray"
+fi
+
+# --- 画面のスクショの ON/OFF ---
+#   ON にすると、録音中に手前のウィンドウ（SHOT_TARGET）を SHOT_INTERVAL 秒おきに撮り、変わったものだけ残して
+#   文字起こしノートに埋め込む。ふだんは OFF にしておき、資料を見ながら話す会議だけ ON にする想定。
+echo "---"
+case "$SHOT_TARGET" in meeting) WHAT="会議ウィンドウ" ;; front) WHAT="手前のウィンドウ" ;; *) WHAT="画面全体" ;; esac
+if [ "$SHOTS_ON" -eq 1 ]; then
+  echo "📸 画面のスクショ: ON | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true checked=true"
+  echo "--録音中、${WHAT}を ${SHOT_INTERVAL} 秒おきに撮り、変わったものだけノートに埋め込む | size=11 color=gray"
+  echo "--Terminal に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ） | size=11 color=gray"
+else
+  echo "📸 画面のスクショ: OFF | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true"
+  echo "--ON にすると、録音中に${WHAT}を撮って文字起こしノートに埋め込む。録音中に ON にしてもよい | size=11 color=gray"
 fi
 
 echo "---"

@@ -64,9 +64,20 @@ if [ ! -x "$WIN_BIN" ] || [ "$WIN_SRC" -nt "$WIN_BIN" ]; then
   fi
 fi
 
+# 同じ録音の監視が既に動いていれば引き下がる（録音開始時と、メニューで ON にしたときの起動が重なることがある）
+OLD_PID="$(cat "$SHOTS_PID" 2>/dev/null)"
+if [ -n "$OLD_PID" ] && [ "$OLD_PID" != "$$" ] && kill -0 "$OLD_PID" 2>/dev/null \
+   && ps -o command= -p "$OLD_PID" 2>/dev/null | grep -q 'rec-shots\.sh'; then
+  log "監視は既に動いている (pid $OLD_PID)。こちらは終わる"; exit 0
+fi
 mkdir -p "$SHOTS_DIR"
 echo $$ > "$SHOTS_PID"
-trap 'rm -f "$SHOTS_PID" "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png"' EXIT
+# 終わるとき、PID ファイルが自分のものなら消す。起こそうとした印（rec-shots-start.sh）も消す
+cleanup() {
+  [ "$(cat "$SHOTS_PID" 2>/dev/null)" = "$$" ] && rm -f "$SHOTS_PID"
+  rm -f "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png" "/tmp/rec-shots-started-$REC_ID"
+}
+trap cleanup EXIT
 
 # 録音がまだ続いているか（rec-audio / ffmpeg は出力 wav のパスを引数に持つ）
 recording() {
