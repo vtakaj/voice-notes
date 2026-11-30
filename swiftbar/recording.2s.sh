@@ -220,7 +220,6 @@ else
   # 自分のマイクを開かず、BlackHole（相手の声/PC音）だけを録る。聞くだけの会議や、ミュート中の独り言を残したくないとき。
   # Teams のミュートはこの録音には効かない（マイクを直接開いているため）ので、要るときはこちらで始める。
   echo "🔴  録音開始（マイクなし） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/rec-start.sh\" param2=\"--no-mic\" terminal=false refresh=true"
-  echo "--自分のマイクを録らず、相手の声/PC音だけを録る。Teams でミュートしていても、ふだんの開始ではマイクの音は録られる | size=11 color=gray"
 fi
 
 # --- 自動録音の ON/OFF と監視の様子 ---
