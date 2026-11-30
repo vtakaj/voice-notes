@@ -1,9 +1,10 @@
 #!/bin/bash
 # SwiftBarメニュー用: 録音の実体(rec-start.sh)を Terminal 経由で起動する。
-#   bin/rec-start-term.sh                      rec-start.sh を動かす
-#   bin/rec-start-term.sh <スクリプトのパス>     別のスクリプトを同じ Terminal ウィンドウで動かす
-#                                             （録音中にスクショを ON にしたときの lib/rec-shots-start.sh 等。
-#                                              パスに空白は使えない。引数は渡せない）
+#   bin/rec-start-term.sh                          rec-start.sh を動かす
+#   bin/rec-start-term.sh <スクリプトのパス> [引数…]  別のスクリプトを同じ Terminal ウィンドウで動かす
+#                                                 （録音中にスクショを ON にしたときの lib/rec-shots-start.sh、
+#                                                  マイクなしで始める rec-start.sh --no-mic 等）
+#   パスも引数も 1 つずつ ' ' で囲んで Terminal のシェルに渡すので、空白や記号を含んでも壊れない。
 # 理由: SwiftBarが直接spawnする録音プロセスは孫プロセスのCLIでマイク権限を取れない。
 #   Terminal(マイク許可済み・前面GUIアプリ)に実行させると責任プロセスになり録音できる。
 #
@@ -13,11 +14,13 @@
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 WIN_ID_FILE="${REC_TERM_WINDOW:-/tmp/rec-term-window}"
-CMD_PATH="${1:-$ROOT/bin/rec-start.sh}"
-/usr/bin/osascript - "$CMD_PATH" "$WIN_ID_FILE" >/dev/null 2>&1 <<'APPLESCRIPT'
+[ $# -eq 0 ] && set -- "$ROOT/bin/rec-start.sh"
+# Terminal 側のシェルが解釈する 1 行のコマンドを組む。各語を ' ' で囲み、中の ' は '\'' に逃がす。
+CMD=""
+for a in "$@"; do CMD="$CMD '$(printf '%s' "$a" | sed "s/'/'\\\\''/g")'"; done
+/usr/bin/osascript - "${CMD# }" "$WIN_ID_FILE" >/dev/null 2>&1 <<'APPLESCRIPT'
 on run argv
-  -- パスは Terminal 側のシェルが解釈する。空白を含んでも壊れないよう ' ' で囲む。
-  set cmd to "'" & (item 1 of argv) & "'"
+  set cmd to item 1 of argv
   set id_file to item 2 of argv
   set wid to do shell script "cat " & quoted form of id_file & " 2>/dev/null || echo 0"
   tell application "Terminal"

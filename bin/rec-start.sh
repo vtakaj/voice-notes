@@ -11,12 +11,26 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 #   音声バッファの約1割を取りこぼすので、録音には使わない（REC_ENGINE=ffmpeg で戻せる）。
 #
 # 入力デバイス名(MIC_NAME / SYS_NAME)は config.sh で設定する。
+#
+#   bin/rec-start.sh            マイクと BlackHole の両方を録る
+#   bin/rec-start.sh --no-mic   BlackHole だけを録る（自分のマイクを開かない。REC_MIC=0 と同じ）
+#     聞くだけの会議や、ミュート中の独り言をノートに残したくないとき用。_mic.wav を作らないので
+#     process-audio.sh は「自分」の行を書かない（mic が無い録音として処理する）。
+
+for a in "$@"; do
+  case "$a" in
+    --no-mic) REC_MIC=0 ;;
+    --mic)    REC_MIC=1 ;;
+    *) echo "使い方: $(basename "$0") [--no-mic]"; exit 2 ;;
+  esac
+done
 
 list_audio() { ffmpeg -f avfoundation -list_devices true -i "" 2>&1 | sed -n '/audio devices/,$p'; }
 idx_of() { list_audio | grep -F "$1" | sed -E 's/.*\] \[([0-9]+)\].*/\1/' | head -1; }
 
-MIC=$(idx_of "$MIC_NAME"); BH=$(idx_of "$SYS_NAME")
-if [ -z "$MIC" ] || [ -z "$BH" ]; then
+BH=$(idx_of "$SYS_NAME"); MIC=""
+[ "$REC_MIC" != "0" ] && MIC=$(idx_of "$MIC_NAME")
+if { [ "$REC_MIC" != "0" ] && [ -z "$MIC" ]; } || [ -z "$BH" ]; then
   echo "エラー: 入力デバイスが見つかりません（MIC='$MIC_NAME'→$MIC / SYS='$SYS_NAME'→${BH}）"
   echo "現在の入力一覧:"; list_audio | grep -E '\[[0-9]+\]'
   exit 1
@@ -97,17 +111,25 @@ start_rec() { # デバイス名 ffmpeg用index 出力wav ログ
     detach "$REC_BIN" "$1" "$3" </dev/null >"$4" 2>&1 &
   fi
 }
+# マイクなし（--no-mic / REC_MIC=0）のときは mic 側を起こさない。_mic.wav も作らないので、
+# process-audio.sh は mic の無い録音として処理し、SwiftBar は _mic.wav の有無で「マイクなし」と表示する。
+# 前回の録音の mic ログが rec-stop.sh の終了報告に混ざらないよう消しておく。
 start_both() {
-  start_rec "$MIC_NAME" "$MIC" "${BASE}_mic.wav" /tmp/rec-audio-mic.log; MPID=$!
+  if [ "$REC_MIC" != "0" ]; then
+    start_rec "$MIC_NAME" "$MIC" "${BASE}_mic.wav" /tmp/rec-audio-mic.log; MPID=$!
+  else
+    MPID=""; rm -f /tmp/rec-audio-mic.log
+  fi
   start_rec "$SYS_NAME" "$BH"  "${BASE}_sys.wav" /tmp/rec-audio-sys.log; SPID=$!
 }
+alive() { [ -z "$1" ] || kill -0 "$1" 2>/dev/null; }   # PID が空（起こしていない）なら生きている扱い
 start_both
 
 # rec-audio が起動直後に落ちたら（権限がない、想定外の音声形式など）ffmpeg でやり直す。
 # 会議の録音を丸ごと失うより、1割欠けた録音が残るほうがよい。
 if [ "$REC_ENGINE" != "ffmpeg" ]; then
   sleep 1
-  if ! kill -0 "$MPID" 2>/dev/null || ! kill -0 "$SPID" 2>/dev/null; then
+  if ! alive "$MPID" || ! alive "$SPID"; then
     echo "⚠ rec-audio が起動できませんでした。ffmpeg で録音します（音が約1割欠けます）"
     sed 's/^/   /' /tmp/rec-audio-mic.log /tmp/rec-audio-sys.log 2>/dev/null
     # 片方だけ生き残っていることがある。$MPID/$SPID は detach を包むサブシェルの PID で、
@@ -119,9 +141,16 @@ if [ "$REC_ENGINE" != "ffmpeg" ]; then
   fi
 fi
 
-printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
-echo "録音開始: ${BASE}_{mic,sys}.wav"
-echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+if [ -n "$MPID" ]; then
+  printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
+  echo "録音開始: ${BASE}_{mic,sys}.wav"
+  echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+else
+  printf '%s\n' "$SPID" > /tmp/rec-pid
+  echo "録音開始: ${BASE}_sys.wav（マイクなし）"
+  echo "  sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+  echo "  🎤 自分のマイクは録らない（--no-mic）。「自分」の行はノートに入らない"
+fi
 
 # --- 会議名を残す ---
 #   通話アプリの「ウィンドウ」メニューから会議名を読み（lib/meeting-title.sh）、<BASE>_title.txt に残す。

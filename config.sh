@@ -38,6 +38,12 @@ REC_ENGINE="${REC_ENGINE:-rec-audio}"
 # ffmpeg -f avfoundation -list_devices true -i "" で出る名前と一致させる。
 MIC_NAME="${MIC_NAME:-MacBook Proのマイク}"   # 自分の声
 SYS_NAME="${SYS_NAME:-BlackHole 2ch}"          # 相手の声/PC音
+# 自分のマイクを録るか。0 にすると BlackHole（相手の声/PC音）だけを録り、_mic.wav を作らない。
+#   聞くだけの会議やウェビナー、ミュート中の独り言をノートに残したくないときに使う。
+#   Teams のミュートは Teams が送らなくするだけで、この録音はマイクを直接開いているので、
+#   ミュート中の声もふだんは「自分」として文字起こしされる。
+#   ふだんは 1。1 回だけ切るならメニューの「🔴 録音開始（マイクなし）」か bin/rec-start.sh --no-mic。
+REC_MIC="${REC_MIC:-1}"
 
 # --- 文字起こしに使うプログラム ---
 # apple   … macOS 26 以降の音声認識（lib/speech-ja.swift を process-audio.sh が初回にビルドする）。既定。

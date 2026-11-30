@@ -165,6 +165,9 @@ if [ "$REC" -eq 1 ]; then
   fi
   [ -n "$REC_ID" ] && echo "$REC_ID | font=Menlo size=11 color=gray"
   [ -f "$REC_AUTO_MARK" ] && echo "通話アプリに合わせて自動で開始。通話が終われば自動で止まる | size=11 color=gray"
+  # マイクなしで始めた録音（rec-start.sh --no-mic）は _mic.wav を作らない。rec-audio は起動時にファイルを作るので、
+  # 録音中に無ければマイクを録っていない。
+  [ -n "$CUR" ] && [ ! -f "${CUR}_mic.wav" ] && echo "🎤 マイクなし（相手の声/PC音だけを録音中。「自分」の行は入らない） | size=11 color=orange"
   echo "---"
   echo "⏹  停止して文字起こし | bash=\"$BIN/rec-stop-bg.sh\" terminal=false refresh=true"
   # --- 画面のスクショ ---
@@ -214,6 +217,10 @@ else
   echo "停止中 | color=gray"
   echo "---"
   echo "🔴  録音開始 | bash=\"$BIN/rec-start-term.sh\" terminal=false refresh=true"
+  # 自分のマイクを開かず、BlackHole（相手の声/PC音）だけを録る。聞くだけの会議や、ミュート中の独り言を残したくないとき。
+  # Teams のミュートはこの録音には効かない（マイクを直接開いているため）ので、要るときはこちらで始める。
+  echo "🔴  録音開始（マイクなし） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/rec-start.sh\" param2=\"--no-mic\" terminal=false refresh=true"
+  echo "--自分のマイクを録らず、相手の声/PC音だけを録る。Teams でミュートしていても、ふだんの開始ではマイクの音は録られる | size=11 color=gray"
 fi
 
 # --- 自動録音の ON/OFF と監視の様子 ---

@@ -160,7 +160,7 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
   # 「開始(ms)<TAB>話者<TAB>text<TAB>終了(ms)」を書く（終了は漏れ込みの判定で使う）
   process_one() { # 話者ラベル キー ファイル
     local SPK="$1" KEY="$2" F="$3"
-    [ -f "$F" ] || return 0
+    [ -f "$F" ] || { echo "・$SPK: 録音ファイルが無いので飛ばす（マイクなしで録音したとき等）"; return 0; }
     if is_silent "$F"; then echo "・$SPK: ほぼ無音のためスキップ"; eval "SILENT_$KEY=1"; return 0; fi
     echo "・$SPK: 文字起こし中…"
     local CLEAN="/tmp/rec-clean-$KEY.wav" PFX="/tmp/rec-tr-$KEY"
