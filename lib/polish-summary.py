@@ -48,7 +48,7 @@ SRC_NAME, DST_NAME = 'summary.md', 'summary.final.md'
 # yomiyasu が自前の検査スクリプト（python3）を回すための Bash だけ。
 ALLOWED_TOOLS = 'Read,Write,Edit,Bash(python3:*),Bash(python:*)'
 
-# 推敲の指示。summarize.py の検証（5セクション・タスク行の書式）を
+# 推敲の指示。summarize.py の検証（5セクション・タスク表の書式）を
 # 通る形のまま返してもらう。構造を変えられると検証で落ちて元に戻るだけなので、
 # ここで念を押しておくほうが推敲が無駄にならない。
 PROMPT = f'''/yomiyasu {SRC_NAME} を推敲して、最終稿を {DST_NAME} に保存してください。
@@ -57,7 +57,7 @@ PROMPT = f'''/yomiyasu {SRC_NAME} を推敲して、最終稿を {DST_NAME} に�
 - 文書の種類は議事録（minutes）、読者は会議の出席者（expert）として扱ってください。
 - 意味を変えず、情報を足さず、削らないでください。数値・日付・期限・人名・会社名・システム名・「（要確認）」の印はそのまま残してください。
 - Markdown の構造は変えないでください。「### 」で始まる5つのセクション見出し、「#### 」の話題見出し、「- 」の箇条書き、「なし」だけの行は、そのままの順序と文言で残してください。
-- 「### タスク」の各行は「- やること — 担当: ○○ / 期限: ○○」の形式を崩さないでください。
+- 「### タスク」は「| やること | 担当 | 期限 |」の3列の Markdown の表です。ヘッダー行・区切り行・行数・列数を変えず、セルの中の文だけを推敲してください。表の行は字下げしないでください。
 - {DST_NAME} には書き直した本文だけを書いてください。タイトル行や前置き、「変えたところ」のような報告はファイルに入れず、返答に書いてください。
 '''
 
@@ -82,11 +82,8 @@ def find_claude():
 
 
 def task_lines(text):
-    """「### タスク」の箇条書き行。推敲でタスクが増減していないかを見る。"""
-    if '### タスク' not in text:
-        return []
-    sec = text.split('### タスク', 1)[1].split('###', 1)[0]
-    return [l for l in sec.split('\n') if l.strip().startswith('- ')]
+    """「### タスク」の表の本体行。推敲でタスクが増減していないかを見る。"""
+    return summarize.task_table(text)
 
 
 def check(original, polished):

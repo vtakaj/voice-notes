@@ -48,7 +48,30 @@ if '--title-file' in sys.argv:
 
 # 録音メモ見出し(##)の下に入るので、セクションは ### から始まる
 SECTIONS = ['### 概要', '### 議題ごとの詳細', '### 決定事項', '### タスク',
-            '### 保留・次回確認事項']
+            '### 未決・要確認事項']
+
+
+def task_table(text):
+    """「### タスク」の表の本体行を [[やること, 担当, 期限], ...] で返す。
+
+    ヘッダー行（やること | 担当 | 期限）と区切り行（|---|---|---|）は除く。
+    表が無ければ空リスト。
+    """
+    if '### タスク' not in text:
+        return []
+    sec = text.split('### タスク', 1)[1].split('###', 1)[0]
+    rows = []
+    for ln in sec.split('\n'):
+        ln = ln.strip()
+        if not ln.startswith('|'):
+            continue
+        cells = [c.strip() for c in ln.strip('|').split('|')]
+        if all(re.fullmatch(r':?-+:?', c) for c in cells):
+            continue                      # 区切り行
+        if cells and cells[0] == 'やること':
+            continue                      # ヘッダー行
+        rows.append(cells)
+    return rows
 
 
 def load_me():
@@ -118,25 +141,27 @@ def validate(text):
     missing = [s for s in SECTIONS if s not in text]
     if missing:
         problems.append('欠落: ' + ', '.join(s.lstrip('# ') for s in missing))
-    # 「相手待ち」の行は期限で終わる（例: — 次回まで）ので、句点以外の結びも許す
+    # 最終行が表の行（| で終わる）や「〜まで」「未定」で終わることもあるので、句点以外の結びも許す
     last = text.rstrip().split('\n')[-1].strip()
     if (last and last not in ('なし', '- なし')
-            and not re.search(r'([。！？）\)】」\.]|まで|未定|なし)$', last)):
+            and not re.search(r'([。！？）\)】」\.|]|まで|未定|なし)$', last)):
         problems.append(f'文末が途切れている: …{last[-30:]}')
     if '### タスク' in text:
         task = text.split('### タスク', 1)[1].split('###', 1)[0]
-        lines = [l for l in task.split('\n') if l.strip().startswith('- ')]
-        if lines:
-            # 「担当:」「期限:」のラベルで書かせる。順序が入れ替わっても検出できる。
-            ng = [l for l in lines if '担当:' not in l or '期限:' not in l]
+        rows = task_table(text)
+        bullets = [l for l in task.split('\n') if l.strip().startswith('- ')]
+        if rows:
+            # 「| やること | 担当 | 期限 |」の3列の表で書かせる
+            ng = [r for r in rows if len(r) != 3 or not all(r)]
             if ng:
-                problems.append(
-                    f'タスク行に「担当:」「期限:」が無い（{len(ng)}/{len(lines)}行）')
-            # 曖昧な担当名は使わせない（判断できないなら「担当未確定」と書かせる）
+                problems.append(f'タスク表が3列（やること/担当/期限）になっていない（{len(ng)}/{len(rows)}行）')
+            # 曖昧な担当名は使わせない（判断できないなら「未定」と書かせる）
             for w in ('関係者', '担当者', '他の参加者', '各担当'):
-                if re.search(r'担当:[^/\n]*' + w, task):
-                    problems.append(f'担当が曖昧: 「{w}」ではなく人名か「担当未確定」にする')
+                if any(len(r) > 1 and w in r[1] for r in rows):
+                    problems.append(f'担当が曖昧: 「{w}」ではなく人名か「未定」にする')
                     break
+        elif bullets:
+            problems.append('タスクが表ではなく箇条書きで書かれている')
         elif 'なし' not in task:
             problems.append('タスクが列挙されていない')
     # 用語集にある誤表記が残っていたら、文脈判断に失敗しているので作り直す
@@ -149,7 +174,9 @@ def validate(text):
 
 # セクション見出しは # が落ちたりレベルがずれたりしやすいので機械的に直す
 SECTION_LINE = re.compile(
-    r'^#{0,4}[ \t]*(概要|議題ごとの詳細|決定事項|タスク|保留・次回確認事項)[ \t]*$')
+    r'^#{0,4}[ \t]*(概要|議題ごとの詳細|決定事項|タスク|未決・要確認事項|保留・次回確認事項)[ \t]*$')
+# 旧テンプレートの見出し名（2026-12 までの要約）。モデルが古い名前で書いてきても新しい名前に揃える
+OLD_SECTION = {'### 保留・次回確認事項': '### 未決・要確認事項'}
 
 # タスク行に付いたチェックボックスを落とす。
 # 自動生成の時点では誰の宿題か確定していないので、- [ ] にすると
@@ -186,7 +213,11 @@ def sanitize(t):
     out = []
     for ln in t.split('\n'):
         ln = SECTION_LINE.sub(r'### \1', ln)
+        ln = OLD_SECTION.get(ln, ln)
         ln = ASPECT_LABEL.sub(r'\1- ', ln)
+        if ln.lstrip().startswith('|'):
+            # 表の行。字下げされていると Markdown の表として描かれないので行頭に寄せる
+            ln = ln.strip().replace('担当未確定', '未定')
         if NONE_LINE.match(ln):
             ln = 'なし'
         ln = re.sub(r'^([ \t]*)(\*[ \t]+|・[ \t]*)', r'\1- ', ln)
