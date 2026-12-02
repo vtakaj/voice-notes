@@ -120,6 +120,48 @@ ffmpeg 側にこれを調整するオプションは無い。
 **プライマリ装置を BlackHole にする**こと。Bluetooth 機器をプライマリにすると、
 そのクロックの不安定さが全体に伝わって「自分の声も相手の声も無音」になる。
 
+### BlackHole を使わない録音（`SYS_CAPTURE=tap`、2026-12-02）
+
+相手の声（Mac が鳴らす音）を、BlackHole と複数出力装置なしで録る。`bin/rec-tap`（`lib/rec-tap.swift`）が
+Core Audio の**プロセスタップ**で取り、`rec-audio` と同じ 16kHz mono の `_sys.wav` を書く。後段は変えない。
+
+- **作り** … `CATapDescription(stereoGlobalTapButExcludeProcesses:)`（`isPrivate`、`muteBehavior = .unmuted`）→
+  `AudioHardwareCreateProcessTap` → タップだけを持つ非公開の集約デバイス → IOProc。出力デバイスの手前で取るので
+  **出力を切り替えない**（音量スライダーが効いたまま。`/tmp/rec-prev-output` も書かない）。
+  `REC_TAP_APPS`（bundle id）でアプリを絞れる（`bundleIDs` と `isProcessRestoreEnabled` は macOS 26 から）
+- **欠落の扱いは rec-audio と同じ** … バッファの時刻（集約デバイスのサンプル番号）から欠落を見つけて無音で埋め、
+  終了時に「録音終了: …秒 / 無音で埋めた欠落: …回 …ms」を出す。1 回に埋めるのは 5 秒まで
+- **`kAudioAggregateDeviceTapAutoStartKey` は使わない** … ヘッダの説明では、最初に音が届くまで開始を待つ。
+  mic と sys はファイルの先頭をそろえて統合するので、頭がずれる。実測で、何も鳴っていない間も IO は止まらず
+  無音が届いた（80.7 秒の実行で 80.0 秒、欠落 0。ただし権限なしの状態での測定）
+- **権限の確認（`--probe`）** … 権限が無いとタップは止まらず**無音（すべて 0）を返す**（実測）。何も鳴っていない
+  のと見分けるため、自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで録れるかを見る
+  （mute なのでスピーカーにも BlackHole にも流れない）。0: 録れた / 2: 権限なし / 3: タップを作れない
+
+**権限は「責任プロセス」に付く**。公式文書は、アプリの Info.plist に `NSAudioCaptureUsageDescription` が要り、
+タップを持つ集約デバイスを初めて動かしたときに許可を求める、としている。CLI の rec-tap では、TCC の相手は
+rec-tap ではなく起動元のアプリになる。実測（macOS 26.6.2）:
+
+| 起動元 | 結果 |
+|---|---|
+| Claude Code のシェル | ダイアログは出ずに拒否。tccd のログは `Refusing authorization request for service kTCCServiceAudioCapture and subject Sub:{com.anthropic.claude-code} … without NSAudioCaptureUsageDescription key`。録音は -91dB（すべて 0） |
+| 同上、rec-tap に Info.plist（`NSAudioCaptureUsageDescription`、`CFBundleIdentifier`）を埋め込んで ad-hoc 署名 | 変わらない（判定の主体は起動元のまま） |
+| Terminal.app（SwiftBar → `rec-start-term.sh` の経路） | **未確認**。Terminal.app の Info.plist にも `NSAudioCaptureUsageDescription` は無い（`plutil -p` で確認）ので、同じく拒否される恐れがある |
+
+そこで rec-tap に **ScreenCaptureKit の音声キャプチャ**（`REC_TAP_ENGINE=sck`。`capturesAudio`、
+`excludesCurrentProcessAudio`、映像は 2x2・1 秒 1 枚にして捨てる）を第 2 の方式として持たせ、`rec-start.sh` は
+タップの `--probe` が 2 なら sck の `--probe` を試す。sck の権限は「画面収録」で、スクショ機能
+（`lib/rec-shots.sh`）のために Terminal に付けてあればそのまま使える。どちらも駄目なら、BlackHole があれば
+`blackhole` に、無ければマイクだけで録る（録音は止めない）。Terminal での実測が済んだら、この表を埋める。
+
+公式文書: [CATapDescription](https://developer.apple.com/documentation/coreaudio/catapdescription)、
+[AudioHardwareCreateProcessTap](https://developer.apple.com/documentation/coreaudio/audiohardwarecreateprocesstap(_:_:))、
+[Capturing system audio with Core Audio taps](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)、
+[NSAudioCaptureUsageDescription](https://developer.apple.com/documentation/bundleresources/information-property-list/nsaudiocaptureusagedescription)、
+[capturesAudio](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/capturesaudio)、
+[画面収録とシステムオーディオ録音へのアクセスを制御する（Apple サポート）](https://support.apple.com/ja-jp/guide/mac-help/mchld6aa7d23/mac)。
+`kAudioAggregateDeviceTapListKey` などのキーの意味は、公式サイトに説明が無く、SDK のヘッダ（`AudioHardware.h`）で確かめた。
+
 ## 3. 文字起こし：whisper は黙って嘘をつく
 
 whisper.cpp に `large-v3-turbo` を使う。日本語指定。
@@ -267,7 +309,7 @@ Speech フレームワーク（macOS 26）には `AnalysisContext.contextualStri
 - **漏れ込み除去の後に置く** … 除去は時間と本文で比べるので、話者欄が「相手A」になっても影響しない
 - **1 人なら書き換えない／短い話者は数えない** … 1 人しか見つからなければ「相手」のまま。合計 5 秒に満たない
   話者は相づちや雑音の寄せ集めなので数えない。声の区間と重ならないセグメントは 2 秒以内の最も近い区間に寄せる
-- **要約プロンプトにも伝える** … `data/summary-prompt.txt` に「相手A・相手B は声で区別した別々の参加者」と
+- **要約プロンプトにも伝える** … 要約テンプレート（`data/templates/*.md`。元は `data/summary-prompt.txt`）に「相手A・相手B は声で区別した別々の参加者」と
   書いた。LLM が担当欄に「相手B」と書けるようになる
 - **短い発言は声の判定を信用しない** … 相手が 1 人だった 2 つの会議（11/10 の 1on1 と DSU）が、どちらも
   「主役＋短い発言だけの 1 人」の 2 人に分かれた。余分な 1 人は 55 行で中央値 7 字（「はい」「大丈夫ですか？」）。
@@ -580,8 +622,8 @@ Teams が別の Space にあると空になり、開いた直後は会議名の�
 そこで `polish-summary.py` が Claude Code をヘッドレス（`claude -p`）で呼び、
 `/yomiyasu` スキルに推敲させてからノートへ追記する。
 
-**ここだけが外部に通信する**。送るのは要約の本文だけで、音声と文字起こしは送らない。
-送りたくなければ `YOMIYASU=0`。
+**`SUM_PROVIDER=ollama` なら、ここだけが外部に通信する**。送るのは要約の本文だけで、音声と文字起こしは送らない。
+送りたくなければ `POLISH=off`（2026-12 から新規利用者の既定。旧名 `YOMIYASU=0` も読む）。推敲の方式は `POLISH=off|api|claude-cli` で選ぶ（この節は `claude-cli` の説明）。
 
 ```mermaid
 flowchart TD
@@ -958,3 +1000,18 @@ wav が要るのは whisper の設定や辞書を変えて処理し直すとき�
 - **`suggest-corrections.sh` と `refix-notes.sh` が機能していない** …
   旧ノート形式を前提にしている。README の「既知の問題」を参照
 - **`corrections.tsv` が適用されていない** … 同上
+
+## 11. 他の人が使えるようにするための設計（2026-12）
+
+作者個人のツールを、同僚の Mac にインストールして使えるようにした。契約（変数名・ファイル名・コマンド名）と
+検討した代替案は [distribution-design.md](distribution-design.md)、利用者向けの説明は [README](../README.md)・
+[install.md](install.md)・[usage.md](usage.md)・[config.md](config.md)。
+
+- **UI は SwiftBar のまま** … ネイティブアプリは権限をアプリ自身に付けられるが、署名と公証が要る。プラグインは薄く保ち、後でネイティブ化できる余地を残す
+- **配布は `install.sh`** … GitHub から `~/.local/share/voice-notes` に clone し、`brew bundle`（ffmpeg・jq・switchaudio-osx・SwiftBar）、swift の補助プログラムのビルド、`~/.local/bin/voice-notes` と SwiftBar プラグインの symlink、`voice-notes setup`（9 手順のウィザード）まで進める。Homebrew は勝手に入れない。BlackHole と Ollama はウィザードで選んだときだけ入れる
+- **設定の階層** … 環境変数 ＞ `~/.config/voice-notes/config.sh`（`voice-notes config set` が書く）＞ リポジトリの `config.sh` の既定値。辞書・プロファイル・テンプレートは `VN_USER_DATA`（既定 `~/.config/voice-notes/`）に置き、リポジトリの `data/` は出荷物だけにする（`vn_user_file` / `vnpaths.user_file` がユーザー → `data/` の順に探す）。`VAULT` の既定は空で、空なら処理を止めて setup を促す
+- **要約テンプレート** … `templates/<名前>.md` のフロントマター（`sections`・`task_table`・`title`）から、要約の検証と推敲の指示を組む。`data/summary-prompt.txt` は `data/templates/minutes.md` になった。業種・役割は `profile.txt` を `{{PROFILE}}` に差し込む
+- **LLM 層** … `lib/llm.py` に統一（`ollama` / `anthropic` / `openai`＋OpenAI 互換の base URL）。通信は `urllib` だけ。API キーは環境変数かキーチェーン。推敲は `POLISH=off|api|claude-cli`（新規の既定は off）。anthropic / openai の実通信はテストで差し替えて確かめただけで、実 API では未検証
+- **出力** … `lib/write-notes.sh` が `OUTPUT_TARGET=obsidian|folder` × `OUTPUT_LAYOUT=daily|meeting` の 4 通りを書く。フォルダ名は `NOTES_*_DIR`
+- **タップ録音** … 相手の声は Core Audio のプロセスタップ（`SYS_CAPTURE=tap`、既定）で録り、BlackHole は保険（`blackhole`）に下げた。権限が取れなければ ScreenCaptureKit、BlackHole、マイクだけ、の順に落とす。Terminal での権限ダイアログの出方は未確認（2 節「BlackHole を使わない録音」）
+- **状態ファイル（/tmp）** … v1 では据え置き（`$TMPDIR` への移動と排他ロックは別タスク）
