@@ -146,7 +146,8 @@ rec-tap ではなく起動元のアプリになる。実測（macOS 26.6.2）:
 |---|---|
 | Claude Code のシェル | ダイアログは出ずに拒否。tccd のログは `Refusing authorization request for service kTCCServiceAudioCapture and subject Sub:{com.anthropic.claude-code} … without NSAudioCaptureUsageDescription key`。録音は -91dB（すべて 0） |
 | 同上、rec-tap に Info.plist（`NSAudioCaptureUsageDescription`、`CFBundleIdentifier`）を埋め込んで ad-hoc 署名 | 変わらない（判定の主体は起動元のまま） |
-| Terminal.app（SwiftBar → `rec-start-term.sh` の経路） | **未確認**。Terminal.app の Info.plist にも `NSAudioCaptureUsageDescription` は無い（`plutil -p` で確認）ので、同じく拒否される恐れがある |
+| Claude デスクトップアプリの端末（`TERM_PROGRAM=claude-desktop`。利用者が実行） | **許可され、録れた**（tccd の `authValue=2`）。tap・Info.plist 埋め込み・sck の 3 つとも `--probe` が 0。Glass を鳴らしながら 21 秒録って 16kHz mono、max -16dB、欠落 0。権限のあるアプリから起こせば、タップも sck も正しく動くことの確認になった |
+| Terminal.app（SwiftBar → `rec-start-term.sh` の経路） | **未確認**。Terminal.app の Info.plist にも `NSAudioCaptureUsageDescription` は無い（`plutil -p` で確認）ので、拒否される恐れがある。拒否されれば rec-start.sh が sck（画面収録の権限）→ BlackHole → マイクだけ、の順に落とす |
 
 そこで rec-tap に **ScreenCaptureKit の音声キャプチャ**（`REC_TAP_ENGINE=sck`。`capturesAudio`、
 `excludesCurrentProcessAudio`、映像は 2x2・1 秒 1 枚にして捨てる）を第 2 の方式として持たせ、`rec-start.sh` は
@@ -1013,5 +1014,5 @@ wav が要るのは whisper の設定や辞書を変えて処理し直すとき�
 - **要約テンプレート** … `templates/<名前>.md` のフロントマター（`sections`・`task_table`・`title`）から、要約の検証と推敲の指示を組む。`data/summary-prompt.txt` は `data/templates/minutes.md` になった。業種・役割は `profile.txt` を `{{PROFILE}}` に差し込む
 - **LLM 層** … `lib/llm.py` に統一（`ollama` / `anthropic` / `openai`＋OpenAI 互換の base URL）。通信は `urllib` だけ。API キーは環境変数かキーチェーン。推敲は `POLISH=off|api|claude-cli`（新規の既定は off）。anthropic / openai の実通信はテストで差し替えて確かめただけで、実 API では未検証
 - **出力** … `lib/write-notes.sh` が `OUTPUT_TARGET=obsidian|folder` × `OUTPUT_LAYOUT=daily|meeting` の 4 通りを書く。フォルダ名は `NOTES_*_DIR`
-- **タップ録音** … 相手の声は Core Audio のプロセスタップ（`SYS_CAPTURE=tap`、既定）で録り、BlackHole は保険（`blackhole`）に下げた。権限が取れなければ ScreenCaptureKit、BlackHole、マイクだけ、の順に落とす。Terminal での権限ダイアログの出方は未確認（2 節「BlackHole を使わない録音」）
+- **タップ録音** … 相手の声は Core Audio のプロセスタップ（`SYS_CAPTURE=tap`、既定）で録り、BlackHole は保険（`blackhole`）に下げた。権限が取れなければ ScreenCaptureKit、BlackHole、マイクだけ、の順に落とす。権限のあるアプリから起こせば録れることは実測済み。Terminal.app でダイアログが出るかは未確認（2 節「BlackHole を使わない録音」）
 - **状態ファイル（/tmp）** … v1 では据え置き（`$TMPDIR` への移動と排他ロックは別タスク）
