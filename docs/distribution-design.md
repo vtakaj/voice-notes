@@ -23,7 +23,8 @@
 | 出力 | `OUTPUT_TARGET=obsidian|folder` × `OUTPUT_LAYOUT=daily|meeting`。全文文字起こしの保存は `OUTPUT_TRANSCRIPT=1|0` |
 | 音声認識 | macOS 26 以降の音声認識だけを前提にする。whisper は選べば使えるが、インストーラは入れない。失敗時の自動 fallback は whisper-cli があるときだけ |
 | CLI | `bin/voice-notes`（`setup` / `doctor` / `config` / `templates` / `profiles` / `update` / `uninstall` / `migrate` / `start` / `stop` / `process`） |
-| 状態ファイル（/tmp） | v1 では据え置き（別タスク） |
+| 相手の声の録音 | **BlackHole を使わない**。macOS の Core Audio プロセスタップ（`lib/rec-tap.swift`）で「Mac が鳴らす音」を直接録る（`SYS_CAPTURE=tap`、既定）。BlackHole は `SYS_CAPTURE=blackhole` の保険として残す |
+| 状態ファイル（/tmp） | v1 では据え置き（別タスク。Codex のレビューでも指摘あり: `$TMPDIR/voice-notes-$UID` への移動と排他ロック） |
 | ライセンス | 利用者の判断。追加しない |
 
 ## 1. ディレクトリと変数
@@ -56,7 +57,7 @@ $VN_CONFIG_DIR/                 既定 ${XDG_CONFIG_HOME:-$HOME/.config}/voice-n
 ### 1.1 config.sh の読み込み順（A が実装）
 
 1. `VN_CONFIG_DIR` を決める（環境変数が無ければ既定）。`VN_USER_DATA="${VN_USER_DATA:-$VN_CONFIG_DIR}"`。
-2. `$VN_CONFIG_DIR/config.sh` があれば **未設定の変数だけ** 取り込む（環境変数での一時上書き `SUM_MODEL=x bin/rec-stop.sh` を壊さない）。
+2. `$VN_CONFIG_DIR/config.sh` があれば **未設定の変数だけ** 取り込む（環境変数での一時上書き `SUM_MODEL=x bin/rec-stop.sh` を壊さない）。「未設定」は `${VAR+x}` で判定する（`${VAR:-}` は空文字も既定に置き換えてしまい、`VAULT=` のような意図的な空を表せない）。取り込んだ変数と 1.2 の新しい変数はすべて `export` する（Python 側が読む）。
    行の形式は `KEY=value` / `KEY="value"` / `export KEY=value` / `# コメント`。値の中の `~` と `$HOME` は展開する。それ以外の展開は行わない。
 3. 既定値を `${VAR:-既定}` で埋める（既存どおり）。
 
@@ -70,7 +71,7 @@ vn_config_path               → ユーザー設定ファイルのパス
 vn_user_file NAME            → $VN_USER_DATA/NAME があればそのパス、無ければ $ROOT/data/NAME（それも無ければ空、戻り値 1）
 vn_template_path NAME        → NAME が / を含めばそのまま。$VN_USER_DATA/templates/NAME.md → $ROOT/data/templates/NAME.md
 vn_secret_get ACCOUNT        → security find-generic-password -s voice-notes -a ACCOUNT -w
-vn_secret_set ACCOUNT VALUE  → security add-generic-password -U -s voice-notes -a ACCOUNT -w VALUE
+vn_secret_set ACCOUNT        → 値は引数に取らず、標準入力（tty なら read -s）から受けて security add-generic-password -U -s voice-notes -a ACCOUNT -w に渡す（キーをプロセス引数に出さない）
 ```
 
 Python 側は `lib/vnpaths.py`（B が実装）:
@@ -97,12 +98,13 @@ secret(account) -> str | None          # VN_API_KEY → <PROVIDER>_API_KEY → �
 | `NOTES_TRANSCRIPT_DIR` | `transcripts` | 全文文字起こしのフォルダ名 |
 | `SUM_PROVIDER` | `ollama` | `ollama` / `anthropic` / `openai` |
 | `SUM_MODEL` | provider ごと | ollama `gemma4:latest`、anthropic `claude-sonnet-5-5`、openai `gpt-5.5` |
-| `SUM_BASE_URL` | provider ごと | ollama `http://localhost:11434`、anthropic `https://api.anthropic.com`、openai `https://api.openai.com/v1`（LM Studio や Azure OpenAI など OpenAI 互換はここを変える） |
+| `SUM_BASE_URL` | provider ごと | ollama `http://localhost:11434`、anthropic `https://api.anthropic.com`、openai `https://api.openai.com/v1`（LM Studio など OpenAI 互換のサーバはここを変える。Azure OpenAI は URL と認証の形が違うので v1 では対象外） |
 | `SUM_TEMPLATE` | `minutes` | 要約テンプレート（名前か、`.md` へのパス） |
 | `PROFILE_FILE` | `$VN_USER_DATA/profile.txt` | 業種・役割の文 |
 | `SHOT_PROVIDER` | `$SUM_PROVIDER` | 画像説明に使うプロバイダ（モデルは既存の `SHOT_MODEL`） |
 | `POLISH` | `off` | `off` / `api`（`SUM_PROVIDER` の LLM で `data/polish-prompt.txt`）/ `claude-cli`（現行の yomiyasu）。旧 `YOMIYASU=1` は `claude-cli`、`YOMIYASU=0` は `off` と読む |
 | `POLISH_MODEL` | `$SUM_MODEL` | `POLISH=api` のモデル |
+| `SYS_CAPTURE` | `tap` | 相手の声（Mac が鳴らす音）の録り方。`tap`（Core Audio プロセスタップ。追加インストール不要）/ `blackhole`（従来。BlackHole と複数出力装置が要る）/ `off`（録らない。対面の会議だけの人向け） |
 | `VN_API_KEY` | （なし） | どのプロバイダにも使う API キー（環境変数で渡すとき）。無ければ `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`、無ければキーチェーン（service `voice-notes`、account = provider 名） |
 
 既存の `VAULT` は **ノートの置き場所** として両 TARGET で使う（名前は互換のため変えない）。
@@ -152,7 +154,7 @@ class LLM:
 Result: .text, .done_reason ('stop' | 'length' | その他), .usage (dict, 無ければ {})
 ```
 
-- 通信は `urllib.request` だけ（追加パッケージなし）。タイムアウトは環境変数 `LLM_TIMEOUT`（既定 600 秒）。
+- 通信は `urllib.request` だけ（追加パッケージなし）。読み取りのタイムアウトは環境変数 `LLM_TIMEOUT`（既定 600 秒）、接続のタイムアウトは 10 秒。HTTP 429 と 5xx、接続エラーは 2 回まで待って再試行する（1 秒→4 秒。`Retry-After` があればそれに従う）。それ以外の 4xx は再試行せず、応答本文の `error.message` を日本語の説明に添えて例外にする。
 - `ollama` … `/api/generate`（既存どおり。`num_ctx` は ollama にだけ渡す。画像は `images` に base64）。
 - `anthropic` … Messages API `POST /v1/messages`、ヘッダ `x-api-key`、`anthropic-version: 2023-06-01`。画像は `image` ブロック（base64）。`stop_reason` を `done_reason` に写す（`max_tokens`→`length`、`end_turn`→`stop`）。実装前に `claude-api` スキルを読む。
 - `openai` … `POST {base_url}/chat/completions`、`Authorization: Bearer`。画像は `image_url` の data URL。`finish_reason` を写す（`length`→`length`）。
@@ -176,9 +178,9 @@ process-audio.sh からは変数（`TITLE` `TIME_RANGE` `DATE` `START` `SUMMARY`
 
 | | `daily`（既定） | `meeting` |
 |---|---|---|
-| 要約の行き先 | `$VAULT/$NOTES_DAILY_DIR/YYYY-MM-DD.md` に `## 🎙️ タイトル HH:MM〜HH:MM` の節を追記（現行） | `$VAULT/$NOTES_MEETING_DIR/YYYY-MM-DD_HHMM_タイトル.md` を新規作成。フロントマター（date, time, tags）＋ `# タイトル` ＋要約 |
+| 要約の行き先 | `$VAULT/$NOTES_DAILY_DIR/YYYY-MM-DD.md` に `## 🎙️ タイトル HH:MM〜HH:MM` の節を追記（現行） | `$VAULT/$NOTES_MEETING_DIR/YYYY-MM-DD_HHMM_タイトル.md` を新規作成（同名があれば `_2` を付ける）。フロントマター（date, time, title, tags。値は `"…"` で囲み、中の `"` は `\"`）＋ `# タイトル` ＋要約 |
 | 全文文字起こし | `$VAULT/$NOTES_TRANSCRIPT_DIR/YYYY-MM-DD_HHMM_タイトル.md`（現行） | 同じ。`OUTPUT_TRANSCRIPT=0` なら作らず、要約ファイルの末尾に `## 全文` として入れる…ではなく **入れない**（0 は「残さない」の意味） |
-| リンクの書き方 | `obsidian`: `[[名前]]` / `folder`: `[名前](../transcripts/名前.md)` の相対パス | 同じ |
+| リンクの書き方 | `obsidian`: `[[名前]]` / `folder`: `[名前](相対パス)`。相対パスは書き出し先と対象の 2 つの絶対パスから計算する（`os.path.relpath` 相当）。`../transcripts/` のように固定で書かない | 同じ |
 | 画像 | `obsidian`: `![[media/voice-notes/ID/x.png]]` / `folder`: `![](../media/voice-notes/ID/x.png)` | 同じ |
 
 - `bin/open-daily-note.sh` は `bin/open-note.sh` に改名し（旧名は symlink か 1 行のラッパで残す）、`obsidian` なら `obsidian://open?path=`、`folder` なら `open <ファイル>`。引数なしなら `last-note`、`--today` で今日の日付ノート（`daily` のとき）。
@@ -199,8 +201,8 @@ voice-notes doctor [--report]       依存・権限・デバイス・LLM 接続�
 voice-notes config list|get KEY|set KEY VALUE|unset KEY|edit|path
 voice-notes templates list|show NAME|new NAME [--from BASE]|check NAME
 voice-notes profiles list|show NAME|use NAME        （use は profile.txt にコピーして、編集を促す）
-voice-notes update                  git pull --ff-only → swift バイナリを作り直す（rec-audio, speech-ja, win-list）
-voice-notes migrate                 $ROOT/data/ にあるユーザー辞書（terms.tsv, me.txt, tags.tsv, vocab*.txt, voices.json, tag-candidates.tsv, corrections.tsv）を $VN_USER_DATA へ移し、data/ 側には置かない（作者の環境の移行用）
+voice-notes update                  `git status --porcelain` が空でなければ「手で直した変更があります」と止める → git pull --ff-only → swift バイナリを作り直す（rec-audio, rec-tap, speech-ja, win-list）。失敗したら pull 前の SHA を表示して戻し方を案内
+voice-notes migrate                 $ROOT/data/ にあるユーザー辞書（terms.tsv, me.txt, tags.tsv, vocab*.txt, voices.json, tag-candidates.tsv, corrections.tsv）を $VN_USER_DATA へ移す（コピーして cmp で一致を確かめてから元を消す。宛先に既にあれば .bak を付けて退避）。作者の環境の移行用
 voice-notes uninstall               uninstall.sh を呼ぶ
 voice-notes start [--no-mic] | stop | process <録音>   既存スクリプトのラッパ
 voice-notes version                 git describe か短い SHA
@@ -214,30 +216,30 @@ voice-notes version                 git describe か短い SHA
 
 ### 6.1 `install.sh`
 
-`curl -fsSL https://raw.githubusercontent.com/vtakaj/voice-notes/main/install.sh | bash` と、clone 済みの `./install.sh` のどちらでも動く。
+正式な手順は 2 段階: `curl -fsSL -o /tmp/voice-notes-install.sh https://raw.githubusercontent.com/vtakaj/voice-notes/main/install.sh && bash /tmp/voice-notes-install.sh`。clone 済みの `./install.sh` でも動く。パイプで実行されたとき（stdin が tty でない）も壊れないよう、対話の `read` は `/dev/tty` から読む。何度実行しても安全（冪等）に作る。
 
 1. macOS 26 以降か（`sw_vers -productVersion`）。満たさなければ理由を書いて止める。Intel なら警告して続ける。
-2. Xcode Command Line Tools。無ければ `xcode-select --install` を起こし、入るまで待つ（60 秒ごとに確認、15 分で諦める）。
+2. Xcode Command Line Tools。無ければ `xcode-select --install` を起こし、「インストールが終わったら同じコマンドをもう一度実行してください」と表示して終了する（待ち続けない）。
 3. Homebrew。無ければ公式の 1 行を表示して**止める**（他人の Mac に勝手に入れない）。
-4. `brew bundle --file=Brewfile`。Brewfile: `ffmpeg` `jq` `switchaudio-osx`、cask `blackhole-2ch` `swiftbar`。`ollama` は `SUM_PROVIDER=ollama`（既定）のときだけ cask で入れる（`--no-ollama` で飛ばす）。BlackHole は管理者パスワードを求める。
-5. リポジトリ: `VN_HOME`（既定 `~/.local/share/voice-notes`）に clone、既にあれば `git pull --ff-only`。clone 済みの中から実行されたときはその場所を使う。
+4. リポジトリ: `VN_HOME`（既定 `~/.local/share/voice-notes`）に clone、既にあれば `git pull --ff-only`。clone 済みの中から実行されたときはその場所を使う（Brewfile は clone の中にあるので、clone が先）。
+5. `brew bundle --file="$VN_HOME/Brewfile"`。Brewfile: `ffmpeg` `jq` `switchaudio-osx`、cask `swiftbar`。**BlackHole と Ollama は Brewfile に入れない**: 既定の録音（12 のプロセスタップ）には BlackHole が要らない。BlackHole はウィザードで `SYS_CAPTURE=blackhole` を選んだときだけ独立のステップで入れる（`brew install --cask blackhole-2ch`。管理者パスワードが要る旨を先に表示し、入れた後に `ffmpeg -list_devices` で BlackHole が見えるまで待つ。見えなければ再起動を案内して止める）。Ollama はウィザードで `ollama` を選んだときに `brew install --cask ollama` する。
 6. swift バイナリを先にビルド（録音開始時の待ちを無くす）。
 7. symlink: `~/.local/bin/voice-notes`、SwiftBar プラグイン `~/.config/swiftbar/plugins/recording.2s.sh`。SwiftBar のプラグインフォルダが未設定なら `defaults write com.ameba.SwiftBar PluginDirectory "$HOME/.config/swiftbar/plugins"` を書く。
 8. `voice-notes setup` を起動（`--no-setup` で飛ばす）。
 9. 最後に「残っている手作業」を箇条書きで出す: 複数出力装置（自動作成に失敗したとき）、Terminal の 3 つの権限、SwiftBar の起動とログイン時起動。
 - `--dry-run` で「何をするか」だけを出す（テストはこれで行う。brew を実行しない）。
-- `uninstall.sh`: symlink と SwiftBar プラグインを外し、`$VN_CONFIG_DIR` と録音を残すか聞く。brew のパッケージは消さない（他で使っている可能性）。
+- `uninstall.sh`: symlink と SwiftBar プラグインを外し（`readlink` でリンク先がこのリポジトリを指すものだけ消す）、`$VN_CONFIG_DIR` と録音を残すか聞く。brew のパッケージは消さない（他で使っている可能性）。
 
 ### 6.2 `voice-notes setup`（`lib/setup/main.sh` と `lib/setup/NN-*.sh`）
 
 対話は bash の `read -p`。各ステップは既存の設定値を既定として `[Enter で既定]`。`--defaults` では聞かずに既定で埋める（テスト用）。書き込みは `vn_config_set`。
 
 1. **保存先** … Obsidian の vault 一覧（`~/Library/Application Support/obsidian/obsidian.json` の `vaults[].path`）を番号で出し、選べば `OUTPUT_TARGET=obsidian`、`VAULT=そのパス`。「フォルダを指定」なら `OUTPUT_TARGET=folder`。続けて `OUTPUT_LAYOUT`（daily / meeting）、`NOTES_*_DIR`（既定のまま可）。
-2. **マイクと BlackHole** … `ffmpeg -f avfoundation -list_devices true -i ""` の入力一覧から `MIC_NAME` を選ぶ。BlackHole が無ければ再起動を案内。複数出力装置（BlackHole を含む出力）が無ければ `lib/make-multi-output.swift`（CoreAudio の `AudioHardwareCreateAggregateDevice`、`kAudioAggregateDeviceIsStackedKey=1`、サブデバイス = 既定の出力 + BlackHole、マスター = BlackHole）で作る。失敗したら Audio MIDI 設定での手順を表示して先へ進む。
+2. **マイクと相手の声の録り方** … `ffmpeg -f avfoundation -list_devices true -i ""` の入力一覧から `MIC_NAME` を選ぶ。相手の声（Mac が鳴らす音）は既定で **プロセスタップ**（`SYS_CAPTURE=tap`、12 を参照。追加のインストール不要）。`bin/rec-tap --probe` で 2 秒だけ録って権限ダイアログを出し、録れたことを確かめる。失敗したら理由を表示して `blackhole` を選べるようにする（BlackHole の導入 → 複数出力装置の作成を `lib/make-multi-output.swift`（CoreAudio の `AudioHardwareCreateAggregateDevice`、`kAudioAggregateDeviceIsStackedKey=1`、サブデバイス = 既定の出力 + BlackHole、マスター = BlackHole、物理側に drift compensation）で試み、失敗したら Audio MIDI 設定の手順を表示）。
 3. **業種・役割** … `data/profiles/` の一覧から選び `profile.txt` に書く。選んだ後に「追記する一文（任意）」を聞く。**自分の呼ばれ方** を聞いて `me.txt` に書く（姓・あだ名）。
 4. **要約 AI** … `ollama` / `anthropic` / `openai` / `OpenAI 互換（URL 指定）`。
    - ollama: 入っていなければ案内。`sysctl hw.memsize` で RAM を見て、16GB 以上は `gemma4:latest`、それ未満は `qwen2.5:7b` を提案し、`ollama pull` を実行する（進捗はそのまま流す）。
-   - anthropic / openai: **「文字起こしの全文がそのサービスへ送られる。会社の規程を確認したか」** を y/N で確認（N なら ollama に戻る）。キーは `read -s` で受け、`vn_secret_set` でキーチェーンへ。モデル名の既定を提示。`llm.py --ping` で接続を確かめる。
+   - anthropic / openai: 送られるものを列挙して確認する（**文字起こしの全文、要約、タグの候補、`SHOT_DESCRIBE=1` なら画面の画像、用語集とプロファイルの文**。送信先は `SUM_BASE_URL`）。「会社の規程を確認したか」を y/N で聞き、N なら ollama に戻る。キーは `read -s` で受け、`vn_secret_set` の標準入力に渡してキーチェーンへ（引数に載せない）。モデル名の既定を提示。`llm.py --ping` で接続を確かめる。
 5. **推敲** … `off`（既定）/ `api` / `claude-cli`（`claude` コマンドと `~/.claude/skills/yomiyasu` があるときだけ候補に出す）。
 6. **テンプレート** … `templates list` の一覧から `SUM_TEMPLATE` を選ぶ。
 7. **任意の機能** … Teams 自動録音（`AUTO_REC_APPS`、Zoom を足すか）、会議名の取得（`MEETING_TITLE`。アクセシビリティの権限が要る旨）、話者分離（`bin/setup-diarize.sh` を今走らせるか。Hugging Face のアカウントと約 1GB が要る旨）。
@@ -249,7 +251,7 @@ voice-notes version                 git describe か短い SHA
 停止中のメニューの末尾（「📁 録音フォルダを開く」の前）に:
 
 ```
-📝 要約テンプレート: 議事録 ▸      サブメニューに templates list の各名前（選ぶと voice-notes config set SUM_TEMPLATE）
+📝 要約テンプレート: 議事録 ▸      サブメニューにテンプレート名（`$VN_USER_DATA/templates/*.md` と `data/templates/*.md` を bash の glob で拾い、フロントマターの name 行を sed で読む。2 秒おきに Python を起こさない）。選ぶと `voice-notes config set SUM_TEMPLATE <ファイル名の語幹>`（param1/param2 に分けて渡す。名前は `[A-Za-z0-9_-]` だけを許す）
 🤖 要約 AI: ollama / gemma4:latest  （表示だけ。サブメニューに「変更する（設定ウィザード）」）
 ⚙️ 設定…                            Terminal で voice-notes setup（rec-start-term.sh 経由）
 🩺 診断                             Terminal で voice-notes doctor
@@ -278,6 +280,7 @@ voice-notes version                 git describe か短い SHA
 | A 設定基盤・CLI | `config.sh`、`lib/config-lib.sh`、`bin/voice-notes`、`lib/cli/*.sh`、`bin/rec-start.sh`（MIC_NAME 自動選択だけ）、`bin/setup-diarize.sh`・`bin/suggest-corrections.sh`・`lib/build-whisper-prompt.sh`・`bin/retag-notes.sh`・`bin/dedup-notes.sh`・`bin/cleanup-recordings.sh`（`$DATA/x` → `vn_user_file x`、`transcripts` → `$NOTES_TRANSCRIPT_DIR`）、`tests/sh/config*.sh` |
 | B LLM・テンプレート・プロファイル | `lib/llm.py`、`lib/vnpaths.py`、`lib/summarize.py`、`lib/tags.py`、`lib/describe-shots.py`、`lib/polish-summary.py`、`lib/terms.py`、`lib/fix-transcript.py`、`data/templates/`、`data/profiles/`、`data/polish-prompt.txt`、`data/summary-prompt.txt`（削除）、`tests/test_*.py` |
 | C 出力・ASR | `bin/process-audio.sh`、`lib/write-notes.sh`、`bin/open-note.sh`（旧 `open-daily-note.sh`）、`lib/name-speakers.py`、`bin/name-speakers.sh`、`tests/sh/write-notes*.sh` |
+| G BlackHole なしの録音 | `lib/rec-tap.swift`、`bin/rec-start.sh`（A の MIC_NAME の修正が終わってから。sys 側の起動と出力切替の分岐）、`bin/rec-stop.sh`（出力の戻しの分岐）、`tests/sh/rec-tap*.sh` |
 | D インストーラ・ウィザード・メニュー | `install.sh`、`uninstall.sh`、`Brewfile`、`lib/setup/`、`lib/make-multi-output.swift`、`swiftbar/recording.2s.sh`、`bin/rec-start-term.sh`（必要なら）、`tests/sh/install*.sh` |
 | E ドキュメント | `README.md`、`docs/usage.md`、`docs/config.md`、`docs/install.md`、`docs/architecture.md`（追記のみ） |
 
@@ -291,3 +294,56 @@ voice-notes version                 git describe か短い SHA
 - **whisper.cpp を残す** … 「音声認識は macOS のものだけで良い」との要望に合わせ、インストーラから外す。コードは `ASR_ENGINE=whisper` として残す（消すより安い）。
 - **推敲を必須にする** … yomiyasu は作者の Claude Code のスキルで、他の人の Mac には無い。`POLISH=api` に簡略版のプロンプトを持たせ、既定は off。
 - **出力に docx / txt** … 要望の「出力形式」をノートの形（置き場所 × レイアウト）と解釈した。docx は pandoc が要るので v1 では見送り。必要なら `OUTPUT_FORMAT` を足す余地を残す。
+
+## 12. BlackHole を使わない録音（G が実装。利用者の追加要望 2026-12-02）
+
+要望は「BlackHole を使わない方法も検討」「インストールと初期設定だけで、すぐ使えるように」。
+
+### 12.1 比べた方法
+
+| 方法 | 追加インストール | 権限 | 出力デバイスの切替 | 備考 |
+|---|---|---|---|---|
+| BlackHole + 複数出力装置（現行） | 仮想デバイス（管理者パスワード、再起動が要ることがある）と Audio MIDI 設定での装置作成 | マイクのみ | 録音中だけ切り替える（音量スライダーが効かなくなる） | 実績あり。Bluetooth をプライマリにすると無音になる事故が起きる |
+| **Core Audio プロセスタップ**（`CATapDescription` + `AudioHardwareCreateProcessTap`、macOS 14.2 以降） | 不要 | 「システムオーディオの録音」（システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音。初回にダイアログ） | 不要 | Mac が鳴らす音を出力デバイスの手前で取れる。アプリ単位（Teams だけ）にも絞れる。本ツールは macOS 26 以降が前提なので常に使える |
+| ScreenCaptureKit の音声キャプチャ（`SCStream` の `capturesAudio`） | 不要 | 「画面収録」 | 不要 | 画面を撮らないのに画面収録の権限が要る。タップが使えないときの第 2 候補 |
+| Aggregate Device で mic と BlackHole を束ねる | BlackHole | マイク | 不要 | 作者が試して起動時に丸ごと無音化した（architecture.md 2 節）。採らない |
+
+**採る方法**: プロセスタップを既定（`SYS_CAPTURE=tap`）にし、BlackHole は保険（`blackhole`）として残す。
+
+### 12.2 `lib/rec-tap.swift`（`bin/rec-tap`）
+
+```
+bin/rec-tap <出力.wav>                 Mac が鳴らす音を 16kHz mono の WAV に録る。SIGINT/SIGTERM で閉じて終わる（rec-audio と同じ）
+bin/rec-tap --probe                    2 秒録って終了コードで成否を返す（0: 録れた / 2: 権限なし / 3: タップを作れない）。ウィザードと doctor が使う。権限ダイアログを出すのもこれ
+bin/rec-tap --list                     出力デバイスと、音を出しているプロセスの一覧（調べもの用）
+環境変数 REC_TAP_APPS                  空白区切りの bundle id。指定があればそのアプリの音だけを録る（既定は空＝全部。`CATapDescription(stereoGlobalTapButExcludeProcesses:)` で自分を除く）
+```
+
+- 作り方: `CATapDescription`（`isPrivate = true`、`muteBehavior = .unmuted`）→ `AudioHardwareCreateProcessTap` → タップだけを持つ集約デバイス（`kAudioAggregateDeviceTapListKey`、`kAudioAggregateDeviceIsPrivateKey = 1`、`kAudioAggregateDeviceTapAutoStartKey = 1`）→ `AudioDeviceCreateIOProcIDWithBlock` で入力バッファを受け、`AVAudioConverter` で 16kHz mono に落として書く。終了時にデバイスとタップを破棄する。
+- `rec-audio.swift` と同じく、バッファの時刻から欠落を見つけたら無音で埋め、埋めた回数と長さを終了時にログへ出す（`rec-stop.sh` が写す。1 回に埋めるのは 5 秒まで）。
+- 権限: `bin/rec-tap` は Terminal の中で動く（既存の `rec-start-term.sh` の経路）。初回に macOS が「"ターミナル"がシステムオーディオを録音しようとしています」のダイアログを出す。拒否されていれば `--probe` が 2 を返し、`rec-start.sh` は「システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可」と通知して **mic だけで録音を続ける**（録音を失わない）。**Terminal から起こした CLI でこのダイアログが出るかは実機で確かめる**（出ないなら、`Info.plist` に `NSAudioCaptureUsageDescription` を埋め込んだバイナリ（`swiftc -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist`）を試し、それでも駄目なら ScreenCaptureKit の音声キャプチャに切り替える。どれを採ったかと根拠を `docs/architecture.md` に書く）。
+- 実装前に Apple の公式文書（`CATapDescription`、`AudioHardwareCreateProcessTap`、`kAudioAggregateDeviceTapListKey`）を WebFetch で確かめる。記憶で書かない。
+
+### 12.3 `bin/rec-start.sh` / `bin/rec-stop.sh` の分岐
+
+- `SYS_CAPTURE=tap` … sys 側は `bin/rec-tap "${BASE}_sys.wav"` を起こす。**出力デバイスは切り替えない**（`/tmp/rec-prev-output` も書かない）。`REC_PROC_PATTERN` に `rec-tap` を足す。`rec-stop.sh` は出力を戻す処理を飛ばす。
+- `SYS_CAPTURE=blackhole` … 現行どおり。
+- `SYS_CAPTURE=off` … sys 側を起こさない（`--no-mic` の逆。両方 off なら止める）。
+- 漏れ込み除去（`BLEED_DEDUP=auto`）は「録音開始時の出力デバイス名」で判断しているので、tap でも `SwitchAudioSource -c -t output` の名前を `${BASE}_out.txt` に残す（現行の書き方を確かめて同じ場所に書く）。
+- 後段（`process-audio.sh` 以降）は `_sys.wav` の形が同じなので変更なし。
+
+### 12.4 テストと受け入れ
+
+- `tests/sh/rec-tap-build.sh` … `swiftc` でビルドが通ること（サンドボックス内で可）。
+- 実機（PM と G が外で行う）: `bin/rec-tap --probe` で権限ダイアログが出て 0 が返る → 音楽か YouTube を鳴らしながら 20 秒録って `ffmpeg -af volumedetect` でピークが -50dB より大きい → `bin/rec-start.sh` → Teams のテスト通話か動画の音声で 1 分録って `bin/rec-stop.sh` → `_sys.wav` が文字起こしされ「相手」の行が出る。
+- 既存の BlackHole 録音（`SYS_CAPTURE=blackhole`）が従来どおり動くこと。
+
+### 12.5 「インストールと初期設定だけで使える」ための残り
+
+タップを既定にすると、利用者がインストール後に手で行うのは次の 3 つだけになる（ウィザードの最後と `doctor` が、済んでいないものを列挙する）。
+
+1. 最初の録音のときに出る権限ダイアログ 2 つ（マイク、システムオーディオの録音）を「許可」する。
+2. SwiftBar を起こし、ログイン時に起動する設定にする（ウィザードが `open -a SwiftBar` と、`osascript` でログイン項目への追加を試みる）。
+3. 任意の機能を使うときだけ: 会議名の取得（アクセシビリティ）、画面のスクショ（画面収録）、話者分離（Hugging Face のアカウント）。
+
+Ollama を選んだ場合はモデルの取得（9.6GB）に時間がかかるので、ウィザードは「API なら数分で使い始められる。ローカル LLM は取得に 10〜30 分」と所要時間を先に示す。
