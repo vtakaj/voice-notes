@@ -1,11 +1,13 @@
 #!/bin/bash
-# transcripts/ の全文文字起こしを走査し、辞書に未登録の語を頻度順に提示する。
-# ここに出た語のうち「幻聴の定型句」を data/noise.tsv に、
-# 「誤認識する用語」を data/terms.tsv に、「誤認識ではない」と判断した語を
-# data/vocab-ignore.txt に足していくのがフィードバックの回し方。
+# $NOTES_TRANSCRIPT_DIR/ の全文文字起こしを走査し、辞書に未登録の語を頻度順に提示する。
+# ここに出た語のうち「幻聴の定型句」を noise.tsv に、
+# 「誤認識する用語」を terms.tsv に、「誤認識ではない」と判断した語を
+# vocab-ignore.txt に足していくのがフィードバックの回し方。
+# 辞書はユーザーデータ（$VN_USER_DATA、既定 ~/.config/voice-notes/）に置く。
+# migrate 前でリポジトリの data/ にしか無いものはそちらを読む（vn_user_file）。
 #
 # 文字起こし本文は書き換えない（生の記録として残す）。用語の正規化は
-# 要約を作るときに data/terms.tsv で行う（lib/terms.py）。このスクリプトは
+# 要約を作るときに terms.tsv で行う（lib/terms.py）。このスクリプトは
 # その terms.tsv を育てるための候補探しで、ファイルには何も書かない。
 #
 # 使い方:
@@ -13,24 +15,33 @@
 #   bin/suggest-corrections.sh 7            # 直近7日分
 #   bin/suggest-corrections.sh 0            # 全期間
 #
-# 対象は $VAULT/transcripts/*.md（ファイル名が YYYY-MM-DD_HHMM_会議名.md、
+# 対象は $VAULT/$NOTES_TRANSCRIPT_DIR/*.md（ファイル名が YYYY-MM-DD_HHMM_会議名.md、
 # 本文は ``` で囲まれている）。日付はファイル名の先頭 10 文字で見る。
 # ファイル名が日付で始まらないときは、本文の [[YYYY-MM-DD]] リンクで補う。
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
+vn_require_vault
+# 辞書のパス。読むのは見つかったもの、追記の案内に出すのは見つかったもの（無ければユーザーデータ側）。
+dict_path() { vn_user_file "$1" || echo "$VN_USER_DATA/$1"; }
+export SC_VOCAB="$(dict_path vocab.txt)"
+export SC_IGNORE="$(dict_path vocab-ignore.txt)"
+export SC_TERMS="$(dict_path terms.tsv)"
+# noise.tsv は出荷物（data/noise.tsv）とユーザー版の両方を読む。足すのはユーザー版（出荷物は直さない）
+export SC_NOISE_USER="$VN_USER_DATA/noise.tsv"
+export SC_NOISE_ALL="$DATA/noise.tsv"
+[ -f "$VN_USER_DATA/noise.tsv" ] && SC_NOISE_ALL="$SC_NOISE_ALL:$VN_USER_DATA/noise.tsv"
 exec python3 - "${1:-30}" <<'PY'
 import os, re, sys, glob, collections, datetime
 
 DAYS = int(sys.argv[1])
-TRANSCRIPTS = os.path.join(os.environ['VAULT'], 'transcripts')
-DATA = os.environ['DATA']
+TRANSCRIPTS = os.path.join(os.environ['VAULT'], os.environ['NOTES_TRANSCRIPT_DIR'])
 sys.path.insert(0, os.environ['LIB'])
-import terms as terms_mod          # data/terms.tsv の読み込みを要約側と共用する
+import terms as terms_mod          # terms.tsv の読み込みを要約側と共用する
 
-VOCAB = os.path.join(DATA, 'vocab.txt')
-IGNORE = os.path.join(DATA, 'vocab-ignore.txt')
-NOISE = os.path.join(DATA, 'noise.tsv')
+VOCAB = os.environ['SC_VOCAB']
+IGNORE = os.environ['SC_IGNORE']
+NOISES = [p for p in os.environ['SC_NOISE_ALL'].split(':') if p]
 MIN_COUNT = 3      # これ未満の出現数は雑音として出さない
 
 # 本文の ``` ブロック。行頭の [mm:ss 話者] は語の候補から外す
@@ -50,7 +61,7 @@ for path in (VOCAB, IGNORE):
         line = re.sub(r'\s*#.*$', '', line).strip()
         if line:
             known.add(line)
-for right, wrongs, ambiguous, _note in terms_mod.load():
+for right, wrongs, ambiguous, _note in terms_mod.load(os.environ['SC_TERMS']):
     known.add(right)
     known.update(wrongs)
     known.update(ambiguous)
@@ -59,7 +70,9 @@ known_l = [k for k in known if len(k) >= 3]
 
 # noise.tsv に登録済みの幻聴（誤の列）
 noise = set()
-if os.path.exists(NOISE):
+for NOISE in NOISES:
+    if not os.path.exists(NOISE):
+        continue
     for line in open(NOISE, encoding='utf-8'):
         if line.lstrip().startswith('#') or not line.strip():
             continue
@@ -148,10 +161,11 @@ report('未登録のカタカナ語（誤認識の温床）',
 report('未登録の英数字トークン',
        collections.Counter(re.findall(r'[A-Za-z][A-Za-z0-9]{2,}', all_t)))
 
+E = os.environ
 print('\n--- 追記のしかた ---')
-print('  幻聴の定型句だった   → data/noise.tsv に「誤<TAB>正」を1行追加（正を空にすると削除）')
-print('  誤認識する用語だった → data/terms.tsv に「正<TAB>誤認識の例」を1行追加（要約時に直る）')
-print('  誤認識ではなかった   → data/vocab-ignore.txt に追加（次から候補に出ない）')
-print('  正しい専門用語だった → data/vocab.txt に追加。ただし効くのは ASR_ENGINE=whisper かつ')
+print(f'  幻聴の定型句だった   → {E["SC_NOISE_USER"]} に「誤<TAB>正」を1行追加（正を空にすると削除）')
+print(f'  誤認識する用語だった → {E["SC_TERMS"]} に「正<TAB>誤認識の例」を1行追加（要約時に直る）')
+print(f'  誤認識ではなかった   → {E["SC_IGNORE"]} に追加（次から候補に出ない）')
+print(f'  正しい専門用語だった → {E["SC_VOCAB"]} に追加。ただし効くのは ASR_ENGINE=whisper かつ')
 print('                         WPROMPT=1 のときだけ（lib/build-whisper-prompt.sh を実行）')
 PY

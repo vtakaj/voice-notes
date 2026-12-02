@@ -1,0 +1,27 @@
+#!/bin/bash
+# voice-notes の CLI の入口。サブコマンドの中身は lib/cli/<名前>.sh にある。
+#   voice-notes help で一覧。install.sh が ~/.local/bin/voice-notes に symlink を張る。
+# 自分の位置からリポジトリのルートを割り出し、設定を読み込む（symlink 経由でも readlink -f が実体に解決する）。
+ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+# config.sh を読む前に、環境変数で与えられていた変数名を控える（config list で値の出どころを示すため）
+VN_ENV_BEFORE=" $(compgen -e | tr '\n' ' ') "
+. "$ROOT/config.sh"
+VN_CLI="$LIB/cli"
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  -h|--help) cmd=help ;;
+  -v|-V|--version) cmd=version ;;
+esac
+case "$cmd" in
+  ''|*[!a-z0-9-]*) cmd="?" ;;
+esac
+if [ ! -f "$VN_CLI/$cmd.sh" ]; then
+  echo "不明なコマンド: $cmd" >&2
+  echo >&2
+  . "$VN_CLI/help.sh" >&2
+  exit 2
+fi
+# 同じシェルで読み込む（config.sh の変数と関数をそのまま使う）。各ファイルは exit で終わってよい。
+. "$VN_CLI/$cmd.sh" "$@"

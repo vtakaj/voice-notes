@@ -1,5 +1,5 @@
 #!/bin/bash
-# 過去の文字起こしノート（$VAULT/transcripts/*.md）から、スピーカーの漏れ込みでできた
+# 過去の文字起こしノート（$VAULT/$NOTES_TRANSCRIPT_DIR/*.md）から、スピーカーの漏れ込みでできた
 # 「自分」の重複を落とす。録音時の除去（lib/dedup-bleed.py）を入れる前に録った分を直すために使う。
 #
 #   bin/dedup-notes.sh                    # プレビューのみ（ファイルは変更しない）
@@ -23,6 +23,7 @@
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
+vn_require_vault
 exec python3 - "$@" <<'PY'
 import os, re, sys, glob, shutil, datetime
 
@@ -31,7 +32,7 @@ SHOW = '--show' in sys.argv
 FILTERS = [a for a in sys.argv[1:] if not a.startswith('--')]
 SINCE = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--since=')), '')
 VAULT = os.environ['VAULT']
-TR_DIR = os.path.join(VAULT, 'transcripts')
+TR_DIR = os.path.join(VAULT, os.environ['NOTES_TRANSCRIPT_DIR'])
 
 BACK = 35        # whisper の 1 セグメントは最長 30 秒。相手の長い文の後半が漏れた場合に届くように
 FWD = 10

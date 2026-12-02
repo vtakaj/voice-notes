@@ -1,14 +1,16 @@
 #!/bin/bash
-# 過去の文字起こしノート（$VAULT/transcripts/*.md）にタグを付け直す。
-# タグの辞書（data/tags.tsv）を育てたあと、遡って効かせるために使う。
+# 過去の文字起こしノート（$VAULT/$NOTES_TRANSCRIPT_DIR/*.md）にタグを付け直す。
+# タグの辞書（tags.tsv）を育てたあと、遡って効かせるために使う。
 #
 #   bin/retag-notes.sh                    # プレビューのみ（ファイルは変更しない）
 #   bin/retag-notes.sh --apply            # 実際に書き換える（事前にバックアップを取る）
 #   bin/retag-notes.sh --no-llm           # キーワードだけで付ける（速い・毎回同じ結果）
 #   bin/retag-notes.sh 2026-11 efTIP      # ファイル名にこの文字列をすべて含むノートだけ
 #
-# タグは録音時と同じく要約から決める（lib/tags.py）。要約はデイリーノートにあるので、
-# ノート名への [[リンク]] を手がかりに該当の節を探す。見つからなければタイトルだけで決める。
+# タグは録音時と同じく要約から決める（lib/tags.py）。要約は日付ノート（$NOTES_DAILY_DIR/）にあるので、
+# ノート名へのリンク（[[名前]] か、OUTPUT_TARGET=folder の相対リンク）を手がかりに該当の節を探す。
+# OUTPUT_LAYOUT=meeting の会議ノート（$NOTES_MEETING_DIR/ の同じ名前のファイル）があれば、その本文を要約として使う。
+# 見つからなければタイトルだけで決める。
 # 書き換えるのはフロントマターの tags だけ。本文と、辞書に無い手書きのタグは残す。
 #
 # ※ LLM を使うと 1 件あたり数秒〜十数秒かかり、結果も実行のたびに少し変わる。
@@ -16,6 +18,7 @@
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
+vn_require_vault
 exec python3 - "$@" <<'PY'
 import os, re, sys, glob, shutil, datetime, collections
 
@@ -26,17 +29,27 @@ APPLY = '--apply' in sys.argv
 USE_LLM = '--no-llm' not in sys.argv and tags.USE_LLM
 FILTERS = [a for a in sys.argv[1:] if not a.startswith('--')]
 VAULT = os.environ['VAULT']
-TR_DIR = os.path.join(VAULT, 'transcripts')
-NOTES = os.path.join(VAULT, 'daily_notes')
+TR_NAME = os.environ['NOTES_TRANSCRIPT_DIR']
+TR_DIR = os.path.join(VAULT, TR_NAME)
+NOTES = os.path.join(VAULT, os.environ['NOTES_DAILY_DIR'])
+MEETINGS = os.path.join(VAULT, os.environ['NOTES_MEETING_DIR'])
 
 
 def find_summary(name):
-    """デイリーノートから、このノートへリンクしている録音メモの節を取り出す。"""
+    """このノートの要約を探す。会議ノート（meeting）があればその本文、無ければ日付ノートの該当の節。"""
+    mt = os.path.join(MEETINGS, name + '.md')
+    if os.path.exists(mt):
+        s = open(mt, encoding='utf-8').read()
+        if s.startswith('---\n') and '\n---\n' in s[4:]:
+            s = s[4:].split('\n---\n', 1)[1]          # フロントマターを外す
+        return s
     path = os.path.join(NOTES, name[:10] + '.md')
     if not os.path.exists(path):
         return ''
+    enc = name.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29')  # lib/write-notes.sh と同じ
+    links = (f'[[{name}]]', f'{TR_NAME}/{enc}.md)', f'{TR_NAME}/{name}.md)')   # obsidian / folder のリンク
     for sec in re.split(r'^(?=## )', open(path, encoding='utf-8').read(), flags=re.M):
-        if f'[[{name}]]' in sec:
+        if any(l in sec for l in links):
             return sec.split('\n', 1)[1] if '\n' in sec else ''
     return ''
 

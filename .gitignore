@@ -26,3 +26,9 @@ bin/speech-ja.tmp
 # lib/win-list.swift から lib/rec-shots.sh がビルドするウィンドウ一覧プログラム
 bin/win-list
 bin/win-list.tmp
+# lib/rec-tap.swift から bin/rec-start.sh がビルドする録音プログラム（SYS_CAPTURE=tap）
+bin/rec-tap
+bin/rec-tap.tmp
+# PM の作業ファイル
+.tmp/
+.codex-review.tmp.*

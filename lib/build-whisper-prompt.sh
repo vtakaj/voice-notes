@@ -1,5 +1,7 @@
 #!/bin/bash
-# data/vocab.txt から whisper の初期プロンプト(data/whisper-prompt.txt)を生成する。
+# vocab.txt から whisper の初期プロンプト(whisper-prompt.txt)を生成する。
+# vocab.txt は vn_user_file で探し（$VN_USER_DATA → リポジトリの data/）、
+# whisper-prompt.txt は $VN_USER_DATA（既定 ~/.config/voice-notes/）に書く。
 #
 # whisper の初期プロンプトは「次に出てきそうな語」のヒントとして働き、
 # 固有名詞や専門用語の認識精度を上げる。ただし 224トークン(日本語で概ね200文字)
@@ -11,12 +13,14 @@
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
+export WP_VOCAB="$(vn_user_file vocab.txt || echo "$VN_USER_DATA/vocab.txt")"
+export WP_OUT="$VN_USER_DATA/whisper-prompt.txt"
+mkdir -p "$VN_USER_DATA"
 exec python3 - "$@" <<'PY'
 import os, re, sys
 
-DATA = os.environ['DATA']
-VOCAB = os.path.join(DATA, 'vocab.txt')
-OUT = os.path.join(DATA, 'whisper-prompt.txt')
+VOCAB = os.environ['WP_VOCAB']
+OUT = os.environ['WP_OUT']
 LEAD = ('これは社内の会議や打ち合わせの録音です。システム開発や運用について'
         '話しています。次の用語が出てきます:')
 LIMIT = 200   # 文字数の目安（224トークンに相当）

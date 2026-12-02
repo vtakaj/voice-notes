@@ -46,4 +46,4 @@ print(snapshot_download("$MODEL"))
 PY
 fi
 
-echo "✅ 準備完了。DIARIZE=1 で話者分離が働きます（config.sh の既定を変えるか、DIARIZE=1 bin/rec-stop.sh）"
+echo "✅ 準備完了。DIARIZE=1 で話者分離が働きます（既定で 1。止めていたなら voice-notes config set DIARIZE 1）"
