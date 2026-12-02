@@ -14,9 +14,14 @@
      以後の録音では diarize.py がこれと照合して、似ていれば最初から名前を書く。
      mic 側を分けた録音（対面の会議、または bin/diarize-mic.sh）は <録音ID>.mic.json に「話者A」「話者B」…で
      残っているので、こちらも読む。ラベルは A= なら 相手A、話者A= と書けば mic 側の話者
-  2. 文字起こしノート（$VAULT/transcripts/<日付>_<時刻>_*.md）の [mm:ss 相手A] を [mm:ss 河地] にする
-  3. デイリーノート（$VAULT/daily_notes/<日付>.md）の、その録音の見出し（## 🎙️ … HH:MM〜）の節だけ、
-     「相手A」を「河地」にする（要約の担当欄など）。別の会議の節には触らない
+  2. 文字起こしノート（$VAULT/$NOTES_TRANSCRIPT_DIR/<日付>_<時刻>_*.md）の [mm:ss 相手A] を [mm:ss 河地] にする
+  3. 要約の「相手A」を「河地」にする（担当欄など）
+     ・OUTPUT_LAYOUT=daily … 日付ノート（$VAULT/$NOTES_DAILY_DIR/<日付>.md）の、その録音の見出し
+       （## 🎙️ … HH:MM〜）の節だけ。別の会議の節には触らない
+     ・OUTPUT_LAYOUT=meeting … 会議ノート（$VAULT/$NOTES_MEETING_DIR/<日付>_<時刻>_*.md）の全体
+       （フロントマターは除く）
+     どちらもリンク先（[[…]] と ](…)）は書き換えない。ファイル名とずれてリンクが切れるため。
+     設定を途中で変えた人のため、もう一方の形のノートが見つかればそれも直す
   書き換える前に、元のファイルを $VAULT/.notes_backup_<日時>/ に退避する。
 
 名前の付け方は自由（姓だけ、呼び名）。すでに名前で書かれている話者を別の名前に直すこともできる
@@ -51,6 +56,38 @@ def env(name, default=None):
     if not v and default is None:
         die(f'環境変数 {name} が無い（bin/name-speakers.sh 経由で呼ぶ）')
     return v or default
+
+
+# リンク（[[…]]、![[…]]、[文字](パス) の ](パス) の部分）。要約を書き換えるときはここを避ける
+LINK_RE = re.compile(r'!?\[\[[^\]]*\]\]|\]\([^)]*\)')
+
+
+def rename_prose(text, note_renames):
+    """要約の地の文のラベルを名前にする。リンクの中は変えない。(新しい本文, 変えた数) を返す"""
+    def sub(seg):
+        n = 0
+        for label, name in note_renames.items():
+            seg, k = re.subn(re.escape(label) + r'(?![A-Z]|待ち|側|先)', name, seg)
+            n += k
+        return seg, n
+    out, n, pos = [], 0, 0
+    for m in LINK_RE.finditer(text):
+        seg, k = sub(text[pos:m.start()])
+        out += [seg, m.group(0)]
+        n += k
+        pos = m.end()
+    seg, k = sub(text[pos:])
+    out.append(seg)
+    return ''.join(out), n + k
+
+
+def split_front_matter(text):
+    """先頭の YAML フロントマター（--- で囲んだ部分）と本文に分ける。無ければ ('', text)"""
+    if text.startswith('---\n'):
+        end = text.find('\n---\n', 4)
+        if end >= 0:
+            return text[:end + 5], text[end + 5:]
+    return '', text
 
 
 def main():
@@ -138,13 +175,19 @@ def main():
             del note_renames[names_in[0]]
             note_renames[SINGLE_LABEL[ext]] = renames[names_in[0]]
     hhmm = f'{rec_id[9:11]}:{rec_id[11:13]}'
-    tr_dir = os.path.join(vault, 'transcripts')
+    layout = os.environ.get('OUTPUT_LAYOUT') or 'daily'
     prefix = f'{date}_{rec_id[9:13]}_'
-    tr_files = sorted(f for f in os.listdir(tr_dir) if f.startswith(prefix) and f.endswith('.md')) if os.path.isdir(tr_dir) else []
-    daily = os.path.join(vault, 'daily_notes', date + '.md')
+
+    def notes_in(d):
+        return sorted(f for f in os.listdir(d) if f.startswith(prefix) and f.endswith('.md')) if os.path.isdir(d) else []
+    tr_dir = os.path.join(vault, env('NOTES_TRANSCRIPT_DIR', 'transcripts'))
+    tr_files = notes_in(tr_dir)
+    meeting_dir = os.path.join(vault, env('NOTES_MEETING_DIR', 'meetings'))
+    meeting_files = notes_in(meeting_dir)
+    daily = os.path.join(vault, env('NOTES_DAILY_DIR', 'daily_notes'), date + '.md')
     edits = []  # (path, new_text, 変えた数)
     if VOICE_ONLY:
-        tr_files, daily = [], ''
+        tr_files, meeting_files, daily = [], [], ''
         print('ノート: 直さない（--voice-only）')
 
     for fn in tr_files:
@@ -156,21 +199,27 @@ def main():
             n += k
         edits.append((path, text, n))
 
+    # 会議ノート（OUTPUT_LAYOUT=meeting）は 1 会議 1 ファイルなので、フロントマター以外の全体が対象
+    for fn in meeting_files:
+        path = os.path.join(meeting_dir, fn)
+        front, body = split_front_matter(open(path, encoding='utf-8').read())
+        body, n = rename_prose(body, note_renames)
+        edits.append((path, front + body, n))
+    if layout == 'meeting' and not meeting_files and not VOICE_ONLY:
+        print(f'⚠ 会議ノートが見つからない: {meeting_dir}/{prefix}*.md')
+
+    # 日付ノート（OUTPUT_LAYOUT=daily）は、その録音の節だけ
     if daily and os.path.exists(daily):
         text = open(daily, encoding='utf-8').read()
         m = re.search(r'^## 🎙️ .*' + re.escape(hhmm) + r'〜.*$', text, re.M)
         if m:
             end = re.search(r'^## ', text[m.end():], re.M)
             stop = m.end() + end.start() if end else len(text)
-            section = text[m.start():stop]
-            n = 0
-            for label, name in note_renames.items():
-                section, k = re.subn(re.escape(label) + r'(?![A-Z]|待ち|側|先)', name, section)
-                n += k
+            section, n = rename_prose(text[m.start():stop], note_renames)
             edits.append((daily, text[:m.start()] + section + text[stop:], n))
-        else:
+        elif layout != 'meeting':
             print(f'⚠ デイリーノートに {hhmm}〜 の見出しが見つからない: {daily}')
-    elif not VOICE_ONLY:
+    elif not VOICE_ONLY and layout != 'meeting':
         print(f'⚠ デイリーノートが無い: {daily}')
 
     for path, _, n in edits:
@@ -188,7 +237,10 @@ def main():
     for path, new_text, n in edits:
         if n == 0:
             continue
-        shutil.copy2(path, os.path.join(backup, os.path.basename(path)))
+        # 会議ノートと文字起こしノートは同じファイル名なので、vault からのパスのまま退避する
+        dst = os.path.join(backup, os.path.relpath(path, vault))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(path, dst)
         tmp = path + '.tmp'
         with open(tmp, 'w', encoding='utf-8') as f:
             f.write(new_text)

@@ -5,7 +5,7 @@
 #   bin/cleanup-recordings.sh --dry-run   何を消すかを出すだけ（何も消さない）
 #
 # 消す基準（日数は config.sh）:
-#   ・文字起こし済み（$VAULT/transcripts/ に同じ日時のファイルがある）なら REC_KEEP_DAYS 日より前
+#   ・文字起こし済み（$VAULT/$NOTES_TRANSCRIPT_DIR/ に同じ日時のファイルがある）なら REC_KEEP_DAYS 日より前
 #   ・文字起こしが無い（失敗した／無音で飛ばした）なら REC_KEEP_DAYS_UNPROCESSED 日より前
 # 「いつの録音か」はファイル名(YYYYmmdd-HHMMSS)で見る。更新時刻だとコピーや処理し直しでずれるため。
 # 対象は $REC_DIR 直下の YYYYmmdd-HHMMSS{,_mic,_sys,_clean}.wav と、その録音に付いた
@@ -20,20 +20,35 @@ for a in "$@"; do
   case "$a" in
     -n|--dry-run) DRY=1 ;;
     -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "不明な引数: $a（--dry-run / --help）" >&2; exit 2 ;;
+    *) echo "不明な引数: ${a}（--dry-run / --help）" >&2; exit 2 ;;
   esac
 done
 
 if ! [ "$REC_KEEP_DAYS" -gt 0 ] 2>/dev/null; then
   echo "REC_KEEP_DAYS=$REC_KEEP_DAYS のため片付けはしません"; exit 0
 fi
-[ -d "$REC_DIR" ] || { echo "録音フォルダがありません: $REC_DIR"; exit 0; }
+if [ ! -d "$REC_DIR" ]; then
+  # 最初の録音まではフォルダが無い。印を残さないと SwiftBar が 2 秒おきに呼び直し続ける
+  msg="$(date '+%-m/%-d %H:%M') 片付けせず（録音フォルダがまだ無い: ${REC_DIR}）"
+  echo "$msg"; [ "$DRY" -eq 1 ] || { mkdir -p "$(dirname "$REC_CLEANUP_LAST")" 2>/dev/null; echo "$msg" > "$REC_CLEANUP_LAST" 2>/dev/null; }
+  exit 0
+fi
+# ノートの置き場所が未設定だと「文字起こし済みか」を判断できないので、何も消さない。
+# SwiftBar が毎日呼ぶので、エラーで止めず（呼び直しの連発を避けるため）前回の結果の欄に理由を残す。
+if [ -z "$VAULT" ]; then
+  msg="$(date '+%-m/%-d %H:%M') 片付けせず（VAULT が未設定。voice-notes setup を実行してください）"
+  echo "$msg"
+  if [ "$DRY" -eq 0 ]; then
+    mkdir -p "$(dirname "$REC_CLEANUP_LAST")" && printf '%s\n' "$msg" > "$REC_CLEANUP_LAST"
+  fi
+  exit 0
+fi
 [ "$REC_KEEP_DAYS_UNPROCESSED" -ge "$REC_KEEP_DAYS" ] 2>/dev/null || REC_KEEP_DAYS_UNPROCESSED="$REC_KEEP_DAYS"
 
 NOW=$(date +%s)
 LIMIT_DONE=$((NOW - REC_KEEP_DAYS * 86400))
 LIMIT_UNPROC=$((NOW - REC_KEEP_DAYS_UNPROCESSED * 86400))
-TR_DIR="$VAULT/transcripts"
+TR_DIR="$VAULT/$NOTES_TRANSCRIPT_DIR"
 CURRENT="$(cat /tmp/rec-current 2>/dev/null)"     # 録音中なら YYYYmmdd-HHMMSS のベース名
 
 mkdir -p "$(dirname "$REC_CLEANUP_LOG")" "$(dirname "$REC_CLEANUP_LAST")"
@@ -52,16 +67,18 @@ for f in "$REC_DIR"/*.wav; do
   id="${BASH_REMATCH[1]}"
   [ -n "$CURRENT" ] && [ "$(basename "$CURRENT")" = "$id" ] && continue      # 録音中
   rec=$(date -j -f "%Y%m%d-%H%M%S" "$id" "+%s" 2>/dev/null) || continue
-  # 文字起こし済みか。process-audio.sh は transcripts/YYYY-MM-DD_HHMM_<タイトル>.md に書く
+  # 文字起こし済みか。文字起こしは $NOTES_TRANSCRIPT_DIR/YYYY-MM-DD_HHMM_<タイトル>.md に書かれる
   key=$(date -r "$rec" "+%Y-%m-%d_%H%M")
   done=0; for t in "$TR_DIR/${key}"_*.md; do [ -e "$t" ] && { done=1; break; }; done
+  # OUTPUT_TRANSCRIPT=0 だと文字起こしノートは無い。lib/write-notes.sh が残す処理済みの印でも判定する
+  [ "$done" -eq 0 ] && grep -q "^${id}	" "$VN_CONFIG_DIR/processed.tsv" 2>/dev/null && done=1
   if [ "$done" -eq 1 ]; then
     limit=$LIMIT_DONE; why="文字起こし済み・${REC_KEEP_DAYS}日より前"
   else
     limit=$LIMIT_UNPROC; why="文字起こし無し・${REC_KEEP_DAYS_UNPROCESSED}日より前"
     # 期限内でも、文字起こしが見当たらない古めの録音は気づけるように出しておく
     if [ "$rec" -lt "$LIMIT_DONE" ]; then
-      n_hold=$((n_hold + 1)); echo "保留 $name（文字起こしが見当たらない。${REC_KEEP_DAYS_UNPROCESSED}日まで残す）"
+      n_hold=$((n_hold + 1)); echo "保留 ${name}（文字起こしが見当たらない。${REC_KEEP_DAYS_UNPROCESSED}日まで残す）"
     fi
   fi
   [ "$rec" -lt "$limit" ] || continue
@@ -73,7 +90,7 @@ for f in "$REC_DIR"/*.wav; do
     # 録音中の画面のスクショ（lib/rec-shots.sh）。ノートに載せた分は vault（SHOTS_VAULT_DIR）に写しがあるので、ここは消してよい
     [ -d "$REC_DIR/${id}_shots" ] && rm -rf "$REC_DIR/${id}_shots"
   fi
-  log "削除 $name $(mb "$size")（$why）"
+  log "削除 $name $(mb "$size")（${why}）"
   n_del=$((n_del + 1)); b_del=$((b_del + size))
 done
 

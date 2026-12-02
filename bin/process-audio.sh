@@ -4,6 +4,22 @@ set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 
+# 通知（osascript が使えない環境でも止めない）
+notify() { osascript -e "display notification \"$1\" with title \"🎙 録音メモ\"" 2>/dev/null || true; }
+
+# ノートの保存先が決まっていなければ、録音は残したまま止める（初期設定の前に録音した等）
+#   裏で動くことが多いので、止める前に通知も出す。
+if [ -z "$VAULT" ]; then
+  notify "ノートの保存先が未設定です。voice-notes setup で設定してください"
+  echo "録音ファイルは残っています: $1" >&2
+fi
+if type vn_require_vault >/dev/null 2>&1; then
+  vn_require_vault
+elif [ -z "$VAULT" ]; then
+  echo "ノートの保存先（VAULT）が設定されていません。voice-notes setup を実行してください" >&2
+  exit 1
+fi
+
 ARG="$1"                       # 録音のBASE（拡張子なし）または 単一WAV
 
 # --- 同時に 2 つ走らせない ---
@@ -27,7 +43,13 @@ done
 echo $$ > "$LOCK/pid" 2>/dev/null || true
 trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null' EXIT
 [ "$waited" -gt 0 ] && echo "   待ち時間 ${waited}秒"
-DAILY_DIR="$VAULT/daily_notes"
+# ノートの置き場所（config.sh の NOTES_*_DIR。書き出しは lib/write-notes.sh）
+NOTES_DAILY_DIR="${NOTES_DAILY_DIR:-daily_notes}"
+NOTES_MEETING_DIR="${NOTES_MEETING_DIR:-meetings}"
+NOTES_TRANSCRIPT_DIR="${NOTES_TRANSCRIPT_DIR:-transcripts}"
+export NOTES_DAILY_DIR NOTES_MEETING_DIR NOTES_TRANSCRIPT_DIR
+export OUTPUT_TARGET="${OUTPUT_TARGET:-obsidian}" OUTPUT_LAYOUT="${OUTPUT_LAYOUT:-daily}" OUTPUT_TRANSCRIPT="${OUTPUT_TRANSCRIPT:-1}"
+DAILY_DIR="$VAULT/$NOTES_DAILY_DIR"
 # 追記先は「録音を開始した日」のノート。録音ファイル名(YYYYmmdd-HHMMSS)から取る。
 # 日をまたいだ録音でも開始日側に入る（処理日時ではなく録音日時が基準）。
 # ファイル名が想定外なら従来どおり処理日にフォールバックする。
@@ -38,9 +60,11 @@ if [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
 fi
 [ -z "$DATE" ] && DATE=$(date +%Y-%m-%d)
 TIME=$(date +%H:%M)
-NOTE="$DAILY_DIR/$DATE.md"
-mkdir -p "$DAILY_DIR"
-echo "追記先: $NOTE"
+if [ "$OUTPUT_LAYOUT" = "meeting" ]; then
+  echo "追記先: $VAULT/$NOTES_MEETING_DIR/（会議ごとに 1 ファイル）"
+else
+  echo "追記先: $DAILY_DIR/$DATE.md"
+fi
 
 # --- adeclick（クリック除去）ON/OFF ---
 #   既定はON(1)。OFFにしたい時は次のどちらか:
@@ -97,7 +121,9 @@ preprocess() { # in out
 #   変えたので、ここで無理に効かせる必要はない。
 #   使いたい時: WPROMPT=1 bin/rec-stop.sh
 WPROMPT="${WPROMPT:-0}"
-PROMPT_FILE="$DATA/whisper-prompt.txt"
+# lib/build-whisper-prompt.sh が $VN_USER_DATA に書く。無ければ以前の置き場所（data/）のものを使う
+PROMPT_FILE="${VN_USER_DATA:-${VN_CONFIG_DIR:-$HOME/.config/voice-notes}}/whisper-prompt.txt"
+[ -s "$PROMPT_FILE" ] || [ ! -s "$DATA/whisper-prompt.txt" ] || PROMPT_FILE="$DATA/whisper-prompt.txt"
 if [ "$WPROMPT" = "1" ] && [ -x "$LIB/build-whisper-prompt.sh" ]; then
   "$LIB/build-whisper-prompt.sh" >/dev/null || echo "⚠ 語彙プロンプトの生成に失敗（既存のものを使います）"
 fi
@@ -111,8 +137,17 @@ fi
 
 # --- 文字起こしのプログラム（config.sh の ASR_ENGINE）---
 #   apple … bin/speech-ja（lib/speech-ja.swift）。無いか、ソースより古ければ作り直す。
-#           作れなければ whisper に切り替える。speech-ja は whisper-cli の -oj と同じ形の
-#           JSON を書くので、後段（jq 以降）は共通。
+#           speech-ja は whisper-cli の -oj と同じ形の JSON を書くので、後段（jq 以降）は共通。
+#           作れない・動かないときは、whisper-cli が入っていれば whisper に切り替える。
+#           入っていなければ通知してこの録音の処理を止める（録音ファイルは残すので、直してから処理し直せる）。
+#           whisper はインストーラが入れない（macOS 26 以降の音声認識だけを前提にする）。
+ASR_FAIL_MSG="文字起こしに失敗しました。voice-notes doctor で確認してください（録音は残っています）"
+asr_give_up() { # 理由
+  echo "⚠ ${1}。whisper-cli も無いため、この録音の処理を止めます（macOS 26 以降が必要。録音ファイルは残っています: ${ARG}）"
+  echo "   処理し直すとき: bin/process-audio.sh $ARG"
+  notify "$ASR_FAIL_MSG"
+  exit 1
+}
 ASR_BIN="${ASR_BIN:-$ROOT/bin/speech-ja}"
 ASR_SRC="$LIB/speech-ja.swift"
 if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$ASR_BIN" ]; }; then
@@ -121,23 +156,35 @@ if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$AS
     echo "   完了: $ASR_BIN"
   else
     rm -f "$ASR_BIN.tmp"
-    echo "⚠ ビルドに失敗しました（/tmp/rec-asr-build.log）。whisper で文字起こしします"
-    ASR_ENGINE=whisper
+    if command -v whisper-cli >/dev/null 2>&1; then
+      echo "⚠ ビルドに失敗しました（/tmp/rec-asr-build.log）。whisper で文字起こしします"
+      ASR_ENGINE=whisper
+    else
+      asr_give_up "音声認識プログラムのビルドに失敗しました（/tmp/rec-asr-build.log）"
+    fi
   fi
 fi
 case "$ASR_ENGINE" in
   apple) echo "文字起こし: Apple の音声認識（speech-ja）、言語 $ASR_LANG" ;;
-  *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp、言語 $ASR_LANG" ;;
+  *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp、言語 $ASR_LANG"
+         if ! command -v whisper-cli >/dev/null 2>&1; then
+           echo "⚠ ASR_ENGINE=whisper ですが whisper-cli が見つかりません（ASR_ENGINE=apple に戻すか、whisper-cpp を入れてください）"
+           notify "$ASR_FAIL_MSG"
+           exit 1
+         fi ;;
 esac
 
 # 文字起こし→JSON（<prefix>.json を生成）。形は whisper-cli の -oj と同じ。
 #   whisper: -mc は既定(-1=文脈保持)。無音幻聴はVADで抑えるため -mc 0 は使わない。
-#   apple:   失敗したら（音声サービスに届かない等）そのトラックだけ whisper で取り直す。
+#   apple:   失敗したら（音声サービスに届かない等）そのトラックだけ whisper で取り直す（whisper-cli があるときだけ）。
 transcribe_json() { # wav prefix
   if [ "$ASR_ENGINE" = "apple" ]; then
     if "$ASR_BIN" "$1" "$2.json" 2>/tmp/rec-asr.log; then
       tail -1 /tmp/rec-asr.log | sed 's/^/  /'
       return 0
+    fi
+    if ! command -v whisper-cli >/dev/null 2>&1; then
+      asr_give_up "Apple の音声認識に失敗しました: $(tail -1 /tmp/rec-asr.log)"
     fi
     echo "  ⚠ Apple の音声認識に失敗したため whisper で取り直します: $(tail -1 /tmp/rec-asr.log)"
   fi
@@ -179,7 +226,7 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     RAW=$(jq '.transcription|length' "$PFX.json")
     KEPT=$(wc -l < "/tmp/rec-seg-$KEY.tsv" | tr -d ' ')
     if [ "$RAW" -gt 20 ] && [ "$KEPT" -lt $((RAW / 3)) ]; then
-      # 全角文字の直前の変数は ${} で閉じる（$RAW→ だと変数名が壊れる）
+      # 全角文字の直前の変数は ${} で閉じる（${RAW}→ だと変数名が壊れる）
       echo "  ⚠ $SPK: ${RAW}→${KEPT} セグメント。同じ文の繰り返しが多く、whisperが暴走した可能性があります"
     fi
     USED=1
@@ -303,6 +350,12 @@ else
     osascript -e 'display notification "録音がほぼ無音でした（スキップ）" with title "🎙 録音メモ"' 2>/dev/null || true
     exit 0
   fi
+  # 単一 WAV（話者別になる前の古い録音）は whisper だけで処理している
+  if ! command -v whisper-cli >/dev/null 2>&1; then
+    echo "⚠ 単一 WAV の録音の文字起こしには whisper-cli が要ります（録音ファイルは残っています: ${ARG}）"
+    notify "$ASR_FAIL_MSG"
+    exit 1
+  fi
   whisper-cli -m "$WHISPER_MODEL" -l "$ASR_LANG" -f "$WAV" -otxt -of /tmp/transcript "${VAD_ARGS[@]}" "${WPROMPT_ARGS[@]}" \
     --no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4
   TRANSCRIPT=$(cat /tmp/transcript.txt | strip_ansi)
@@ -390,22 +443,22 @@ sys.stdout.write("\n".join(out))
   [ "${n_screen:-0}" -gt 0 ] && echo "画面: ${n_screen} 枚ぶんの説明を要約の入力に差し込んだ"
 fi
 
-# 2) Ollama で要約（HTTP API＝制御文字が混入しない）
-# プロンプト本文は data/summary-prompt.txt にある（編集はそちら）。
-# summarize.py が「5セクションが揃っているか」「文末が途切れていないか」を検証し、
+# 2) 要約（lib/summarize.py。SUM_PROVIDER の LLM に HTTP API で頼む＝制御文字が混入しない）
+# プロンプト本文は要約テンプレート（SUM_TEMPLATE。data/templates/ か $VN_USER_DATA/templates/）にある。
+# summarize.py が「テンプレートの節が揃っているか」「文末が途切れていないか」を検証し、
 # 駄目なら自動で作り直す。コンテキスト長も文字起こしの長さに応じて自動で決まる。
 #   set -e があるので、失敗しても下の空チェックに落ちるよう || true を付ける
 #   見出しに使うタイトルは summarize.py が会話内容から作り、別ファイルに書き出す。
 TITLE_FILE=/tmp/rec-title.txt; : > "$TITLE_FILE"
 SUMMARY=$(printf '%s\n' "$SUM_INPUT" | "$LIB/summarize.py" --stats --title-file "$TITLE_FILE" | strip_ansi) || true
 if [ -z "$SUMMARY" ]; then
-  echo "⚠ 要約の生成に失敗しました（Ollama が起動しているか確認してください）"
+  echo "⚠ 要約の生成に失敗しました（SUM_PROVIDER=${SUM_PROVIDER:-ollama} に届くか、voice-notes doctor で確認してください）"
   SUMMARY="（要約の生成に失敗しました）"
 else
-  # 2b) yomiyasu で推敲（Claude Code をヘッドレスで呼ぶ。YOMIYASU=0 で無効）
+  # 2b) 推敲（POLISH=off|api|claude-cli。claude-cli は Claude Code の /yomiyasu をヘッドレスで呼ぶ）
   #   ローカル LLM の文体（回りくどい受け身・名詞化・比喩）を読みやすい日本語に整える。
-  #   ※ 要約の本文だけを Anthropic の API に送る。音声と文字起こしは送らない。
-  #   polish-summary.py は、claude が無い・失敗・時間切れ・推敲後の検証に落ちた
+  #   ※ api / claude-cli では要約の本文だけを外部の API に送る。音声と文字起こしは送らない。
+  #   polish-summary.py は、推敲しない設定・失敗・時間切れ・推敲後の検証に落ちた
   #   いずれの場合も推敲前の要約をそのまま返すので、ここで要約が消えることはない。
   POLISHED=$(printf '%s\n' "$SUMMARY" | "$LIB/polish-summary.py" --stats | strip_ansi) || true
   [ -n "$POLISHED" ] && SUMMARY="$POLISHED"
@@ -437,25 +490,16 @@ if [[ "$REC_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
     # ノートは開始日側にあるので、終了が翌日なら「翌」を付けて区別できるようにする
     END_DATE=$(date -r "$LAST" "+%Y-%m-%d" 2>/dev/null || true)
     [ -n "$END_DATE" ] && [ "$END_DATE" != "$DATE" ] && END="翌${END}"
-    # 〜 の直前は ${} で閉じる（$START〜 だと変数名の切れ目が曖昧になり空になる）
+    # 〜 の直前は ${} で閉じる（${START}〜 だと変数名の切れ目が曖昧になり空になる）
     [ -n "$END" ] && TIME_RANGE="${START}〜${END}"
   fi
 fi
 
-# 3) 文字起こしは vault 内の transcripts/ へ別ファイルで保存する
-#   デイリーノートの8割が文字起こしで埋まって開きにくくなるため分離した。
-#   vault 内に置くので Obsidian の全文検索は従来どおり効き、
-#   デイリーノートからは [[ ]] リンクで辿れる。
-TR_DIR="$VAULT/transcripts"
-mkdir -p "$TR_DIR"
-# ファイル名: 2026-09-04_0901_タイトル （Obsidianで使えない文字は _ に置換）
-TR_NAME=$(TITLE="$TITLE" DATE="$DATE" START="${START:-$TIME}" python3 -c '
-import os, re
-e = os.environ
-t = re.sub(r"[\[\]#^|\\/:*?\"<>]", "_", e["TITLE"]).strip() or "録音メモ"
-hhmm = e["START"].replace(":", "")
-print("_".join([e["DATE"], hhmm, t]))')
-TR_FILE="$TR_DIR/$TR_NAME.md"
+# 開始時刻が取れなかった（ファイル名が想定外）ときは処理時刻をファイル名に使う（従来どおり）
+START="${START:-$TIME}"
+
+# 3) 文字起こしなどのノートのファイル名（2026-09-04_0901_タイトル）。決め方は lib/write-notes.sh にある
+TR_NAME=$(TITLE="$TITLE" DATE="$DATE" START="$START" "$LIB/write-notes.sh" --name)
 
 # 3b) タグを決める（lib/tags.py）
 #   あとで同じ案件・同じ話題の録音をまとめて引けるよう、文字起こしノートの
@@ -466,67 +510,8 @@ TAGS=$(printf '%s\n' "$SUMMARY" | "$LIB/tags.py" --pick --stats --title "$TITLE"
 [ -z "$TAGS" ] && TAGS="$TAG_BASE"
 echo "タグ: $(printf '%s' "$TAGS" | tr '\n' ' ')"
 
-{
-  if [ -n "$TAGS" ]; then
-    echo "---"
-    echo "tags:"
-    printf '%s\n' "$TAGS" | sed 's/^/  - /'
-    echo "---"
-  fi
-  echo "# $TITLE"
-  echo ""
-  echo "[[$DATE]] $TIME_RANGE の録音メモの全文文字起こし。"
-  echo ""
-  echo '```'
-  echo "$TRANSCRIPT"
-  echo '```'
-} > "$TR_FILE"
-echo "文字起こし: $TR_FILE"
-
-# 3c) 画面のスクショを vault に置き、文字起こしノートの末尾に埋め込む
-#   置き場所は SHOTS_VAULT_DIR/<録音ID>/（attachmentFolderPath=./media の下）。
-#   説明を付けたとき（SHOT_DESCRIBE=1）、自動で撮ったもので「資料なし」（参加者の映像だけ）と判定された画面は載せない。
-#   自分で撮ったもの（手動・⌘⇧3/4）は判定に関わらず載せる。説明が無いときは全部を時刻だけで載せる。
-N_SHOTS=0
-if [ -s "$SHOT_TSV" ]; then
-  SHOT_VAULT="$SHOTS_VAULT_DIR/$REC_ID"
-  SHOT_REL="${SHOT_VAULT#"$VAULT"/}"      # ノートに書く vault 内の相対パス
-  SECTION=""
-  while IFS=$'\t' read -r sec kind name desc; do
-    [ -n "$name" ] || continue
-    if [ "$kind" = "auto" ] && [ "$desc" = "資料なし" ]; then continue; fi
-    mkdir -p "$SHOT_VAULT"
-    cp -p "$SHOTS_DIR/$name" "$SHOT_VAULT/$name" 2>/dev/null || continue
-    N_SHOTS=$((N_SHOTS + 1))
-    label=$(printf '%02d:%02d' $((sec / 60)) $((sec % 60)))
-    case "$kind" in manual) label="${label}（手動）" ;; user) label="${label}（⌘⇧ で撮影）" ;; esac
-    body=""
-    if [ -n "$desc" ]; then
-      body=$(grep -F "$name	" "$SHOTS_DIR/desc.tsv" 2>/dev/null | head -1 | cut -f2- | sed 's/\\n/\n/g')
-      [ "$body" = "資料なし" ] && body="（資料なし）"
-    fi
-    SECTION="$SECTION
-### $label
-${body:+$body
-}
-![[$SHOT_REL/$name]]
-"
-  done < "$SHOT_TSV"
-  if [ "$N_SHOTS" -gt 0 ]; then
-    { echo ""; echo "## 画面に出た資料"; printf '%s\n' "$SECTION"; } >> "$TR_FILE"
-    echo "画面: ${N_SHOTS} 枚を $SHOT_VAULT に置き、文字起こしノートに埋め込んだ"
-  fi
-fi
-
-# 4) デイリーノートには要約とリンクだけを追記
-{
-  echo ""
-  echo "## 🎙️ $TITLE $TIME_RANGE"
-  echo "$SUMMARY"
-  echo ""
-  if [ "${N_SHOTS:-0}" -gt 0 ]; then echo "文字起こし: [[$TR_NAME]]（画面 ${N_SHOTS} 枚）"
-  else echo "文字起こし: [[$TR_NAME]]"; fi
-} >> "$NOTE"
-
-echo "追記完了: $NOTE"
-osascript -e 'display notification "要約をデイリーノートに追記しました" with title "🎙 録音メモ" sound name "Glass"' 2>/dev/null || true
+# 3)〜4) ノートの書き出し（全文文字起こし・画面のスクショ・要約）と完了の通知は lib/write-notes.sh。
+#   書き出し先と形は OUTPUT_TARGET（obsidian|folder）× OUTPUT_LAYOUT（daily|meeting）× OUTPUT_TRANSCRIPT（1|0）で決まる。
+#   書いたノートのパスは $VN_CONFIG_DIR/last-note に残る（メニューの「最後のノートを開く」用）。
+export TITLE TIME_RANGE DATE START SUMMARY TRANSCRIPT TAGS REC_ID SHOT_TSV SHOTS_DIR
+"$LIB/write-notes.sh"
