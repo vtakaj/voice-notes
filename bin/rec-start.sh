@@ -11,9 +11,10 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 #   音声バッファの約1割を取りこぼすので、録音には使わない（REC_ENGINE=ffmpeg で戻せる）。
 #
 # 入力デバイス名(MIC_NAME / SYS_NAME)は config.sh で設定する。
+# 相手の声（Mac が鳴らす音）の録り方は SYS_CAPTURE で選ぶ（tap / blackhole / off。下の「相手の声の録り方」）。
 #
-#   bin/rec-start.sh            マイクと BlackHole の両方を録る
-#   bin/rec-start.sh --no-mic   BlackHole だけを録る（自分のマイクを開かない。REC_MIC=0 と同じ）
+#   bin/rec-start.sh            マイクと相手の声の両方を録る
+#   bin/rec-start.sh --no-mic   相手の声だけを録る（自分のマイクを開かない。REC_MIC=0 と同じ）
 #     聞くだけの会議や、ミュート中の独り言をノートに残したくないとき用。_mic.wav を作らないので
 #     process-audio.sh は「自分」の行を書かない（mic が無い録音として処理する）。
 
@@ -27,28 +28,109 @@ done
 
 list_audio() { ffmpeg -f avfoundation -list_devices true -i "" 2>&1 | sed -n '/audio devices/,$p'; }
 idx_of() { list_audio | grep -F "$1" | sed -E 's/.*\] \[([0-9]+)\].*/\1/' | head -1; }
+# MIC_NAME が空（未設定）なら、入力一覧から内蔵マイク（Built-in / 内蔵 / MacBook を含む最初の入力）を選ぶ。
+# rec-audio はデバイス名で開くので、一覧に出た名前をそのまま MIC_NAME にする。
+if [ -z "$MIC_NAME" ] && [ "$REC_MIC" != "0" ]; then
+  MIC_NAME=$(list_audio | grep -E '\] \[[0-9]+\] ' | sed -E 's/.*\] \[[0-9]+\] //' \
+    | grep -E 'Built-in|内蔵|MacBook' | grep -v BlackHole | head -1)
+  [ -n "$MIC_NAME" ] && echo "🎤 マイク: ${MIC_NAME}（MIC_NAME が未設定のため内蔵マイクを選びました）"
+fi
 
-BH=$(idx_of "$SYS_NAME"); MIC=""
-[ "$REC_MIC" != "0" ] && MIC=$(idx_of "$MIC_NAME")
-if { [ "$REC_MIC" != "0" ] && [ -z "$MIC" ]; } || [ -z "$BH" ]; then
+notify() { osascript -e "display notification \"$1\" with title \"🎙 録音メモ\"" 2>/dev/null || true; }
+
+# --- 相手の声の録り方（SYS_CAPTURE）---
+#   tap       … bin/rec-tap（lib/rec-tap.swift、Core Audio のプロセスタップ）で Mac が鳴らす音を録る。
+#                出力デバイスは切り替えない。BlackHole は要らないが「システムオーディオの録音」の権限が要る。
+#                タップの権限が無ければ、同じ rec-tap の ScreenCaptureKit 版（REC_TAP_ENGINE=sck、
+#                「画面収録」の権限。スクショ機能で Terminal に付けてあればそのまま使える）を試す
+#   blackhole … 従来どおり BlackHole を録り、録音中だけ出力を BlackHole 入りの複数出力装置に切り替える
+#   off       … 相手の声を録らない（対面の会議だけの人向け）
+#   tap が使えない（ビルドできない／権限がない／タップを作れない）ときも録音は止めない。
+#   BlackHole が入っていれば blackhole で、無ければマイクだけで録る。
+SYS_CAPTURE="${SYS_CAPTURE:-tap}"
+case "$SYS_CAPTURE" in
+  tap|blackhole|off) ;;
+  *) echo "⚠ SYS_CAPTURE='$SYS_CAPTURE' は使えない値です（tap / blackhole / off）。tap で録ります"; SYS_CAPTURE=tap ;;
+esac
+TAP_BIN="${TAP_BIN:-$ROOT/bin/rec-tap}"
+TAP_ENGINE="${REC_TAP_ENGINE:-tap}"   # rec-tap の方式（tap / sck）。下の --probe で決まる
+TAP_SRC="$LIB/rec-tap.swift"
+tap_fallback() {
+  if [ -n "$SYS_NAME" ] && [ -n "$(idx_of "$SYS_NAME")" ]; then   # 空の名前は全行に一致するので引かない
+    echo "   → 相手の声は BlackHole（${SYS_NAME}）で録ります"; SYS_CAPTURE=blackhole
+  else
+    echo "   → 相手の声は録らず、マイクだけで録ります"; SYS_CAPTURE=off
+  fi
+}
+if [ "$SYS_CAPTURE" = tap ] && { [ ! -x "$TAP_BIN" ] || [ "$TAP_SRC" -nt "$TAP_BIN" ]; }; then
+  # rec-audio と同じく、無いかソースより古ければ作り直す（初回は30秒ほどかかる）。
+  echo "🔨 録音プログラム（rec-tap）をビルド中…"
+  if swiftc -O -o "$TAP_BIN.tmp" "$TAP_SRC" >/tmp/rec-tap-build.log 2>&1 && mv "$TAP_BIN.tmp" "$TAP_BIN"; then
+    echo "   完了: $TAP_BIN"
+  else
+    rm -f "$TAP_BIN.tmp"
+    echo "⚠ rec-tap のビルドに失敗しました（/tmp/rec-tap-build.log）"
+    tap_fallback
+  fi
+fi
+if [ "$SYS_CAPTURE" = tap ]; then
+  # 権限を確かめる（録れればすぐ返る。権限が無いと 2 秒待って 2 を返す）。
+  # 初回はここで「"ターミナル"がシステムオーディオを録音しようとしています」のダイアログが出る。
+  # 許可しても、この録音には間に合わない（次の録音から相手の声が入る）。
+  REC_TAP_ENGINE="$TAP_ENGINE" "$TAP_BIN" --probe 2>/tmp/rec-tap-probe.log; TAP_RC=$?
+  if [ "$TAP_RC" != 0 ] && [ "$TAP_ENGINE" = tap ]; then
+    # タップの権限が無い。画面収録の権限で録れる ScreenCaptureKit 版を試す（初回はここでもダイアログが出る）。
+    if REC_TAP_ENGINE=sck "$TAP_BIN" --probe 2>>/tmp/rec-tap-probe.log; then
+      TAP_ENGINE=sck; TAP_RC=0
+      echo "ℹ システムオーディオの録音が許可されていないため、画面収録の権限（ScreenCaptureKit）で相手の声を録ります"
+    fi
+  fi
+  case "$TAP_RC" in
+    0) : ;;
+    2) echo "⚠ システムオーディオの録音が許可されていないため、相手の声を録れません"
+       echo "   システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可してください"
+       notify "相手の声を録るには、システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可してください"
+       tap_fallback ;;
+    *) echo "⚠ rec-tap が使えません（終了コード ${TAP_RC}）"; sed 's/^/   /' /tmp/rec-tap-probe.log
+       tap_fallback ;;
+  esac
+fi
+if [ "$SYS_CAPTURE" = off ] && [ "$REC_MIC" = "0" ]; then
+  echo "エラー: マイクも相手の声も録らない設定です（--no-mic と SYS_CAPTURE=off、または相手の声を録れなかった）"
+  exit 2
+fi
+
+BH=""; MIC=""
+[ "$SYS_CAPTURE" = blackhole ] && BH=$(idx_of "$SYS_NAME")
+[ "$REC_MIC" != "0" ] && [ -n "$MIC_NAME" ] && MIC=$(idx_of "$MIC_NAME")   # 空の名前は全行に一致するので引かない
+if { [ "$REC_MIC" != "0" ] && [ -z "$MIC" ]; } || { [ "$SYS_CAPTURE" = blackhole ] && [ -z "$BH" ]; }; then
   echo "エラー: 入力デバイスが見つかりません（MIC='$MIC_NAME'→$MIC / SYS='$SYS_NAME'→${BH}）"
   echo "現在の入力一覧:"; list_audio | grep -E '\[[0-9]+\]'
+  [ "$REC_MIC" != "0" ] && [ -z "$MIC_NAME" ] && echo "内蔵マイクが見つかりません。一覧の名前で指定してください: voice-notes config set MIC_NAME \"名前\""
   exit 1
 fi
 
 # --- 出力デバイスの自動切替（録音中だけBlackHole入り複数出力へ／停止で実デバイスに復帰）---
 #   これにより普段は通常出力で音量調整でき、録音中だけ相手の声を捕捉できる。
 #   デバイス名は grep で厳密取得（複数出力装置名に先頭スペースが入る個体があるため）。
+#   SYS_CAPTURE=tap / off では切り替えない（/tmp/rec-prev-output も書かないので、rec-stop.sh も戻さない）。
+#   いまの出力デバイス名は、どの方式でも ${BASE}_out.txt に残す（漏れ込みの除去が使う）。
+#   SwitchAudioSource が無ければ（tap だけで使う人は入れていないことがある）rec-tap --list から読む。
 find_out_real()  { SwitchAudioSource -a -t output 2>/dev/null | grep -F "$1" | grep -v BlackHole | head -1; }
 find_out_multi() { SwitchAudioSource -a -t output 2>/dev/null | grep -F "$1" | grep -F BlackHole | head -1; }
 CUR_OUT=$(SwitchAudioSource -c -t output 2>/dev/null)
+if [ -z "$CUR_OUT" ] && [ -x "$TAP_BIN" ]; then
+  CUR_OUT=$("$TAP_BIN" --list 2>/dev/null | sed -n 's/^  \* \(.*\)  \[.*/\1/p' | head -1)
+fi
+PREV_OUT="$CUR_OUT"; OUT_DEV="$CUR_OUT"
+if [ "$SYS_CAPTURE" = blackhole ]; then
 case "$CUR_OUT" in
   *Shokz*|*OpenRun*)        RKW="OpenRun";          MKW="ShokzとBlackHole" ;;
   *外部ヘッドフォン*)       RKW="外部ヘッドフォン"; MKW="外部ヘッドフォンとBlackHole" ;;
-  *スピーカー*|*"Mac と"*)  RKW="スピーカー";       MKW="Mac と BlackHole" ;;
-  *)                        RKW="";                 MKW="" ;;
+  *スピーカー*|*Speakers*|*"Mac と"*)  RKW="スピーカー"; MKW="Mac と BlackHole" ;;
+  # それ以外（AirPods 等）は lib/make-multi-output.swift が「<出力名>とBlackHole」の名前で作る装置を探す
+  *)                        RKW="$CUR_OUT";         MKW="${CUR_OUT}とBlackHole" ;;
 esac
-PREV_OUT="$CUR_OUT"; OUT_DEV="$CUR_OUT"
 if [ -n "$MKW" ]; then
   R=$(find_out_real "$RKW"); M=$(find_out_multi "$MKW")
   [ -n "$R" ] && PREV_OUT="$R"                 # 復帰先は実デバイス（音量調整可）
@@ -64,6 +146,10 @@ case "$OUT_DEV" in
   *BlackHole*) : ;;
   *) echo "⚠ 出力[$OUT_DEV]がBlackHoleを含みません。相手の声が録れない可能性があります。Audio MIDI設定で複数出力装置を確認してください。" ;;
 esac
+else
+  # 前回の blackhole 録音の復帰先が残っていると、この録音の停止時に古い出力へ切り替わってしまう
+  command rm -f /tmp/rec-prev-output
+fi
 
 # 多重録音・野良プロセス防止
 if pgrep -f "$REC_PROC_PATTERN" >/dev/null 2>&1; then
@@ -114,22 +200,37 @@ start_rec() { # デバイス名 ffmpeg用index 出力wav ログ
 # マイクなし（--no-mic / REC_MIC=0）のときは mic 側を起こさない。_mic.wav も作らないので、
 # process-audio.sh は mic の無い録音として処理し、SwiftBar は _mic.wav の有無で「マイクなし」と表示する。
 # 前回の録音の mic ログが rec-stop.sh の終了報告に混ざらないよう消しておく。
+# sys 側は SYS_CAPTURE で分ける。rec-tap は REC_ENGINE に関係なく使う（ffmpeg ではタップを録れない）。
+# rec-tap のログも /tmp/rec-audio-sys.log に書く（rec-stop.sh が終了報告を同じように拾う）。
 start_both() {
   if [ "$REC_MIC" != "0" ]; then
     start_rec "$MIC_NAME" "$MIC" "${BASE}_mic.wav" /tmp/rec-audio-mic.log; MPID=$!
   else
     MPID=""; rm -f /tmp/rec-audio-mic.log
   fi
-  start_rec "$SYS_NAME" "$BH"  "${BASE}_sys.wav" /tmp/rec-audio-sys.log; SPID=$!
+  case "$SYS_CAPTURE" in
+    tap)       detach /usr/bin/env REC_TAP_ENGINE="$TAP_ENGINE" "$TAP_BIN" "${BASE}_sys.wav" </dev/null >/tmp/rec-audio-sys.log 2>&1 & SPID=$! ;;
+    blackhole) start_rec "$SYS_NAME" "$BH" "${BASE}_sys.wav" /tmp/rec-audio-sys.log; SPID=$! ;;
+    *)         SPID=""; rm -f /tmp/rec-audio-sys.log ;;
+  esac
 }
 alive() { [ -z "$1" ] || kill -0 "$1" 2>/dev/null; }   # PID が空（起こしていない）なら生きている扱い
 start_both
 
+{ [ "$REC_ENGINE" != "ffmpeg" ] || [ "$SYS_CAPTURE" = tap ]; } && sleep 1   # 起動直後に落ちていないかを見る前に待つ
+# rec-tap が起動直後に落ちたら（--probe は通ったのにタップを作れない等）、相手の声は諦めてマイクだけで続ける。
+if [ "$SYS_CAPTURE" = tap ] && ! alive "$SPID"; then
+  echo "⚠ rec-tap が起動直後に止まりました。相手の声は録らずに続けます"
+  sed 's/^/   /' /tmp/rec-audio-sys.log 2>/dev/null
+  notify "相手の声を録れませんでした（rec-tap が止まりました）。マイクだけで録音を続けます"
+  rm -f "${BASE}_sys.wav"; SPID=""; SYS_CAPTURE=off
+  if [ -z "$MPID" ]; then echo "エラー: 録れるものがありません"; exit 1; fi
+fi
 # rec-audio が起動直後に落ちたら（権限がない、想定外の音声形式など）ffmpeg でやり直す。
 # 会議の録音を丸ごと失うより、1割欠けた録音が残るほうがよい。
+# （rec-tap は ffmpeg に置き換えられないので、やり直しでは rec-tap もそのまま起こし直す）
 if [ "$REC_ENGINE" != "ffmpeg" ]; then
-  sleep 1
-  if ! alive "$MPID" || ! alive "$SPID"; then
+  if ! alive "$MPID" || { [ "$SYS_CAPTURE" = blackhole ] && ! alive "$SPID"; }; then
     echo "⚠ rec-audio が起動できませんでした。ffmpeg で録音します（音が約1割欠けます）"
     sed 's/^/   /' /tmp/rec-audio-mic.log /tmp/rec-audio-sys.log 2>/dev/null
     # 片方だけ生き残っていることがある。$MPID/$SPID は detach を包むサブシェルの PID で、
@@ -141,14 +242,23 @@ if [ "$REC_ENGINE" != "ffmpeg" ]; then
   fi
 fi
 
-if [ -n "$MPID" ]; then
+case "$SYS_CAPTURE" in
+  tap) [ "$TAP_ENGINE" = sck ] && SYS_LABEL="Mac の音（ScreenCaptureKit）" || SYS_LABEL="Mac の音（プロセスタップ）" ;;
+  *)   SYS_LABEL="$SYS_NAME" ;;
+esac
+if [ -n "$MPID" ] && [ -n "$SPID" ]; then
   printf '%s\n%s\n' "$MPID" "$SPID" > /tmp/rec-pid
   echo "録音開始: ${BASE}_{mic,sys}.wav"
-  echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+  echo "  mic[$MIC_NAME] (pid $MPID) + sys[$SYS_LABEL] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+elif [ -n "$MPID" ]; then
+  printf '%s\n' "$MPID" > /tmp/rec-pid
+  echo "録音開始: ${BASE}_mic.wav（相手の声なし）"
+  echo "  mic[$MIC_NAME] (pid $MPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+  echo "  🔇 相手の声（Mac が鳴らす音）は録らない（SYS_CAPTURE=off か、録れなかった）"
 else
   printf '%s\n' "$SPID" > /tmp/rec-pid
   echo "録音開始: ${BASE}_sys.wav（マイクなし）"
-  echo "  sys[$SYS_NAME] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
+  echo "  sys[$SYS_LABEL] (pid $SPID)  録音=$REC_ENGINE  出力=$OUT_DEV"
   echo "  🎤 自分のマイクは録らない（--no-mic）。「自分」の行はノートに入らない"
 fi
 

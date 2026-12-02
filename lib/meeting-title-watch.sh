@@ -43,7 +43,7 @@ while :; do
   case "$rc" in
     0)
       printf '%s\n' "$MT" > "${BASE}_title.txt"
-      echo "結果: 取れた「$MT」（読み直し $n 回目）"
+      echo "結果: 取れた「${MT}」（読み直し $n 回目）"
       osascript -e "display notification \"会議名: $MT\" with title \"🎙 録音メモ\"" 2>/dev/null || true
       exit 0 ;;
     2) echo "結果: 読めない（アクセシビリティの権限）。諦める"; exit 2 ;;
