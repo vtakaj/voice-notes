@@ -63,7 +63,8 @@ if [ "$AUTO" -eq 1 ]; then
     :                             # 監視の状態がまだ信用できない。判断は次回以降
   elif [ "$present" = 1 ]; then
     # 通話中。録音していなければ始める。ただし同じ通話で既に始めた（＝手で止めた／失敗した）なら再開しない
-    if [ "$REC" -eq 0 ] && [ "$call_since" != "$since" ] && [ $((NOW - started_at)) -ge 30 ]; then
+    # 保存先（VAULT）が未設定なら始めない（止めた後の処理が「voice-notes setup を実行してください」で止まるため）
+    if [ "$REC" -eq 0 ] && [ -n "$VAULT" ] && [ "$call_since" != "$since" ] && [ $((NOW - started_at)) -ge 30 ]; then
       printf 'call_since=%s\nstarted_at=%s\n' "$since" "$NOW" > "$REC_AUTO_MARK"
       alog "開始: 対象アプリがマイクを使い始めた"
       "$BIN/rec-start-term.sh"
@@ -96,7 +97,7 @@ fi
 #   launchd を足さず、すでに動いているこのプラグインから裏に投げる（監視の起動と同じ流儀）。
 #   前回いつ走ったかは REC_CLEANUP_LAST の更新時刻。片付け側が走り始めに触るので、
 #   途中で落ちても 2 秒ごとに呼び直すことはない。
-if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
+if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null && [ -d "$REC_DIR" ]; then
   CLEAN_AT=$(stat -f %m "$REC_CLEANUP_LAST" 2>/dev/null || echo 0)
   if [ $((NOW - CLEAN_AT)) -ge 86400 ]; then
     nohup "$BIN/cleanup-recordings.sh" >/dev/null 2>&1 &
@@ -158,7 +159,7 @@ if [ "$REC" -eq 1 ]; then
     echo "---"
   fi
   if [ -n "$START_HM" ]; then
-    # 全角文字の直前の変数は ${} で閉じる（$ELAPSED） のように書くと変数名が壊れる）
+    # 全角文字の直前の変数は ${} で閉じる（${ELAPSED}） のように書くと変数名が壊れる）
     echo "録音中 ${START_HM}〜 （経過 ${ELAPSED}） | color=red"
   else
     echo "録音中… | color=red"
@@ -216,10 +217,16 @@ else
   echo "---"
   echo "停止中 | color=gray"
   echo "---"
-  echo "🔴  録音開始 | bash=\"$BIN/rec-start-term.sh\" terminal=false refresh=true"
-  # 自分のマイクを開かず、BlackHole（相手の声/PC音）だけを録る。聞くだけの会議や、ミュート中の独り言を残したくないとき。
-  # Teams のミュートはこの録音には効かない（マイクを直接開いているため）ので、要るときはこちらで始める。
-  echo "🔴  録音開始（マイクなし） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/rec-start.sh\" param2=\"--no-mic\" terminal=false refresh=true"
+  if [ -z "$VAULT" ]; then
+    # 保存先が未設定のまま録ると、止めた後の処理が止まる。先に初期設定（Terminal で voice-notes setup）へ案内する
+    echo "⚙️  まず初期設定を行ってください | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=\"setup\" terminal=false"
+    echo "--ノートの保存先・マイク・要約 AI を決めます（Terminal で voice-notes setup が開きます） | size=11 color=gray"
+  else
+    echo "🔴  録音開始 | bash=\"$BIN/rec-start-term.sh\" terminal=false refresh=true"
+    # 自分のマイクを開かず、相手の声/PC音だけを録る。聞くだけの会議や、ミュート中の独り言を残したくないとき。
+    # Teams のミュートはこの録音には効かない（マイクを直接開いているため）ので、要るときはこちらで始める。
+    echo "🔴  録音開始（マイクなし） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/rec-start.sh\" param2=\"--no-mic\" terminal=false refresh=true"
+  fi
 fi
 
 # --- 自動録音の ON/OFF と監視の様子 ---
@@ -259,6 +266,42 @@ else
   echo "--ON にすると、録音中に${WHAT}を撮って文字起こしノートに埋め込む。録音中に ON にしてもよい | size=11 color=gray"
 fi
 
+# --- 要約テンプレート・要約 AI・設定・診断（停止中だけ）---
+#   テンプレートの一覧は 2 秒ごとに作るので、Python を起こさず bash の glob と sed でフロントマターの name: を読む。
+#   選ぶと voice-notes config set SUM_TEMPLATE <ファイル名の語幹>。メニューの行に載せる名前は [A-Za-z0-9_-] だけを許す
+#   （SwiftBar の行の書式とシェルの引数を壊さないため）。同じ名前はユーザーのもの（$VN_USER_DATA/templates）が勝つ。
+#   設定と診断は対話や長い出力があるので、録音開始と同じ経路（rec-start-term.sh）で Terminal に出す。
+if [ "$REC" -eq 0 ]; then
+  echo "---"
+  CUR_TPL="${SUM_TEMPLATE%.md}"; CUR_TPL="${CUR_TPL##*/}"
+  TPL_ITEMS=""; TPL_SEEN=" "; CUR_TPL_LABEL="$CUR_TPL"
+  for f in "${VN_USER_DATA:-$VN_CONFIG_DIR}"/templates/*.md "$ROOT"/data/templates/*.md; do
+    [ -f "$f" ] || continue
+    t="${f##*/}"; t="${t%.md}"
+    case "$t" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+    case "$TPL_SEEN" in *" $t "*) continue ;; esac
+    TPL_SEEN="$TPL_SEEN$t "
+    # フロントマター（先頭の --- から次の --- まで）の name: の値（1 ファイルに sed 1 回）。| は SwiftBar の区切りなので全角にする
+    label="$(sed -n '1{/^---$/!q;};2,/^---$/{/^name:/{s/^name:[[:space:]]*//;s/[[:space:]]*$//;s/|/｜/g;s/^["'\'']//;s/["'\'']$//;p;q;};}' "$f")"
+    [ -n "$label" ] || label="$t"
+    if [ "$t" = "$CUR_TPL" ]; then
+      CUR_TPL_LABEL="$label"
+      TPL_ITEMS="$TPL_ITEMS--${label}（${t}） | bash=\"$BIN/voice-notes\" param1=config param2=set param3=SUM_TEMPLATE param4=$t terminal=false refresh=true checked=true
+"
+    else
+      TPL_ITEMS="$TPL_ITEMS--${label}（${t}） | bash=\"$BIN/voice-notes\" param1=config param2=set param3=SUM_TEMPLATE param4=$t terminal=false refresh=true
+"
+    fi
+  done
+  echo "📝 要約テンプレート: ${CUR_TPL_LABEL:-（未設定）}"
+  printf '%s' "$TPL_ITEMS"
+  echo "--自分用のテンプレートは Terminal で voice-notes templates new 名前 | size=11 color=gray"
+  echo "🤖 要約 AI: $SUM_PROVIDER / ${SUM_MODEL}"
+  echo "--変更する（設定ウィザード） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=setup param3=--only param4=llm terminal=false"
+  echo "⚙️ 設定… | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=setup terminal=false"
+  echo "🩺 診断 | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=doctor terminal=false"
+fi
+
 echo "---"
 echo "📁 録音フォルダを開く | bash=\"/usr/bin/open\" param1=\"$REC_DIR\" terminal=false"
 if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
@@ -267,5 +310,7 @@ if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
   else echo "--まだ走っていない | size=11 color=gray"; fi
   echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$REC_CLEANUP_LOG\" terminal=false"
 fi
-echo "📝 今日のノートを開く（Obsidian） | bash=\"$BIN/open-daily-note.sh\" terminal=false"
+# 最後に書いたノート（lib/write-notes.sh が $VN_CONFIG_DIR/last-note に残す）と、今日の日付ノート（daily のときだけ）
+[ -s "$VN_CONFIG_DIR/last-note" ] && echo "📝 最後のノートを開く | bash=\"$BIN/open-note.sh\" terminal=false"
+[ "$OUTPUT_LAYOUT" = daily ] && [ -n "$VAULT" ] && echo "📝 今日のノートを開く | bash=\"$BIN/open-note.sh\" param1=--today terminal=false"
 echo "🔄 表示を更新 | refresh=true"
