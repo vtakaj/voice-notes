@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""用語集(data/terms.tsv)の読み込みと、要約への適用。
+"""用語集(terms.tsv)の読み込みと、要約への適用。
+
+用語集は $VN_USER_DATA/terms.tsv、無ければリポジトリの data/terms.tsv（lib/vnpaths.py）。
 
 方針:
   文字起こし本文は書き換えない（生の記録として残す）。
@@ -23,9 +25,14 @@ import os
 import re
 import sys
 
-# リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
-_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-TERMS_FILE = os.path.join(_ROOT, 'data', 'terms.tsv')
+# リポジトリの lib/ を自分の位置から割り出す（symlink 経由でも実体に解決する）
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import vnpaths  # noqa: E402
+
+
+def terms_file():
+    """用語集のパス。ユーザー → data/ の順。どちらも無ければ None。"""
+    return vnpaths.user_file('terms.tsv')
 
 # カタカナのゆれを吸収するための正規化テーブル
 _DAKUTEN = str.maketrans(
@@ -66,13 +73,15 @@ def is_kana(s):
     return bool(s) and all('ァ' <= c <= 'ヶ' or c in 'ー・' for c in s)
 
 
-def load(path=TERMS_FILE):
+def load(path=None):
     """[(正表記, [確実な誤り...], [文脈依存の誤り...], 補足), ...] を返す。"""
     out = []
-    if not os.path.exists(path):
+    path = path or terms_file()
+    if not path or not os.path.exists(path):
         return out
-    for line in open(path, encoding='utf-8'):
-        line = line.rstrip('\n')
+    with open(path, encoding='utf-8') as f:
+        lines = f.read().split('\n')
+    for line in lines:
         if not line.strip() or line.lstrip().startswith('#'):
             continue
         cols = (line.split('\t') + ['', ''])[:3]
@@ -174,7 +183,7 @@ if __name__ == '__main__':
     else:
         t = load()
         amb = sum(1 for _r, _w, a, _n in t if a)
-        print(f'{TERMS_FILE}: {len(t)}語（うち文脈依存 {amb}語）')
+        print(f'{terms_file() or "(terms.tsv なし)"}: {len(t)}語（うち文脈依存 {amb}語）')
         for right, wrongs, ambiguous, note in t:
             ex = "、".join(wrongs + [f'?{a}' for a in ambiguous]) or '(誤認識例なし)'
             print(f'  {right:<18} ← {ex:<28} {note}')

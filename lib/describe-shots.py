@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""録音中に残したスクショ（<BASE>_shots/*.png）の内容を、画像入力に対応したローカル LLM に書き出させる。
+"""録音中に残したスクショ（<BASE>_shots/*.png）の内容を、画像入力に対応した LLM に書き出させる。
 
   lib/describe-shots.py <shots_dir> [--stats] [--force]
   lib/describe-shots.py <shots_dir> --no-llm      LLM を呼ばず、一覧だけを出す（説明は desc.tsv にあればそれ、無ければ空）
 
-1 枚ごとに Ollama（SHOT_MODEL、既定は要約と同じ gemma4）へ画像を送り、
+1 枚ごとに LLM（SHOT_PROVIDER / SHOT_MODEL、既定は要約と同じ）へ画像を送り、
 画面に写っている資料の内容（見出し・箇条書き・表の数値・図の説明）を日本語で書き出させる。
 人の映像しか無い画面は「資料なし」と答えさせる。
 
@@ -14,20 +14,20 @@
 process-audio.sh が、これを [mm:ss 画面] 行として文字起こしに差し込み、ノートに画像を埋め込む。
 
 環境変数:
-  SHOT_MODEL        使うモデル（既定 gemma4:latest。ollama show <model> の Capabilities に vision があるもの）
+  SHOT_PROVIDER     使うプロバイダ（既定は SUM_PROVIDER。ollama / anthropic / openai）
+  SHOT_MODEL        使うモデル（既定は SUM_MODEL。ollama なら ollama show <model> の Capabilities に vision があるもの）
   SHOT_DESCRIBE_PX  渡す前に縮める長辺のピクセル数（既定 1280。文字が読める最小限にして時間を抑える）
 """
-import base64
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
-API = 'http://localhost:11434/api/generate'
-MODEL = os.environ.get('SHOT_MODEL') or os.environ.get('SUM_MODEL', 'gemma4:latest')
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from llm import LLM  # noqa: E402
+
 MAX_PX = int(os.environ.get('SHOT_DESCRIBE_PX', '1280'))
 STATS = '--stats' in sys.argv
 FORCE = '--force' in sys.argv
@@ -36,7 +36,7 @@ NONE = '資料なし'
 NAME_RE = re.compile(r'^(\d{5,})([mu]?)\.(png|jpg)$')   # 5 桁以上（27 時間を超えても落とさない）
 KIND = {'': 'auto', 'm': 'manual', 'u': 'user'}
 
-# 返事は JSON（Ollama の format で型を固定する）。「資料: あり／なし」を 1 行目に書かせる形では、
+# 返事は JSON（Ollama の format、API の構造化出力で型を固定する）。「資料: あり／なし」を 1 行目に書かせる形では、
 # モデルが見出しを飛ばして本文から書き始めることがあり、判定が読めなかった。
 PROMPT = (
     'これは会議中にパソコンの画面を撮ったスクリーンショットです。JSON で答えてください。\n'
@@ -60,6 +60,38 @@ def log(msg):
         print(msg, file=sys.stderr)
 
 
+_LLM = None
+
+
+def llm():
+    """画像説明に使う LLM。SHOT_PROVIDER が要約と違うとき、要約用の SUM_MODEL は持ち込まない。"""
+    global _LLM
+    if _LLM is None:
+        sum_provider = (os.environ.get('SUM_PROVIDER') or 'ollama').strip().lower()
+        provider = (os.environ.get('SHOT_PROVIDER') or sum_provider).strip().lower()
+        model = os.environ.get('SHOT_MODEL') or None
+        if provider != sum_provider and model == os.environ.get('SUM_MODEL'):
+            model = None                 # config.sh の既定 SHOT_MODEL=$SUM_MODEL は別プロバイダでは使えない
+        base_url = os.environ.get('SHOT_BASE_URL') or None
+        if provider != sum_provider and base_url == os.environ.get('SUM_BASE_URL'):
+            base_url = None              # 同じく、既定 SHOT_BASE_URL=$SUM_BASE_URL は別プロバイダでは使えない
+        _LLM = LLM(provider=provider, model=model, base_url=base_url)
+    return _LLM
+
+
+def parse_answer(raw):
+    """返事の JSON を読む。コードブロックで囲まれていても読む。読めなければ本文を資料として扱う。"""
+    t = (raw or '').strip()
+    t = re.sub(r'^```(?:json)?\s*|\s*```$', '', t)
+    try:
+        ans = json.loads(t)
+        if isinstance(ans, dict):
+            return ans
+    except ValueError:
+        pass
+    return {'has_material': True, 'content': raw or ''}
+
+
 def shrink(path):
     """長辺を MAX_PX に縮めた一時ファイルを返す（元が小さければそのまま）。sips は macOS 標準。"""
     tmp = tempfile.NamedTemporaryFile(suffix='.png', delete=False).name
@@ -76,22 +108,13 @@ def describe(path):
     src, tmp = shrink(path)
     try:
         with open(src, 'rb') as f:
-            img = base64.b64encode(f.read()).decode()
+            img = f.read()
     finally:
         if tmp:
             os.unlink(tmp)
-    body = json.dumps({
-        'model': MODEL, 'prompt': PROMPT, 'images': [img], 'stream': False, 'think': False,
-        'format': SCHEMA,
-        'options': {'temperature': 0.1, 'num_predict': 1200, 'num_ctx': 8192},
-    }).encode()
-    req = urllib.request.Request(API, data=body, headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        d = json.loads(r.read())
-    try:
-        ans = json.loads(d.get('response', ''))
-    except ValueError:
-        ans = {'has_material': True, 'content': d.get('response', '')}
+    r = llm().generate(PROMPT, images=[img], json_schema=SCHEMA, think=False,
+                       temperature=0.1, max_tokens=1200, num_ctx=8192)
+    ans = parse_answer(r.text)
     if not ans.get('has_material'):
         return NONE
     text = str(ans.get('content', '')).strip()
@@ -127,7 +150,7 @@ def main():
                 done[k] = v.replace('\\n', '\n')
     todo = [] if NO_LLM else [f for f in shots if f not in done]
     if not NO_LLM:
-        log(f'画面の説明: {len(shots)}枚（新規 {len(todo)}）モデル {MODEL}')
+        log(f'画面の説明: {len(shots)}枚（新規 {len(todo)}）モデル {llm() if todo else "-"}')
     import time
     for f in todo:
         t0 = time.time()

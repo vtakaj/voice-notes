@@ -4,7 +4,8 @@
 方針:
   タグは「あとで同じ案件・同じ話題の録音をまとめて引く」ためのもの。
   表記がゆれると引けなくなるので、LLM に自由に作らせない。
-  付けてよいタグは辞書(data/tags.tsv)に登録したものだけにする。
+  付けてよいタグは辞書(tags.tsv)に登録したものだけにする。
+  辞書は $VN_USER_DATA/tags.tsv、無ければリポジトリの data/tags.tsv（lib/vnpaths.py）。
 
     1. match() が、辞書のキーワードを要約とタイトルから探す
        → 案件名・顧客名のような固有名詞は、これで確実に付く。
@@ -12,10 +13,10 @@
        → 「定例」「セキュリティ」のように、語が出てくるかどうかでは
          決められないタグはここで付く。一覧に無い語は捨てる。
     3. LLM が一覧に無い主題を挙げたら、ノートには書かず候補として貯める
-       (data/tag-candidates.tsv)。何度も挙がる語を人が辞書に昇格させる。
+       ($VN_USER_DATA/tag-candidates.tsv)。何度も挙がる語を人が辞書に昇格させる。
 
   探す先は生の文字起こしではなく要約。文字起こしは誤認識が多く、
-  要約は用語集(data/terms.tsv)で表記が直っているため。
+  要約は用語集(terms.tsv)で表記が直っているため。
 
 単体で実行すると辞書と候補を確認できる:
     lib/tags.py                 辞書の一覧
@@ -27,23 +28,20 @@
   TAG_BASE   すべてのノートに付けるタグ（既定 文字起こし）
   TAG_LLM    1 で LLM にも選ばせる、0 でキーワードだけ（既定 1）
   TAG_MAX    LLM が選べる上限（既定 3。キーワードで付く分は数えない）
-  SUM_MODEL  使用モデル（要約と同じ。既定 gemma4:latest）
+  SUM_PROVIDER / SUM_MODEL / SUM_BASE_URL  使う LLM（要約と同じ。lib/llm.py）
 """
 import collections
 import datetime
-import json
 import os
 import re
 import sys
 import unicodedata
-import urllib.request
 
-# リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
-_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-TAGS_FILE = os.path.join(_ROOT, 'data', 'tags.tsv')
-CAND_FILE = os.path.join(_ROOT, 'data', 'tag-candidates.tsv')
-API = 'http://localhost:11434/api/generate'
-MODEL = os.environ.get('SUM_MODEL', 'gemma4:latest')
+# リポジトリの lib/ を自分の位置から割り出す（symlink 経由でも実体に解決する）
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import vnpaths  # noqa: E402
+from llm import LLM  # noqa: E402
+
 BASE = os.environ.get('TAG_BASE', '文字起こし')
 USE_LLM = os.environ.get('TAG_LLM', '1') != '0'
 MAX_PICK = int(os.environ.get('TAG_MAX', '3'))
@@ -58,6 +56,22 @@ def log(msg):
         print(msg, file=sys.stderr)
 
 
+def _lines(path):
+    """ファイルの行（改行付き）を読み、すぐ閉じる。"""
+    with open(path, encoding='utf-8') as f:
+        return f.readlines()
+
+
+def tags_file():
+    """タグ辞書のパス。ユーザー → data/ の順。どちらも無ければ None。"""
+    return vnpaths.user_file('tags.tsv')
+
+
+def cand_file():
+    """候補を貯めるファイル。書き込むので、常にユーザーデータの直下。"""
+    return os.path.join(vnpaths.user_data_dir(), 'tag-candidates.tsv')
+
+
 def clean(name):
     """タグ名を Obsidian で使える形にする。使えなければ空文字。"""
     t = unicodedata.normalize('NFKC', name).strip().lstrip('#').strip()
@@ -70,12 +84,13 @@ def _key(s):
     return re.sub(r'[\s_]+', '', unicodedata.normalize('NFKC', s)).lower()
 
 
-def load(path=TAGS_FILE):
+def load(path=None):
     """[(タグ, [機械的に探す語...], [LLM向けのヒント...], 補足), ...] を返す。"""
     out = []
-    if not os.path.exists(path):
+    path = path or tags_file()
+    if not path or not os.path.exists(path):
         return out
-    for line in open(path, encoding='utf-8'):
+    for line in _lines(path):
         line = line.rstrip('\n')
         if not line.strip() or line.lstrip().startswith('#'):
             continue
@@ -125,9 +140,12 @@ def match(text, vocab):
 
 
 def gist(title, summary):
-    """LLM に見せる要点。タイトル・概要・話題の見出しだけにして主題を絞らせる。"""
-    overview = summary.split('### 議題ごとの詳細')[0]
-    overview = overview.replace('### 概要', '').strip()[:800]
+    """LLM に見せる要点。タイトル・最初の節（概要など）・話題の見出しだけにして主題を絞らせる。
+
+    節の名前はテンプレートで変わるので、名前ではなく「最初の ### 節」を概要として扱う。
+    """
+    parts = re.split(r'^###(?!#)[^\n]*\n?', summary, flags=re.M)
+    overview = (parts[1] if len(parts) > 1 else parts[0]).strip()[:800]
     topics = re.findall(r'^#### *(.+)$', summary, re.M)
     lines = [f'タイトル: {title}', f'概要: {overview}']
     if topics:
@@ -160,14 +178,9 @@ def ask_llm(title, summary, vocab):
     # think=False: gemma4 は既定だと答える前に長く考え、その分だけで num_predict を
     # 使い切って応答が空になる（実測: 思考あり 28秒・920トークン、なし 5秒・24トークン）。
     # 一覧から選ぶだけの作業なので考えさせない。
-    body = json.dumps({
-        'model': MODEL, 'prompt': prompt, 'stream': False, 'think': False,
-        'options': {'num_ctx': 8192, 'num_predict': 256, 'temperature': 0.1},
-    }).encode()
-    req = urllib.request.Request(API, data=body,
-                                 headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        answer = json.loads(r.read())['response']
+    # （think は ollama にだけ渡る。API のモデルは自分で考える量を決める）
+    answer = LLM().generate(prompt, max_tokens=256, num_ctx=8192, temperature=0.1,
+                            think=False, timeout=300).text
 
     known = {_key(tag): tag for tag, _k, _h, _n in vocab}
     picked, fresh = [], []
@@ -197,14 +210,16 @@ def save_candidates(cands, vocab, title, source):
     if not cands:
         return []
     seen = set()
-    if os.path.exists(CAND_FILE):
-        for line in open(CAND_FILE, encoding='utf-8'):
+    path = cand_file()
+    if os.path.exists(path):
+        for line in _lines(path):
             cols = line.rstrip('\n').split('\t')
             if len(cols) >= 3:
                 seen.add((cols[1], cols[2]))
     source = source or title
     today = datetime.date.today().isoformat()
-    with open(CAND_FILE, 'a', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'a', encoding='utf-8') as f:
         for c in cands:
             if (c, source) not in seen:
                 f.write(f'{today}\t{c}\t{source}\n')
@@ -286,17 +301,18 @@ if __name__ == '__main__':
         print('\n'.join(pick(_arg('--title'), sys.stdin.read(), _arg('--source'))))
     elif '--candidates' in sys.argv:
         count = collections.Counter()
-        if os.path.exists(CAND_FILE):
-            for line in open(CAND_FILE, encoding='utf-8'):
+        path = vnpaths.user_file('tag-candidates.tsv') or cand_file()
+        if os.path.exists(path):
+            for line in _lines(path):
                 cols = line.rstrip('\n').split('\t')
                 if len(cols) >= 3:
                     count[cols[1]] += 1
-        print(f'{CAND_FILE}: {len(count)}語')
+        print(f'{path}: {len(count)}語')
         for c, n in count.most_common():
             print(f'  {n:>3}回  {c}')
     else:
         v = load()
-        print(f'{TAGS_FILE}: {len(v)}タグ（毎回付けるタグ: {BASE or "なし"}）')
+        print(f'{tags_file() or "(tags.tsv なし)"}: {len(v)}タグ（毎回付けるタグ: {BASE or "なし"}）')
         for tag, keys, hints, note in v:
             ex = '、'.join(keys + [f'?{h}' for h in hints])
             print(f'  {tag:<16} ← {ex:<40} {note}')

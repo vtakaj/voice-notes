@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
-"""要約を yomiyasu スキルで推敲する。標準入力→標準出力。
+"""要約を推敲する。標準入力→標準出力。
 
-summarize.py が作った要約（ローカル LLM の文体）を、Claude Code をヘッドレスで
-呼んで `/yomiyasu` に推敲させ、ノートに追記する前の本文を読みやすくする。
+summarize.py が作った要約（LLM の文体）を読みやすい日本語に整えてから、ノートに追記する。
+方式は POLISH で選ぶ:
 
-  1. 要約を作業ディレクトリの summary.md に書く
-  2. `claude -p "/yomiyasu summary.md を推敲して summary.final.md に保存…"` を実行
-  3. summary.final.md を読み、summarize.py と同じ検証にかける
-  4. 通らなければ（claude が無い・失敗・時間切れ・構造が崩れた）元の要約をそのまま出す
+  off         何もしない（新規利用者の既定）
+  api         要約と同じ LLM（lib/llm.py。モデルは POLISH_MODEL、既定 SUM_MODEL）に、
+              data/polish-prompt.txt（yomiyasu の中核原則の要約）とテンプレートの構造条件を渡す
+  claude-cli  Claude Code をヘッドレスで呼んで `/yomiyasu` に推敲させる（作者の環境の従来の経路）
+                1. 要約を作業ディレクトリの summary.md に書く
+                2. `claude -p "/yomiyasu summary.md を推敲して summary.final.md に保存…"` を実行
+                3. summary.final.md を読む
 
-※ このステップだけは**要約の本文を Anthropic の API に送る**。音声と文字起こしは送らない。
-  送りたくなければ YOMIYASU=0 で止める（config.sh 参照）。
+どちらの方式でも、結果は summarize.py と同じ検証（check()）にかけ、通らなければ
+（失敗・時間切れ・構造が崩れた）元の要約をそのまま出す。推敲で要約を失うことはない。
+
+※ api と claude-cli は**要約の本文を外部の API に送る**（api で SUM_PROVIDER=ollama のときを除く）。
+  音声と文字起こしは送らない。送りたくなければ POLISH=off。
 
 使い方:
   cat summary.md | lib/polish-summary.py            # 推敲した本文を標準出力へ
   cat summary.md | lib/polish-summary.py --stats    # 経過と「変えたところ」を標準エラーへ
 
 環境変数:
-  YOMIYASU          1 で有効、0 で無効（既定 1）
-  YOMIYASU_MODEL    claude に渡すモデル（既定 sonnet。推敲は定型作業なので高いモデルは要らない）
-  YOMIYASU_TIMEOUT  秒。超えたら打ち切って元の要約を使う（既定 900）
+  POLISH            off / api / claude-cli。未設定なら旧 YOMIYASU から決める（1→claude-cli、0→off）。
+                    どちらも無ければ off
+  POLISH_MODEL      POLISH=api のモデル（既定 SUM_MODEL）
+  SUM_TEMPLATE      要約テンプレート（節の構成とタスク表の有無を推敲の指示に使う）
+  YOMIYASU_MODEL    claude-cli で claude に渡すモデル（既定 sonnet。推敲は定型作業なので高いモデルは要らない）
+  YOMIYASU_TIMEOUT  秒。超えたら打ち切って元の要約を使う（既定 900。api のタイムアウトにも使う）
   YOMIYASU_WORKDIR  claude を動かす作業ディレクトリ（既定 ~/.cache/voice-notes/yomiyasu）
   CLAUDE_BIN        claude コマンドの場所（既定は PATH から探す）
 """
@@ -32,12 +41,15 @@ import time
 
 # リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
 _LIB = os.path.dirname(os.path.realpath(__file__))
+_ROOT = os.path.dirname(_LIB)
 sys.path.insert(0, _LIB)
-import summarize  # noqa: E402  validate / sanitize を共有する
+import summarize  # noqa: E402  validate / sanitize / テンプレートを共有する
 import terms      # noqa: E402  検証前の機械置換（summarize.emit と同じ保険）
+from llm import LLM, LLMError  # noqa: E402
 
 STATS = '--stats' in sys.argv
-ENABLED = os.environ.get('YOMIYASU', '1') != '0'
+MODES = ('off', 'api', 'claude-cli')
+POLISH_PROMPT_FILE = os.path.join(_ROOT, 'data', 'polish-prompt.txt')
 MODEL = os.environ.get('YOMIYASU_MODEL', 'sonnet')
 TIMEOUT = int(os.environ.get('YOMIYASU_TIMEOUT', '900'))
 WORKDIR = os.environ.get('YOMIYASU_WORKDIR') or os.path.expanduser(
@@ -48,18 +60,60 @@ SRC_NAME, DST_NAME = 'summary.md', 'summary.final.md'
 # yomiyasu が自前の検査スクリプト（python3）を回すための Bash だけ。
 ALLOWED_TOOLS = 'Read,Write,Edit,Bash(python3:*),Bash(python:*)'
 
-# 推敲の指示。summarize.py の検証（5セクション・タスク表の書式）を
-# 通る形のまま返してもらう。構造を変えられると検証で落ちて元に戻るだけなので、
-# ここで念を押しておくほうが推敲が無駄にならない。
-PROMPT = f'''/yomiyasu {SRC_NAME} を推敲して、最終稿を {DST_NAME} に保存してください。
 
-{SRC_NAME} は、会議の文字起こしからローカルLLMが生成した要約で、このあと Obsidian のデイリーノートに追記します。
-- 文書の種類は議事録（minutes）、読者は会議の出席者（expert）として扱ってください。
-- 意味を変えず、情報を足さず、削らないでください。数値・日付・期限・人名・会社名・システム名・「（要確認）」の印はそのまま残してください。
-- Markdown の構造は変えないでください。「### 」で始まる5つのセクション見出し、「#### 」の話題見出し、「- 」の箇条書き、「なし」だけの行は、そのままの順序と文言で残してください。
-- 「### タスク」は「| やること | 担当 | 期限 |」の3列の Markdown の表です。ヘッダー行・区切り行・行数・列数を変えず、セルの中の文だけを推敲してください。表の行は字下げしないでください。
-- {DST_NAME} には書き直した本文だけを書いてください。タイトル行や前置き、「変えたところ」のような報告はファイルに入れず、返答に書いてください。
-'''
+def polish_mode(env=None):
+    """POLISH の値を決める。POLISH が明示されていればそれ、無ければ旧 YOMIYASU（1→claude-cli、0→off）。"""
+    env = os.environ if env is None else env
+    v = (env.get('POLISH') or '').strip().lower()
+    if v:
+        if v in ('0', 'false', 'no', 'none'):
+            return 'off'
+        if v in ('1', 'yomiyasu', 'claude'):
+            return 'claude-cli'
+        return v
+    y = (env.get('YOMIYASU') or '').strip()
+    if y:
+        return 'off' if y == '0' else 'claude-cli'
+    return 'off'
+
+
+def structure_rules(tmpl):
+    """推敲で崩してはいけない構造の条件を、テンプレートの sections / task_table から組む。"""
+    heads = '、'.join(f'「{h}」' for h in tmpl.headings)
+    rules = [
+        f'Markdown の構造は変えないでください。「### 」で始まる{len(tmpl.headings)}つの節の見出し'
+        f'（{heads}）、「#### 」の話題見出し、「- 」の箇条書き、「なし」だけの行は、'
+        f'そのままの順序と文言で残してください。',
+    ]
+    if tmpl.task_table:
+        rules.append(f'「### {tmpl.task_table}」は「| やること | 担当 | 期限 |」の3列の Markdown の表です。'
+                     f'ヘッダー行・区切り行・行数・列数を変えず、セルの中の文だけを推敲してください。'
+                     f'表の行は字下げしないでください。')
+    return rules
+
+
+def claude_prompt(tmpl):
+    """claude-cli（/yomiyasu）に渡す指示。summarize.py の検証を通る形のまま返してもらう。
+
+    構造を変えられると検証で落ちて元に戻るだけなので、ここで念を押しておくほうが推敲が無駄にならない。
+    """
+    lines = [f'/yomiyasu {SRC_NAME} を推敲して、最終稿を {DST_NAME} に保存してください。', '',
+             f'{SRC_NAME} は、会議の文字起こしから LLM が生成した要約で、このあとノートに追記します。',
+             f'- 文書の種類は{tmpl.name}（{tmpl.key}）、読者は会議の出席者（expert）として扱ってください。',
+             '- 意味を変えず、情報を足さず、削らないでください。数値・日付・期限・人名・会社名・'
+             'システム名・「（要確認）」の印はそのまま残してください。']
+    lines += ['- ' + r for r in structure_rules(tmpl)]
+    lines.append(f'- {DST_NAME} には書き直した本文だけを書いてください。タイトル行や前置き、'
+                 f'「変えたところ」のような報告はファイルに入れず、返答に書いてください。')
+    return '\n'.join(lines) + '\n'
+
+
+def api_prompt(tmpl, original):
+    """POLISH=api の LLM に渡すプロンプト。polish-prompt.txt ＋ 構造の条件 ＋ 要約。"""
+    with open(POLISH_PROMPT_FILE, encoding='utf-8') as f:
+        base = f.read().strip()
+    rules = '\n'.join('- ' + r for r in structure_rules(tmpl))
+    return f'{base}\n\n【このテンプレートの構造】\n{rules}\n\n【推敲する要約】\n{original}\n'
 
 
 def log(msg):
@@ -82,7 +136,7 @@ def find_claude():
 
 
 def task_lines(text):
-    """「### タスク」の表の本体行。推敲でタスクが増減していないかを見る。"""
+    """タスク表（テンプレートの task_table の節）の本体行。推敲でタスクが増減していないかを見る。"""
     return summarize.task_table(text)
 
 
@@ -110,8 +164,8 @@ def report(stdout):
         log('    ' + ln)
 
 
-def polish(original):
-    """推敲した本文を返す。使えなければ None。"""
+def polish_claude(original):
+    """claude-cli（/yomiyasu）で推敲した本文を返す。使えなければ None。"""
     claude = find_claude()
     if not claude:
         log('推敲: claude コマンドが見つからないので省略します（CLAUDE_BIN で指定可）')
@@ -128,7 +182,7 @@ def polish(original):
     with open(os.path.join(WORKDIR, SRC_NAME), 'w', encoding='utf-8') as f:
         f.write(original.rstrip('\n') + '\n')
 
-    cmd = [claude, '-p', PROMPT, '--model', MODEL, '--output-format', 'text',
+    cmd = [claude, '-p', claude_prompt(summarize.template()), '--model', MODEL, '--output-format', 'text',
            '--allowedTools', ALLOWED_TOOLS]
     log(f'推敲: yomiyasu ({MODEL}) {len(original)}字 timeout={TIMEOUT}s')
     t0 = time.time()
@@ -165,19 +219,59 @@ def polish(original):
     return polished
 
 
+def _unfence(text):
+    """モデルが ```markdown … ``` で囲んで返したときに外す。"""
+    t = text.strip()
+    m = re.match(r'^```[\w-]*\n(.*)\n```$', t, re.S)
+    return m.group(1) if m else t
+
+
+def polish_api(original):
+    """POLISH=api。要約と同じ LLM（POLISH_MODEL）で推敲した本文を返す。使えなければ None。"""
+    tmpl = summarize.template()
+    try:
+        model = LLM(model=os.environ.get('POLISH_MODEL') or None)
+    except LLMError as e:
+        log(f'推敲: ⚠ {e}')
+        return None
+    log(f'推敲: api ({model}) {len(original)}字 テンプレート={tmpl.key}')
+    t0 = time.time()
+    try:
+        r = model.generate(api_prompt(tmpl, original), temperature=0.2, timeout=TIMEOUT,
+                           max_tokens=min(max(4096, len(original) * 3), 16000))
+    except LLMError as e:
+        log(f'  ⚠ {e}。推敲前の要約を使います')
+        return None
+    sec = time.time() - t0
+    if r.done_reason not in (None, 'stop'):
+        log(f'  ⚠ 生成が完結しませんでした (done={r.done_reason}, {sec:.0f}秒)。推敲前の要約を使います')
+        return None
+    polished = terms.apply(summarize.sanitize(_unfence(r.text)))
+    problems = check(original, polished)
+    if problems:
+        log(f'  ⚠ 推敲後の検証に落ちました ({sec:.0f}秒): ' + '／'.join(problems))
+        log('    推敲前の要約を使います')
+        return None
+    log(f'  OK: {len(original)}字→{len(polished)}字 ({sec:.0f}秒)')
+    return polished
+
+
 def main():
     original = sys.stdin.read().strip()
     if not original:
         return
+    mode = polish_mode()
     out = None
-    if ENABLED:
+    if mode == 'off':
+        log('推敲: POLISH=off のため省略')
+    elif mode not in MODES:
+        log(f'推敲: POLISH={mode} は使えません（off / api / claude-cli）。省略します')
+    else:
         try:
-            out = polish(original)
+            out = polish_api(original) if mode == 'api' else polish_claude(original)
         except Exception as e:  # 推敲は付加的な処理。何があっても要約は失わない
             log(f'  ⚠ 推敲で予期しないエラー: {e!r}。推敲前の要約を使います')
             out = None
-    else:
-        log('推敲: YOMIYASU=0 のため省略')
     sys.stdout.write((out or original).strip() + '\n')
 
 
