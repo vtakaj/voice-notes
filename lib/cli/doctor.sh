@@ -19,7 +19,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# 時間のかかるコマンドを打ち切る（macOS に timeout コマンドは無いので perl の alarm を使う）
 _vn_to() { local s="$1"; shift; /usr/bin/perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$s" "$@"; }
 
 N_OK=0; N_WARN=0; N_NG=0
@@ -28,7 +27,6 @@ warn() { N_WARN=$((N_WARN + 1)); echo "⚠️ $1"; [ -n "${2:-}" ] && echo "   �
 ng()   { N_NG=$((N_NG + 1));     echo "❌ $1"; [ -n "${2:-}" ] && echo "   → $2"; return 0; }
 section() { echo; echo "[$1]"; }
 
-# BlackHole 入りの複数出力装置があるか（SYS_CAPTURE=blackhole のときだけ）
 _vn_doctor_multi_output() {
   if command -v SwitchAudioSource >/dev/null 2>&1; then
     local multi
@@ -46,7 +44,6 @@ _vn_doctor_multi_output() {
 vn_doctor_run() {
   echo "voice-notes doctor（$(date '+%F %T')、版 $(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo 不明)）"
 
-  # --- Mac ---
   section "Mac"
   local ver major arch
   ver="$(sw_vers -productVersion 2>/dev/null)"; major="${ver%%.*}"
@@ -71,7 +68,6 @@ vn_doctor_run() {
     ng "swiftc が見つかりません（録音・音声認識の補助プログラムをビルドできません）" "xcode-select --install"
   fi
 
-  # --- コマンド ---
   section "コマンド"
   local c
   for c in ffmpeg jq; do
@@ -85,7 +81,6 @@ vn_doctor_run() {
     warn "SwitchAudioSource が見つかりません（スピーカーで聞いた会議の漏れ込み除去が働きません）" "brew install switchaudio-osx"
   fi
 
-  # --- オーディオ ---
   section "オーディオ"
   local devs="" auto_mic
   if command -v ffmpeg >/dev/null 2>&1; then
@@ -120,9 +115,6 @@ vn_doctor_run() {
   fi
   case "$SYS_CAPTURE" in
     tap)
-      # システムオーディオ録音の許可は、rec-tap ではなく「起こしたアプリ」に対して判定される。
-      # Terminal 以外（Claude Code のシェル、エディタの端末など）から診断すると、
-      # 許可があっても必ず拒否されるので、許可が無いと言ってはいけない（実測）。
       if [ -x "$ROOT/bin/rec-tap" ] && [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
         warn "相手の声の録音: 未確認（Terminal 以外（${TERM_PROGRAM:-不明}）から実行しているため判定できません）" \
           "標準の「ターミナル」から voice-notes doctor を実行し直してください（録音は Terminal から起こされるので、そこでの結果が本番と同じになります）"
@@ -146,7 +138,6 @@ vn_doctor_run() {
       ng "SYS_CAPTURE=$SYS_CAPTURE は使えません" "voice-notes config set SYS_CAPTURE tap（または blackhole / off）" ;;
   esac
 
-  # --- メニューバー ---
   section "メニューバー（SwiftBar）"
   if [ -d /Applications/SwiftBar.app ] || [ -d "$HOME/Applications/SwiftBar.app" ]; then
     ok "SwiftBar"
@@ -166,7 +157,6 @@ vn_doctor_run() {
     warn "SwiftBar のプラグインが $pdir にありません" "ln -s \"$ROOT/swiftbar/recording.2s.sh\" \"$pdir/recording.2s.sh\""
   fi
 
-  # --- 保存先 ---
   section "保存先"
   if [ -z "$VAULT" ]; then
     ng "ノートの保存先（VAULT）が未設定です（録音の処理が止まります）" "voice-notes setup（すぐ決めるなら voice-notes config set VAULT ~/Documents/voice-notes）"
@@ -197,7 +187,6 @@ vn_doctor_run() {
     warn "リポジトリの data/ に辞書が残っています:${left}（今のままでも読めます）" "voice-notes migrate で $VN_USER_DATA へ移せます"
   fi
 
-  # --- 文字起こし ---
   section "文字起こし"
   case "$ASR_ENGINE" in
     apple)
@@ -219,7 +208,6 @@ vn_doctor_run() {
     fi
   fi
 
-  # --- 要約 ---
   section "要約"
   case "$SUM_PROVIDER" in
     ollama|anthropic|openai) ok "要約 AI: $SUM_PROVIDER / ${SUM_MODEL}（${SUM_BASE_URL}）" ;;
@@ -264,7 +252,6 @@ vn_doctor_run() {
   local tpl out
   if tpl="$(vn_template_path "$SUM_TEMPLATE")"; then
     if [ -f "$LIB/cli/templates.sh" ]; then
-      # templates.sh の検証関数だけを使う（サブコマンドは走らせない）
       out="$( . "$LIB/cli/templates.sh" check "$tpl" 2>&1 )"
       if [ $? -eq 0 ]; then ok "要約テンプレート（$SUM_TEMPLATE: ${tpl}）"
       else ng "要約テンプレートに問題があります（${tpl}）: $(printf '%s' "$out" | sed -n '2p' | sed 's/^ *//')" "voice-notes templates check $SUM_TEMPLATE で詳しく見られます"; fi
@@ -280,7 +267,6 @@ vn_doctor_run() {
     warn "業種・役割が未設定です（要約は動きますが、用語の読み替えが一般向けになります）" "voice-notes profiles list から選んで voice-notes profiles use 名前"
   fi
 
-  # --- 権限 ---
   section "権限（録音を始める Terminal に付けるもの。システム設定 > プライバシーとセキュリティ）"
   local mlog="${VN_LOG_DIR:-/tmp}/rec-audio-mic.log"
   if grep -q '許可されていません\|許可されませんでした' "$mlog" 2>/dev/null; then
@@ -290,8 +276,6 @@ vn_doctor_run() {
   else
     warn "マイク: 未確認（まだ録音していないか、ログがありません）" "初回の録音で許可を求められたら「許可」を選ぶ"
   fi
-  # アクセシビリティと画面収録は「実行しているアプリ」に対して判定される。Terminal 以外（IDE のシェルや
-  # 別のターミナルアプリ）から走らせると、録音を担う Terminal の権限ではなくそのアプリの権限を見てしまうので、判定しない。
   if [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
     warn "アクセシビリティ: 未確認（Terminal 以外（${TERM_PROGRAM:-不明}）から実行しているため判定できません）" "標準の「ターミナル」から voice-notes doctor を実行し直してください"
     warn "画面収録: 未確認（同上）"
@@ -334,7 +318,6 @@ vn_doctor_run() {
   return 0
 }
 
-# 値を伏せる（API キーらしい文字列と、KEY/TOKEN/SECRET/PASSWORD を含む変数の値）
 _vn_mask() {
   sed -E \
     -e 's/(sk-[A-Za-z0-9_]{0,4})[A-Za-z0-9_-]{8,}/\1****/g' \
@@ -346,7 +329,6 @@ if [ "$REPORT" -eq 0 ]; then
   exit 0
 fi
 
-# --- --report ---
 if [ -z "$REPORT_FILE" ]; then
   stamp="$(date +%Y%m%d-%H%M%S)"
   if [ -d "$HOME/Desktop" ] && [ -w "$HOME/Desktop" ]; then

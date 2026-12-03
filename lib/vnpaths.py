@@ -21,7 +21,6 @@ ROOT = os.path.dirname(_LIB)
 DATA = os.path.join(ROOT, 'data')
 KEYCHAIN_SERVICE = 'voice-notes'
 
-
 def config_dir():
     """ユーザー設定の置き場所（VN_CONFIG_DIR、無ければ XDG の既定）。"""
     d = os.environ.get('VN_CONFIG_DIR')
@@ -30,14 +29,12 @@ def config_dir():
     base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
     return os.path.join(base, 'voice-notes')
 
-
 def user_data_dir():
     """辞書・プロファイル・テンプレートの置き場所。VN_USER_DATA が無ければ設定と同じ場所。"""
     d = os.environ.get('VN_USER_DATA')
     if d:
         return os.path.expanduser(d)
     return config_dir()
-
 
 def user_files(name):
     """ユーザー版と data/ 版のうち、存在するものをユーザー版から順に返す。"""
@@ -48,12 +45,10 @@ def user_files(name):
             out.append(p)
     return out
 
-
 def user_file(name):
     """ユーザー版があればそれ、無ければ data/ 版。どちらも無ければ None。"""
     files = user_files(name)
     return files[0] if files else None
-
 
 def template_path(name_or_path):
     """テンプレートの名前（minutes など）かパスから、.md のパスを返す。
@@ -72,7 +67,6 @@ def template_path(name_or_path):
             return p
     return os.path.join(DATA, 'templates', s + '.md')
 
-
 def template_names():
     """使えるテンプレートの {名前: パス} を名前順で返す。同名はユーザーのものが勝つ。"""
     found = {}
@@ -83,7 +77,6 @@ def template_names():
             if f.endswith('.md') and not f.startswith('.'):
                 found[f[:-3]] = os.path.join(d, f)
     return dict(sorted(found.items()))
-
 
 def secret(account):
     """API キーを探す。VN_API_KEY → <ACCOUNT>_API_KEY → macOS キーチェーンの順。
@@ -103,7 +96,6 @@ def secret(account):
         return None
     v = r.stdout.strip()
     return v if r.returncode == 0 and v else None
-
 
 if __name__ == '__main__':
     print(f'user_data_dir: {user_data_dir()}')

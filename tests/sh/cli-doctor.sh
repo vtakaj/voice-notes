@@ -1,11 +1,4 @@
 #!/bin/bash
-# voice-notes doctor のテスト。bash tests/sh/cli-doctor.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#   ・doctor が終了コード 0 で最後まで出力すること（本物のリポジトリと、llm.py などが無い偽のリポジトリの両方）
-#   ・VAULT が空なら ❌、あれば ✅ になること
-#   ・--report が許可したもの（診断・設定の一覧・/tmp/rec-*.log の末尾）だけを集め、キーの値を伏せること
-# HOME と VN_CONFIG_DIR は一時ディレクトリに向ける（~/.config には触らない）。ログの場所は VN_LOG_DIR で差し替える。
-# サンドボックスの中では ffmpeg のデバイス一覧・osascript・localhost が使えないので、その項目は ⚠️ か ❌ になる（合否には使わない）。
-#   KEEP=1 bash tests/sh/cli-doctor.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-cli-doctor.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -18,14 +11,12 @@ eq() { if [ "$2" = "$3" ]; then ok "$1"; else ng "$1（期待 [$2] / 実際 [$3]
 has()   { if grep -qF -- "$3" "$2"; then ok "$1"; else ng "$1（「$3」が無い）"; fi; }
 hasnt() { if grep -qF -- "$3" "$2"; then ng "$1（「$3」がある）"; else ok "$1"; fi; }
 
-# 偽のリポジトリ: CLI と設定の部品だけ（llm.py・テンプレート・swift のバイナリが無い状態）
 R="$T/root"
 mkdir -p "$R/bin" "$R/lib" "$R/data"
 cp "$SRC/bin/voice-notes" "$R/bin/"; cp "$SRC/config.sh" "$R/"; cp "$SRC/lib/config-lib.sh" "$R/lib/"
 cp -R "$SRC/lib/cli" "$R/lib/cli"
 H="$T/home"; mkdir -p "$H" "$T/logs"
 
-# 使い方: vn ROOT [VAR=値 …] -- サブコマンドと引数…
 vn() {
   local root="$1"; shift
   local envs=()

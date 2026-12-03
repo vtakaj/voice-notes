@@ -473,4 +473,61 @@ SwiftBar のメニューで `--front` を付けるのは、利用者が見て入
 
 GitHub の macOS runner で実際に通るかは push まで**未確認**。
 採らなかった案は、並列エージェント（1 人・10,600 行には過剰）、コメント禁止（この repo は
-日本語コメントを説明として使う方針）、プラグインのマニフェスト階層（第三者が拡張を出す場ではない）。
+日本語コメントを説明として使う方針。**2026-12-04 に撤回した。19 節を参照**）、
+プラグインのマニフェスト階層（第三者が拡張を出す場ではない）。
+
+## 18. プロジェクトの言語を英語にする（2026-12-04）
+
+リポジトリを公開したので、他人に向けて書くものはすべて英語にした。ドキュメント（7 節と下のサイト）、
+コミットメッセージ、PR のタイトルと本文、GitHub のリポジトリの説明。
+
+- **ドキュメントは英語が正で、日本語を対で置く。** 各ページの隣に `.ja.md` を置く。`tools/docs-sync.sh` が
+  両方の blob を `tools/i18n-sync.tsv` に記録し、`hooks/pre-commit` が片方だけを変えた commit を止める。
+  `tests/sh/docs-i18n-sync.sh` で CI でも同じことを見る。両方を直したら `tools/docs-sync.sh --accept`。
+- **`_jp` ではなく `.ja.md`。** mkdocs-static-i18n の suffix 構造が `.{locale}.md` を要求する。`_jp` では
+  言語の切り替えがまったく働かない。
+- **サイトは mkdocs + Material + mkdocs-static-i18n。** `.github/workflows/docs.yml` が main 合流時に
+  GitHub Pages へ出す。英語は `/voice-notes/`、日本語は `/voice-notes/ja/`。
+  見出しの anchor は pymdownx の unicode 対応 slugify を使う。既定では日本語見出しが `_2` のような id になり、
+  ページをまたぐリンクが全部切れる。
+- **日本語のまま残すもの**: 利用者に向けて道具が話す言葉すべて。CLI の出力、SwiftBar のメニュー、
+  `voice-notes help`、スクリプトが自分のヘッダーから印字するヘルプ、要約のプロンプトとテンプレート、
+  テストの判定文字列。これは日本語の会議のための道具で、プロンプトは要約する言語で書く必要がある。
+  実行時の文字列の英語化は別のタスクで、この変更には**含めない**。
+
+## 19. ソースコードのコメントを消す（2026-12-04）
+
+17 節では「コメント禁止」を採らなかった案として記録していた。理由は「この repo は日本語コメントを
+説明として使う方針」だった。これを撤回し、説明をドキュメントへ移してコメントを消した。
+
+**撤回の理由。** ドキュメントが成果物になった（18 節）時点で、同じ説明が `docs/` とコードの隣の
+コメントの 2 か所に存在し、やがて食い違う。置き場所は 1 つのほうがよく、人が実際に見つけるのは
+ドキュメントのほうである。
+
+**消したもの**: 92 ファイル・1,618 件。説明だけをしている `#` / `//` のコメントすべて。
+
+**残したもの。説明ではなく、挙動だから:**
+
+| 残したもの | 場所 | 理由 |
+|---|---|---|
+| shebang | 全スクリプト | カーネルが読む |
+| `# shellcheck disable=…` | `bin/teams-windows.sh` 2 か所、`lib/meeting-title.sh` | ディレクティブ。消すと CI が落ちる |
+| `# <bitbar.*>` のメタデータ | `swiftbar/recording.2s.sh` | SwiftBar がプラグインの題と説明を先頭から読む |
+| `--help` として印字されるヘッダー | 12 本 | `sed -n 'a,bp' "$0"` がこの行をそのまま出す。手前の行を 1 行でも消すと範囲がずれるので、各ファイルの 1〜b 行目を凍結した |
+
+ヘッダーを印字する 12 本は `install.sh`、`uninstall.sh`、`tests/run.sh`、`bin/open-note.sh`、
+`bin/cleanup-recordings.sh`、`lib/setup/main.sh`、`lib/cli/{config,doctor,migrate,profiles,templates,update}.sh`。
+
+**中身の行き先。** 設計の判断と実測は既に [architecture.ja.md](architecture.md) にあり、変数の一覧は
+[config.ja.md](config.md) にある。ヘッダーのコメントにしか無かった「各スクリプトの役割とオプション」は
+[scripts.ja.md](scripts.md) に移した。
+
+**どう安全に消したか。** 行単位の削除はテストを壊す。`tests/sh/write-notes.sh` はヒアドキュメントの中に
+`#` と `###` の行を持ち（期待するノートの中身で、バイト単位で比べている）、`tests/sh/setup-defaults.sh` と
+`tests/sh/config-lib.sh` はヒアドキュメントの中で `#!/bin/bash` のスタブを書き、`tests/test_templates.py` は
+Python の文字列の中に `### 概要` を持つ。そこで除去ツールは、shell のヒアドキュメントと複数行にまたがる
+引用符を追跡し、`.py` は Python 自身の `tokenize` を使い、Swift は文字列リテラルを追跡した。
+あとで確かめたこと: 全 shell に `bash -n`、全 Python に `py_compile`、Swift 5 本に `swiftc -parse`、
+`tests/run.sh` が 12/12 緑（バイト単位のノート比較を含む）、`shellcheck -S error` が無指摘。
+
+ソースではなく設定のファイル（`.gitignore` と `Brewfile` 類）はコメントを残した。

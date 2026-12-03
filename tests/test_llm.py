@@ -17,7 +17,6 @@ import vnpaths
 PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 16
 JPEG = b'\xff\xd8\xff\xe0' + b'\x00' * 16
 
-
 class FakeResponse:
     def __init__(self, payload):
         self.payload = json.dumps(payload).encode()
@@ -31,14 +30,12 @@ class FakeResponse:
     def __exit__(self, *a):
         return False
 
-
 def http_error(code, body=None, retry_after=None):
     hdrs = email.message.Message()
     if retry_after is not None:
         hdrs['Retry-After'] = str(retry_after)
     fp = io.BytesIO(json.dumps(body or {}).encode())
     return urllib.error.HTTPError('http://x', code, 'err', hdrs, fp)
-
 
 class LLMTestCase(EnvTestCase):
     def setUp(self):
@@ -52,11 +49,9 @@ class LLMTestCase(EnvTestCase):
         p = mock.patch.object(llm.time, 'sleep', side_effect=self.sleeps.append)
         p.start()
         self.addCleanup(p.stop)
-        # 再試行のログ（標準エラー）はテストの出力に混ぜない
         p = mock.patch.object(llm.sys, 'stderr', new=io.StringIO())
         p.start()
         self.addCleanup(p.stop)
-        # キーチェーンは見に行かない
         p = mock.patch.object(vnpaths.subprocess, 'run',
                               return_value=subprocess.CompletedProcess([], 44, '', ''))
         p.start()
@@ -71,7 +66,6 @@ class LLMTestCase(EnvTestCase):
         if isinstance(r, Exception):
             raise r
         return FakeResponse(r)
-
 
 class OllamaTest(LLMTestCase):
     def test_generate_request_and_response(self):
@@ -129,7 +123,6 @@ class OllamaTest(LLMTestCase):
         llm.LLM().generate('p')
         self.assertEqual(self.requests[0]['timeout'], 42.0)
 
-
 class AnthropicTest(LLMTestCase):
     def setUp(self):
         super().setUp()
@@ -153,7 +146,6 @@ class AnthropicTest(LLMTestCase):
         self.assertEqual(b['model'], 'claude-sonnet-5-5')
         self.assertEqual(b['system'], 'sys')
         self.assertGreaterEqual(b['max_tokens'], llm.API_MIN_TOKENS)
-        # ollama 専用の値と、現行モデルが受け付けない temperature は送らない
         for k in ('temperature', 'num_ctx', 'think', 'options'):
             self.assertNotIn(k, b)
         content = b['messages'][0]['content']
@@ -162,7 +154,6 @@ class AnthropicTest(LLMTestCase):
             'type': 'base64', 'media_type': 'image/jpeg',
             'data': base64.b64encode(JPEG).decode()}})
         self.assertEqual(content[1], {'type': 'text', 'text': '説明して'})
-        # 拒否のときは別モデルでやり直させる
         self.assertEqual(b['fallbacks'], 'default')
         self.assertEqual(h['anthropic-beta'], llm.ANTHROPIC_FALLBACK_BETA)
         self.assertEqual(r.text, '前半後半')
@@ -247,13 +238,11 @@ class AnthropicTest(LLMTestCase):
         self.assertIn('claude-nope', str(cm.exception))
 
     def test_shot_provider_does_not_borrow_sum_model(self):
-        # SUM_PROVIDER と違う provider では SUM_MODEL / SUM_BASE_URL を使わない
         os.environ.update(SUM_PROVIDER='ollama', SUM_MODEL='gemma4:latest',
                           SUM_BASE_URL='http://localhost:11434')
         m = llm.LLM(provider='anthropic')
         self.assertEqual(m.model, 'claude-sonnet-5-5')
         self.assertEqual(m.base_url, 'https://api.anthropic.com')
-
 
 class OpenAITest(LLMTestCase):
     def setUp(self):
@@ -278,7 +267,6 @@ class OpenAITest(LLMTestCase):
         self.assertEqual(user['content'][0], {'type': 'text', 'text': '見て'})
         self.assertEqual(user['content'][1], {'type': 'image_url', 'image_url': {
             'url': 'data:image/png;base64,' + base64.b64encode(PNG).decode()}})
-        # 本家は max_completion_tokens。temperature と num_ctx は送らない
         self.assertGreaterEqual(b['max_completion_tokens'], llm.API_MIN_TOKENS)
         for k in ('max_tokens', 'temperature', 'num_ctx', 'options'):
             self.assertNotIn(k, b)
@@ -320,7 +308,6 @@ class OpenAITest(LLMTestCase):
         with self.assertRaises(llm.LLMError):
             llm.LLM().ping()
 
-
 class CliTest(LLMTestCase):
     def test_ping_ok_and_ng(self):
         self.responses.append({'models': [{'name': 'gemma4:latest'}]})
@@ -336,7 +323,6 @@ class CliTest(LLMTestCase):
         with mock.patch('sys.stderr', new=io.StringIO()) as err:
             self.assertEqual(llm.main(['--ping', '--provider', 'gemini']), 1)
         self.assertIn('ollama / anthropic / openai', err.getvalue())
-
 
 if __name__ == '__main__':
     unittest.main()

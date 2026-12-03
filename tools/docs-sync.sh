@@ -37,7 +37,7 @@ pairs() {
     | sort -u
 }
 
-blob() { # path
+blob() {
   local p="$ROOT/$1"
   if [ "$SOURCE" = staged ]; then
     ( cd "$ROOT" && git show ":$1" 2>/dev/null | git hash-object --stdin ) 2>/dev/null
@@ -46,11 +46,11 @@ blob() { # path
   fi
 }
 
-ja_of() { # en path -> ja path
+ja_of() {
   printf '%s\n' "${1%.md}.ja.md"
 }
 
-recorded() { # path -> blob
+recorded() {
   [ -f "$RECORD" ] || return 0
   /usr/bin/awk -F'\t' -v k="$1" '$1 == k { print $2; exit }' "$RECORD"
 }

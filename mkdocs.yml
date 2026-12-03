@@ -81,6 +81,7 @@ plugins:
             Install: インストール
             Usage: 使い方
             Configuration: 設定
+            Scripts: スクリプト
             Architecture: 設計
             Distribution design: 配布の設計
             Reference: 詳細
@@ -92,6 +93,7 @@ nav:
       - Install: install.md
       - Usage: usage.md
       - Configuration: config.md
+      - Scripts: scripts.md
   - Design:
       - Architecture: architecture.md
       - Distribution design: distribution-design.md

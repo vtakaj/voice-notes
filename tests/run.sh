@@ -22,7 +22,7 @@ LOG=$(mktemp "${TMPDIR:-/tmp}/vn-tests.XXXXXX")
 trap 'command rm -f "$LOG"' EXIT
 pass=0; fail=0; skip=0; failed=""
 
-run_one() { # 表示名 コマンド…
+run_one() {
   local name="$1" t0 t1 rc; shift
   t0=$(date +%s)
   "$@" >"$LOG" 2>&1; rc=$?
@@ -40,7 +40,6 @@ run_one() { # 表示名 コマンド…
 for f in "$ROOT"/tests/sh/*.sh; do
   [ -f "$f" ] || continue
   b=$(basename "$f")
-  # VN_TEST_SKIP に名前が並んでいれば飛ばす（CI で swiftc や macOS の版が足りないものを外す）。
   case " ${VN_TEST_SKIP:-} " in
     *" $b "*) skip=$((skip + 1)); printf '⏭  %-36s （VN_TEST_SKIP で除外）\n' "sh/$b"; continue ;;
   esac

@@ -25,7 +25,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# 手順の一覧（番号の順）
 STEPS=""
 for f in "$SETUP_DIR"/[0-9][0-9]-*.sh; do
   [ -f "$f" ] || continue

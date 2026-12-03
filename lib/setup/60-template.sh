@@ -9,7 +9,6 @@ step_template() {
     warn "テンプレートが見つかりません（$ROOT/data/templates）"
     return 0
   fi
-  # 名前<TAB>表示名<TAB>説明<TAB>場所（summarize.py が無ければ名前だけ）
   rows="$(python3 "$LIB/summarize.py" --list-templates 2>/dev/null)"
   cur="${SUM_TEMPLATE%.md}"; cur="${cur##*/}"
   for n in $names; do

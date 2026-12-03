@@ -6,7 +6,6 @@ step_options() {
   step_header "任意の機能"
   local apps def
 
-  # --- 自動録音 ---
   say "■ 通話アプリに合わせた自動録音（Teams がマイクを使い始めたら録音し、終われば止める）"
   def=N; [ -f "$AUTO_REC_FLAG" ] && def=Y
   if ask_yn "自動録音を ON にしますか（メニューバーからいつでも切り替えられます）" "$def"; then
@@ -29,7 +28,6 @@ step_options() {
     esac
   fi
 
-  # --- 会議名 ---
   echo
   say "■ 会議名の取得（Teams のウィンドウから会議名を読み、ノートの見出しにする）"
   note "Terminal に「アクセシビリティ」の権限が要ります（システム設定 > プライバシーとセキュリティ）。"
@@ -41,7 +39,6 @@ step_options() {
     setv MEETING_TITLE 0
   fi
 
-  # --- 話者分離 ---
   echo
   say "■ 話者分離（相手が複数いるとき、声で「相手A」「相手B」…と分ける）"
   if [ -x "$DIARIZE_PY" ]; then

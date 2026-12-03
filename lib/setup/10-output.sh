@@ -1,6 +1,5 @@
 # 手順 1: ノートの保存先（VAULT・OUTPUT_TARGET・OUTPUT_LAYOUT・NOTES_*_DIR）
 
-# Obsidian に登録された vault のパス（存在するものだけ、最近開いた順）
 obsidian_vaults() {
   [ -f "$VN_OBSIDIAN_JSON" ] || return 0
   python3 - "$VN_OBSIDIAN_JSON" 2>/dev/null <<'PY'

@@ -37,7 +37,6 @@ run() {
   printf '   $ %s\n' "$*"
   "$@"
 }
-# ask_yn 質問 Y|N … /dev/tty から読む。読めなければ既定
 ask_yn() {
   local q="$1" def="${2:-N}" hint a=""
   case "$def" in [Yy]*) def=Y; hint="Y/n" ;; *) def=N; hint="y/N" ;; esac
@@ -49,7 +48,6 @@ ask_yn() {
   fi
   case "${a:-$def}" in [Yy]*|はい) return 0 ;; *) return 1 ;; esac
 }
-# ゴミ箱へ移す（同名があれば日時を付ける）
 to_trash() {
   local src="$1" base dst
   base="$(basename "$src")"
@@ -57,7 +55,6 @@ to_trash() {
   [ -e "$dst" ] && dst="$VN_TRASH/$base-$(date +%Y%m%d-%H%M%S)"
   run mkdir -p "$VN_TRASH" && run mv "$src" "$dst"
 }
-# リンクがこのリポジトリの中を指しているか
 points_here() {
   local t
   t="$(/usr/bin/readlink -f "$1" 2>/dev/null)" || return 1
@@ -68,7 +65,6 @@ points_here() {
 [ "$DRY" -eq 1 ] && echo "（--dry-run: 何をするかだけを表示します。何も変更しません）"
 echo "voice-notes をアンインストールします（リポジトリ: ${ROOT}）"
 
-# 録音中なら止めてもらう
 if [ -f /tmp/rec-pid ]; then
   while read -r p; do
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then

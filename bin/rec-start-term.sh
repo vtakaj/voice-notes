@@ -1,22 +1,4 @@
 #!/bin/bash
-# SwiftBarメニュー用: 録音の実体(rec-start.sh)を Terminal 経由で起動する。
-#   bin/rec-start-term.sh                          rec-start.sh を動かす
-#   bin/rec-start-term.sh <スクリプトのパス> [引数…]  別のスクリプトを同じ Terminal ウィンドウで動かす
-#                                                 （録音中にスクショを ON にしたときの lib/rec-shots-start.sh、
-#                                                  マイクなしで始める rec-start.sh --no-mic 等）
-#   bin/rec-start-term.sh --front <コマンド> [引数…]  Terminal を前面に出し、そのウィンドウを一番手前にする
-#   パスも引数も 1 つずつ ' ' で囲んで Terminal のシェルに渡すので、空白や記号を含んでも壊れない。
-#
-# --front が要る理由: ウィンドウを使い回すと do script はそのウィンドウに流すだけで、Terminal は
-#   前面に出てこない。録音のように画面を見なくてよいものはそれでよいが、設定ウィザードや診断は
-#   利用者が見て入力するものなので、黙って裏のウィンドウで動くと「押しても何も開かない」になる。
-#   自動録音が会議中に Teams の前へ Terminal を出さないよう、既定は前面に出さないままにしてある。
-# 理由: SwiftBarが直接spawnする録音プロセスは孫プロセスのCLIでマイク権限を取れない。
-#   Terminal(マイク許可済み・前面GUIアプリ)に実行させると責任プロセスになり録音できる。
-#
-# ウィンドウは 1 枚を使い回す。毎回 do script で新しく開くと録音のたびに 1 枚ずつ溜まるため、
-# 開いたウィンドウの id を覚えておき、次回はそこに流す。閉じられていたり別の作業で
-# 塞がっていたりしたら新しく開いて覚え直す。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 WIN_ID_FILE="${REC_TERM_WINDOW:-/tmp/rec-term-window}"
@@ -26,11 +8,7 @@ case "${1:-}" in
   --no-front) shift ;;
 esac
 [ $# -eq 0 ] && set -- "$ROOT/bin/rec-start.sh"
-# 設定は環境変数として引き継がず、設定ファイルと既定値だけで動かす。
-# lib/run-clean.sh が環境変数を落としてから本体を exec する（理由は lib/config-lib.sh の
-# vn_env_strip_names の説明。Terminal.app が持ち続ける壊れた値に負けないため）。
 set -- "$ROOT/lib/run-clean.sh" "$@"
-# Terminal 側のシェルが解釈する 1 行のコマンドを組む。各語を ' ' で囲み、中の ' は '\'' に逃がす。
 CMD=""
 for a in "$@"; do CMD="$CMD '$(printf '%s' "$a" | sed "s/'/'\\\\''/g")'"; done
 /usr/bin/osascript - "${CMD# }" "$WIN_ID_FILE" "$FRONT" >/dev/null 2>&1 <<'APPLESCRIPT'

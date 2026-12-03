@@ -31,6 +31,7 @@ curl -fsSL -o /tmp/voice-notes-install.sh https://raw.githubusercontent.com/vtak
 | [インストール](https://vtakaj.github.io/voice-notes/ja/install/) | 新しい Mac から最初のノートまでと、つまずいたときの対処 |
 | [使い方](https://vtakaj.github.io/voice-notes/ja/usage/) | 話者名・会議名・スクショ・辞書・手で動かす |
 | [設定](https://vtakaj.github.io/voice-notes/ja/config/) | 全変数の一覧 |
+| [スクリプト](https://vtakaj.github.io/voice-notes/ja/scripts/) | スクリプトごとの役割とオプション |
 | [設計](https://vtakaj.github.io/voice-notes/ja/architecture/) | 設計と、そうなっている理由 |
 | [配布の設計](https://vtakaj.github.io/voice-notes/ja/distribution-design/) | 配布・設定・テンプレート・AI 切替・出力形式 |
 

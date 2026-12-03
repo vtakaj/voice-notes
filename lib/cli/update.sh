@@ -47,7 +47,6 @@ if ! command -v swiftc >/dev/null 2>&1; then
 fi
 
 fail=0
-# 名前 ソース ログ swiftc のオプション…
 build() {
   local name="$1" src="$2" log="$3"; shift 3
   local bin="$ROOT/bin/$name"

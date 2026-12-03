@@ -1,13 +1,4 @@
 #!/bin/bash
-# SwiftBar のプラグイン（swiftbar/recording.2s.sh）のテスト。bash tests/sh/install-swiftbar-menu.sh 単体で合否を出す。
-#   ・bash -n が通ること
-#   ・VAULT が空なら「⚙️ まず初期設定を行ってください」を出し、録音開始を出さないこと
-#   ・設定済みなら録音開始・要約テンプレートのサブメニュー・要約 AI・設定・診断を出すこと
-#   ・テンプレートの名前は [A-Za-z0-9_-] だけ。ユーザーのテンプレートが同名の出荷物に勝つこと
-#   ・「今日のノートを開く」は OUTPUT_LAYOUT=daily のときだけ。「最後のノートを開く」は last-note があるときだけ
-#   ・どの行も SwiftBar の書式（「文字 | key=value …」か ---）を崩さないこと。2 秒ごとに Python を起こさないこと
-# 状態ファイル（監視の PID・自動録音の印など）は一時ディレクトリに向け、片付け（REC_KEEP_DAYS）は止める。
-# 録音中（/tmp/rec-pid が生きている）はメニューが変わるので、実行のテストは飛ばす。
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-menu.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -30,18 +21,16 @@ if [ "$REC_ALIVE" -eq 1 ]; then
 fi
 
 H="$T/home"; mkdir -p "$H/.local/bin" "$T/state"
-# config.sh は PATH の先頭に ~/.local/bin を置くので、ここに python3 のスタブを置いて呼ばれないことを確かめる
 printf '#!/bin/bash\necho "python3 $*" >> "%s"\nexec /usr/bin/python3 "$@"\n' "$T/python.log" > "$H/.local/bin/python3"
 chmod +x "$H/.local/bin/python3"
 
-menu() { # 設定ディレクトリ [VAR=値 …]
+menu() {
   local cfg="$1"; shift
   env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$cfg" \
     REC_DIR="$T/rec" REC_KEEP_DAYS=0 MIC_WATCH_STATE="$T/state/mw-state" MIC_WATCH_PID="$T/state/mw-pid" \
     MIC_WATCH_LOG="$T/state/mw.log" REC_AUTO_MARK="$T/state/auto-mark" AUTO_REC_LOG="$T/state/auto.log" \
     SHOTS_PID="$T/state/shots-pid" SHOTS_LOG="$T/state/shots.log" "$@" /bin/bash "$PLUGIN"
 }
-# どの行も「---」か「文字（| の後は key=value の並び）」
 wellformed() {
   local bad
   bad="$(perl -CSD -ne 'chomp; next if $_ eq "---"; next if /^[^|]+$/; next if /^[^|]+ \| (?:[A-Za-z0-9]+=(?:"[^"]*"|[^ "]+)(?: |$))+$/; print "$.: $_\n"' "$1")"
@@ -84,7 +73,6 @@ has "要約 AI を出す" "$T/m2.txt" "🤖 要約 AI: anthropic / claude-sonnet
 has "要約 AI の変更はウィザード（llm だけ）" "$T/m2.txt" "param3=setup param4=--only param5=llm"
 has "設定…（Terminal で setup）" "$T/m2.txt" "⚙️ 設定… | bash=\"$SRC/bin/rec-start-term.sh\" param1=--front param2=\"$SRC/bin/voice-notes\" param3=setup terminal=false"
 has "診断（Terminal で doctor）" "$T/m2.txt" "🩺 診断 | bash=\"$SRC/bin/rec-start-term.sh\" param1=--front param2=\"$SRC/bin/voice-notes\" param3=doctor terminal=false"
-# 録音開始には --front を付けない（自動録音が会議中に Terminal を前へ出さないため）
 hasnt "録音開始は前面に出さない" "$T/m2.txt" "録音開始 | bash=\"$SRC/bin/rec-start-term.sh\" param1=--front"
 has "最後のノートを開く" "$T/m2.txt" "📝 最後のノートを開く | bash=\"$SRC/bin/open-note.sh\" terminal=false"
 has "今日のノートを開く（daily）" "$T/m2.txt" "📝 今日のノートを開く | bash=\"$SRC/bin/open-note.sh\" param1=--today terminal=false"

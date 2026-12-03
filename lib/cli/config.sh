@@ -7,13 +7,11 @@
 #   voice-notes config path            ユーザー設定ファイルのパス
 # API キーはファイルに書かない（voice-notes setup がキーチェーンに保存する）。
 
-# 主な設定（config list で出す順）
 VN_MAIN_KEYS="VAULT OUTPUT_TARGET OUTPUT_LAYOUT OUTPUT_TRANSCRIPT NOTES_DAILY_DIR NOTES_MEETING_DIR NOTES_TRANSCRIPT_DIR
 REC_DIR MIC_NAME SYS_NAME REC_MIC ASR_ENGINE ASR_LANG
 SUM_PROVIDER SUM_MODEL SUM_BASE_URL SUM_TEMPLATE PROFILE_FILE SHOT_PROVIDER SHOT_MODEL POLISH POLISH_MODEL
 DIARIZE AUTO_REC_APPS MEETING_TITLE SHOTS REC_KEEP_DAYS VN_CONFIG_DIR VN_USER_DATA"
 
-# 伏せる値（API キー・トークンなど）か
 vn_is_secret_key() {
   case "$1" in
     *API_KEY*|*TOKEN*|*SECRET*|*PASSWORD*|*PASSWD*) return 0 ;;
@@ -21,9 +19,7 @@ vn_is_secret_key() {
   return 1
 }
 
-# config.sh（リポジトリ）に既定のある変数か
 vn_known_key() {
-  # 「KEY=」の形のほか、POLISH のように case の中で決める変数（「1) KEY=値 ;;」）も既定ありとみなす
   grep -qE "^[[:space:]]*(export[[:space:]]+)?$1=|^[[:space:]]*[^#)]+\) $1=" "$ROOT/config.sh"
 }
 
@@ -43,7 +39,6 @@ vn_config_list() {
     fi
     printf '  %-22s %s  （%s）\n' "$k" "${v:-（空）}" "$src"
   done
-  # ユーザー設定ファイルにだけある変数も出す
   if [ -f "$f" ]; then
     local extra="" line
     while IFS= read -r line || [ -n "$line" ]; do

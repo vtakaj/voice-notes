@@ -1,15 +1,4 @@
 #!/bin/bash
-# vocab.txt から whisper の初期プロンプト(whisper-prompt.txt)を生成する。
-# vocab.txt は vn_user_file で探し（$VN_USER_DATA → リポジトリの data/）、
-# whisper-prompt.txt は $VN_USER_DATA（既定 ~/.config/voice-notes/）に書く。
-#
-# whisper の初期プロンプトは「次に出てきそうな語」のヒントとして働き、
-# 固有名詞や専門用語の認識精度を上げる。ただし 224トークン(日本語で概ね200文字)
-# までしか効かず、超えた分は静かに無視される。
-# そのため vocab.txt の「上から順に」詰めていき、超えたら警告して打ち切る。
-#
-# process-audio.sh から自動で呼ばれるので、通常は手で実行しなくてよい。
-# （SwiftBar 経由だとロケールが C になり多バイト文字が壊れるため Python で処理する）
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"

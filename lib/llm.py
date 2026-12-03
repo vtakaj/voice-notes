@@ -34,7 +34,7 @@ import urllib.request
 
 _LIB = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, _LIB)
-import vnpaths  # noqa: E402
+import vnpaths
 
 DEFAULTS = {
     'ollama': {'model': 'gemma4:latest', 'base_url': 'http://localhost:11434'},
@@ -42,27 +42,18 @@ DEFAULTS = {
     'openai': {'model': 'gpt-5.5', 'base_url': 'https://api.openai.com/v1'},
 }
 ANTHROPIC_VERSION = '2023-06-01'
-# サーバー側の拒否（stop_reason=refusal）を別モデルでやり直させる設定。対応するモデルと本家の API だけで送る。
 ANTHROPIC_FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 ANTHROPIC_FALLBACK_MODELS = ('claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5',
                              'claude-fable-5-1', 'claude-fable-5')
-# API のモデルは考える分（thinking / reasoning）も max_tokens に数える。
-# タイトルやタグのような短い生成でも、考えるだけで上限に達して本文が空にならないよう下限を設ける。
 API_MIN_TOKENS = 2048
-# 一時的な失敗（HTTP 429・5xx・接続エラー）はこの回数まで待ってやり直す（1 秒→4 秒。Retry-After があればそれ）
 RETRIES = 2
 RETRY_WAITS = (1.0, 4.0)
 RETRY_AFTER_MAX = 60.0
 CONNECT_TIMEOUT = 10.0
 
-
 def _retryable(code):
     return code == 429 or code >= 500
 
-
-# --- 接続と読み取りでタイムアウトを分ける ---
-# urllib の timeout は接続にも読み取りにも同じ値が掛かる。読み取り（生成）は長く待ちたいが、
-# 接続できない相手を 600 秒待つのは困るので、接続の間だけ CONNECT_TIMEOUT にする。
 class _HTTPConnection(http.client.HTTPConnection):
     def connect(self):
         read_timeout = self.timeout
@@ -72,7 +63,6 @@ class _HTTPConnection(http.client.HTTPConnection):
         finally:
             self.timeout = read_timeout
         self.sock.settimeout(read_timeout)
-
 
 class _HTTPSConnection(http.client.HTTPSConnection):
     def connect(self):
@@ -84,27 +74,21 @@ class _HTTPSConnection(http.client.HTTPSConnection):
             self.timeout = read_timeout
         self.sock.settimeout(read_timeout)
 
-
 class _HTTPHandler(urllib.request.HTTPHandler):
     def http_open(self, req):
         return self.do_open(_HTTPConnection, req)
 
-
 class _HTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
         kw = {'context': getattr(self, '_context', None)}
-        if hasattr(self, '_check_hostname'):          # Python 3.11 まで
+        if hasattr(self, '_check_hostname'):
             kw['check_hostname'] = self._check_hostname
         return self.do_open(_HTTPSConnection, req, **kw)
 
-
-# urllib.request.urlopen がこの 2 つを使うようにする（このプロセスの中だけ）
 urllib.request.install_opener(urllib.request.build_opener(_HTTPHandler, _HTTPSHandler))
-
 
 class LLMError(Exception):
     """LLM の呼び出しに失敗した。メッセージは日本語で、原因と直し方を書く。"""
-
 
 class Result:
     """生成結果。text は本文、done_reason は 'stop' / 'length' / その他、usage は dict。"""
@@ -118,7 +102,6 @@ class Result:
     def __repr__(self):
         return f'Result(done_reason={self.done_reason!r}, len={len(self.text)})'
 
-
 def _media_type(data):
     """画像の bytes から MIME タイプを決める（PNG / JPEG / GIF / WebP）。"""
     if data[:8] == b'\x89PNG\r\n\x1a\n':
@@ -130,7 +113,6 @@ def _media_type(data):
     if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
         return 'image/webp'
     return 'image/png'
-
 
 def _strict_schema(schema):
     """構造化出力に渡すスキーマ。object には additionalProperties: false を付ける（API の要件）。"""
@@ -144,7 +126,6 @@ def _strict_schema(schema):
     if 'items' in s:
         s['items'] = _strict_schema(s['items'])
     return s
-
 
 class LLM:
     def __init__(self, provider=None, model=None, base_url=None, api_key=None):
@@ -166,7 +147,6 @@ class LLM:
         self._api_key = api_key
         self.timeout = float(os.environ.get('LLM_TIMEOUT') or 600)
 
-    # --- 共通 ---
     def __repr__(self):
         return f'{self.provider}/{self.model}'
 
@@ -190,7 +170,6 @@ class LLM:
             h['x-api-key'] = self.api_key()
             h['anthropic-version'] = ANTHROPIC_VERSION
         elif self.provider == 'openai':
-            # OpenAI 互換のローカルサーバー（LM Studio など）はキーが要らない
             key = self.api_key(required=self.official_openai)
             if key:
                 h['Authorization'] = f'Bearer {key}'
@@ -236,7 +215,7 @@ class LLM:
             except ValueError:
                 raise LLMError(f'{self} の応答が JSON ではありません（{url}）。'
                                f'SUM_BASE_URL が正しいか確認してください') from None
-        raise LLMError(f'{self} の呼び出しに失敗しました')   # ここには来ない
+        raise LLMError(f'{self} の呼び出しに失敗しました')
 
     def _wait(self, why, sec):
         print(f'  {self}: {why}。{sec:.0f}秒待ってやり直します', file=sys.stderr)
@@ -285,7 +264,6 @@ class LLM:
         return (f'{self.provider} に接続できません（{self.base_url}）。'
                 f'ネットワークと SUM_BASE_URL を確認してください（理由: {e.reason}）')
 
-    # --- 生成 ---
     def generate(self, prompt, *, system=None, images=None, max_tokens=8192,
                  num_ctx=None, temperature=None, think=None, json_schema=None, timeout=None):
         """1 回生成して Result を返す。
@@ -329,7 +307,6 @@ class LLM:
 
     def _anthropic(self, prompt, system, images, max_tokens, num_ctx, temperature, think,
                    json_schema, timeout):
-        # 画像はテキストより前に置く
         content = [{'type': 'image',
                     'source': {'type': 'base64', 'media_type': _media_type(b),
                                'data': base64.b64encode(b).decode()}} for b in images]
@@ -369,7 +346,6 @@ class LLM:
         messages.append({'role': 'user', 'content': content})
         body = {'model': self.model, 'messages': messages}
         if self.official_openai:
-            # 本家の現行モデル（推論モデル）は max_tokens と既定値以外の temperature を受け付けない
             body['max_completion_tokens'] = max(max_tokens, API_MIN_TOKENS)
         else:
             body['max_tokens'] = max_tokens
@@ -385,7 +361,6 @@ class LLM:
         return Result(msg.get('content') or '', choices[0].get('finish_reason'),
                       d.get('usage') or {}, d)
 
-    # --- 接続確認 ---
     def ping(self):
         """接続とモデルの存在を確かめ、1 行の説明を返す。問題があれば LLMError。"""
         if self.provider == 'ollama':
@@ -406,14 +381,12 @@ class LLM:
                            f'（使えるもの: {", ".join(ids[:8])}…）。SUM_MODEL を確認してください')
         return f'openai: {self.model} を使えます（{self.base_url}）'
 
-
 def _arg(argv, name, default=None):
     if name in argv:
         i = argv.index(name)
         if i + 1 < len(argv):
             return argv[i + 1]
     return default
-
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
@@ -443,7 +416,6 @@ def main(argv=None):
         return 1
     print(__doc__.strip(), file=sys.stderr)
     return 2
-
 
 if __name__ == '__main__':
     sys.exit(main())

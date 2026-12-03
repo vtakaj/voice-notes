@@ -1,12 +1,4 @@
 #!/bin/bash
-# lib/write-notes.sh のスモークテスト。bash tests/sh/write-notes.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#
-# 一時ディレクトリに VAULT と VN_CONFIG_DIR を作り、偽の SUMMARY / TRANSCRIPT / TAGS / SHOT_TSV（小さな PNG 3 枚）で
-# OUTPUT_TARGET（obsidian|folder）× OUTPUT_LAYOUT（daily|meeting）の 4 通りと OUTPUT_TRANSCRIPT=0 を走らせ、
-# ファイル名・リンクの形（[[…]] / 相対パス）・フロントマター・last-note を確かめる。
-# 既定（obsidian × daily × 文字起こしあり）の出力は、切り出す前の bin/process-audio.sh が同じ入力から
-# 書いたものとバイト単位で比べる（下の「切り出し前の出力」は、切り出し前のコードで採ったもの）。
-#   KEEP=1 bash tests/sh/write-notes.sh   作業ディレクトリを消さずに残す
 set -u
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 WN="$ROOT/lib/write-notes.sh"
@@ -18,15 +10,13 @@ PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok  $1"; }
 ng() { FAIL=$((FAIL + 1)); echo "  NG  $1"; }
 check() { local d="$1"; shift; if "$@"; then ok "$d"; else ng "$d"; fi; }
-has() { grep -qF -- "$2" "$1" 2>/dev/null; }        # ファイルにその文字列があるか
-hasnt() { [ -f "$1" ] && ! grep -qF -- "$2" "$1"; }  # ファイルはあるが、その文字列は無いか
+has() { grep -qF -- "$2" "$1" 2>/dev/null; }
+hasnt() { [ -f "$1" ] && ! grep -qF -- "$2" "$1"; }
 same() { cmp -s "$1" "$2"; }
 
-# 利用者の環境の設定が混ざらないよう、出力にかかわる変数を消す
 unset OUTPUT_TARGET OUTPUT_LAYOUT OUTPUT_TRANSCRIPT NOTES_DAILY_DIR NOTES_MEETING_DIR NOTES_TRANSCRIPT_DIR \
       SHOTS_VAULT_DIR VN_USER_DATA XDG_CONFIG_HOME 2>/dev/null
 
-# --- 入力 ---
 DATE=2026-12-02; START=13:00; REC_ID=20261202-130000
 TITLE="リリース判定の進め方"; TIME_RANGE="13:00〜14:05"
 NAME="2026-12-02_1300_リリース判定の進め方"
@@ -44,8 +34,7 @@ TAGS='文字起こし
 SampleApp
 定例'
 
-# 画面のスクショ（1x1 の PNG）。auto の「資料なし」は載せない・存在しないファイルは飛ばす、も含める
-make_shots() { # 作業ディレクトリ
+make_shots() {
   local d="$1/rec_shots" f
   mkdir -p "$d"
   for f in auto-0030.png manual-0130.png user-0200.png; do
@@ -55,8 +44,7 @@ make_shots() { # 作業ディレクトリ
   printf 'auto-0030.png\t資料なし\nmanual-0130.png\tスライド 3 枚目\\n- 項目1\\n- 項目2\n' > "$d/desc.tsv"
 }
 
-# write-notes.sh を 1 回走らせる。作業ディレクトリは $T/<ケース名>、標準出力は その下の stdout
-run() { # ケース名 OUTPUT_TARGET OUTPUT_LAYOUT OUTPUT_TRANSCRIPT [追加の 変数=値 …]
+run() {
   local W="$T/$1" target="$2" layout="$3" transcript="$4"; shift 4
   mkdir -p "$W/vault" "$W/conf"
   make_shots "$W"
@@ -69,7 +57,7 @@ run() { # ケース名 OUTPUT_TARGET OUTPUT_LAYOUT OUTPUT_TRANSCRIPT [追加の 
 
 echo "1) 既定（obsidian × daily × 文字起こしあり）: 切り出し前と同じ出力か"
 W="$T/default"; mkdir -p "$W/vault/daily_notes"
-printf '# 2026-12-02\n\n朝のメモ\n' > "$W/vault/daily_notes/$DATE.md"   # 既にある日付ノートへの追記
+printf '# 2026-12-02\n\n朝のメモ\n' > "$W/vault/daily_notes/$DATE.md"
 run default obsidian daily 1; RC=$?
 cat > "$T/want-daily.md" <<'GOLDEN_EOF'
 # 2026-12-02

@@ -1,18 +1,4 @@
 // BlackHole 入りの「複数出力装置」を作る（SYS_CAPTURE=blackhole を選んだ人向け。初期設定ウィザードが呼ぶ）。
-// Audio MIDI 設定の「複数出力装置を作成」と同じもの（スタックした集約デバイス）を CoreAudio で作る。
-//
-//   make-multi-output [--blackhole "BlackHole 2ch"] [--output "出力の名前"] [--name "装置の名前"] [--dry-run]
-//     --blackhole  束ねる BlackHole の名前（部分一致。既定 BlackHole 2ch）
-//     --output     束ねる出力（部分一致。既定は今の既定の出力）
-//     --name       作る装置の名前。既定は、出力が内蔵スピーカーなら「Mac と BlackHole」、
-//                  それ以外なら「<出力の名前>とBlackHole」（bin/rec-start.sh が録音中に切り替える先の名前に合わせる）
-//     --dry-run    作らずに、何を束ねるかだけを表示する
-//   終了コード: 0 作った（か、同じ名前の装置が既にある）/ 1 作れなかった / 3 BlackHole か出力が見つからない
-//
-// 作り方: AudioHardwareCreateAggregateDevice に、サブデバイス = [出力, BlackHole]、
-//   マスター（時計の基準）= BlackHole、出力側だけドリフト補正、IsStacked = 1（全サブデバイスに同じ音を流す）、
-//   IsPrivate = 0（作ったプロセスが終わっても残り、Audio MIDI 設定とサウンド設定に出る）を渡す。
-// ビルド: swiftc -O -o "$TMPDIR/vn-make-multi-output" lib/make-multi-output.swift
 import CoreAudio
 import Foundation
 
@@ -72,7 +58,6 @@ func defaultOutput() -> AudioDeviceID? {
     return id
 }
 
-// --- 引数 ---
 var bhName = "BlackHole 2ch", outName: String? = nil, devName: String? = nil, dryRun = false
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {

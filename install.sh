@@ -24,7 +24,6 @@ VN_REPO_URL="${VN_REPO_URL:-https://github.com/vtakaj/voice-notes.git}"
 VN_BIN_DIR="${VN_BIN_DIR:-$HOME/.local/bin}"
 SWIFTBAR_DOMAIN="com.ameba.SwiftBar"
 SWIFTBAR_DEFAULT_PLUGINS="$HOME/.config/swiftbar/plugins"
-# テストで差し替えるコマンドと場所
 VN_BREW="${VN_BREW:-}"
 VN_SW_VERS="${VN_SW_VERS:-sw_vers}"
 VN_XCODE_SELECT="${VN_XCODE_SELECT:-xcode-select}"
@@ -46,19 +45,16 @@ say()  { printf '%s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
 step() { echo; echo "▶ $*"; }
 die()  { echo "❌ $*" >&2; exit 1; }
-# 実行する（--dry-run では表示だけ）
 run() {
   if [ "$DRY" -eq 1 ]; then printf '   [dry-run] %s\n' "$*"; return 0; fi
   printf '   $ %s\n' "$*"
   "$@"
 }
-# /dev/tty を開けるか（パイプ実行でも端末につながっていれば対話できる）
 tty_ok() { [ -n "$VN_TTY" ] && ( : < "$VN_TTY" ) 2>/dev/null; }
 
 [ "$DRY" -eq 1 ] && say "（--dry-run: 何をするかだけを表示します。何も変更しません）"
 say "🎙️ voice-notes をインストールします"
 
-# --- 1. macOS ---
 step "1/9 macOS の版"
 [ "$(uname -s)" = Darwin ] || die "macOS 専用です（この OS: $(uname -s)）"
 ver="$("$VN_SW_VERS" -productVersion 2>/dev/null)"
@@ -71,7 +67,6 @@ if [ "$(uname -m)" != arm64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/nu
   note "⚠️ Intel Mac です。動きますが、ローカルの要約（Ollama）と話者分離は遅くなります"
 fi
 
-# --- 2. Xcode Command Line Tools ---
 step "2/9 Xcode Command Line Tools（git と swiftc）"
 if "$VN_XCODE_SELECT" -p >/dev/null 2>&1; then
   note "✅ $("$VN_XCODE_SELECT" -p 2>/dev/null)"
@@ -84,7 +79,6 @@ else
   exit 1
 fi
 
-# --- 3. Homebrew ---
 step "3/9 Homebrew"
 BREW="$VN_BREW"
 if [ -z "$BREW" ]; then
@@ -99,10 +93,8 @@ if [ -z "$BREW" ] || ! command -v "$BREW" >/dev/null 2>&1; then
   exit 1
 fi
 note "✅ $BREW"
-# このスクリプトの中では brew と、brew で入れたコマンドを使えるようにする
 case ":$PATH:" in *":$(dirname "$BREW"):"*) ;; *) export PATH="$(dirname "$BREW"):$PATH" ;; esac
 
-# --- 4. リポジトリ ---
 step "4/9 リポジトリ"
 SELF="${BASH_SOURCE[0]:-}"
 SELF_DIR=""
@@ -130,11 +122,9 @@ else
   fi
 fi
 
-# --- 5. Homebrew のパッケージ ---
 step "5/9 Homebrew のパッケージ（ffmpeg・jq・switchaudio-osx・SwiftBar）"
 BUNDLE_ENV=""
 if [ -d "$VN_SWIFTBAR_APP" ]; then
-  # brew 以外で入れた SwiftBar があると cask の install が失敗するので、そのときは飛ばす
   if [ "$DRY" -eq 1 ]; then
     note "SwiftBar.app が既にあります（brew で入れたものでなければ、brew bundle では入れ直しません）"
   elif ! "$BREW" list --cask swiftbar >/dev/null 2>&1; then
@@ -148,9 +138,7 @@ else
   run "$BREW" bundle --no-upgrade --file="$VN_HOME/Brewfile" || die "brew bundle に失敗しました（上の表示を確かめてください）"
 fi
 
-# --- 6. swift の補助プログラム ---
 step "6/9 補助プログラムのビルド（録音・音声認識・ウィンドウ一覧）"
-# 名前 ソース ログ swiftc のオプション…（voice-notes update と同じ）
 build() {
   local name="$1" src="$VN_HOME/lib/$2" log="$3"; shift 3
   local bin="$VN_HOME/bin/$name"
@@ -174,9 +162,7 @@ build rec-tap   rec-tap.swift   /tmp/rec-tap-build.log     -O
 build speech-ja speech-ja.swift /tmp/rec-asr-build.log     -O -parse-as-library
 build win-list  win-list.swift  /tmp/rec-winlist-build.log -O
 
-# --- 7. symlink ---
 step "7/9 voice-notes コマンドと SwiftBar のプラグイン"
-# link リンク先 リンクの場所 … 既にこのリンクなら何もしない。別の symlink なら張り替える。普通のファイルなら触らない
 link() {
   local target="$1" at="$2" cur
   if [ -L "$at" ]; then
@@ -206,7 +192,6 @@ if [ -z "$PLUGIN_DIR" ]; then
   note "SwiftBar のプラグインフォルダを $PLUGIN_DIR にします"
   run "$VN_DEFAULTS" write "$SWIFTBAR_DOMAIN" PluginDirectory "$PLUGIN_DIR"
 fi
-# 同じプラグインが別の名前で入っていれば、それを使う（メニューバーに 2 つ出さない）
 PLUGIN_SRC="$VN_HOME/swiftbar/recording.2s.sh"
 found=""
 for f in "$PLUGIN_DIR"/*; do
@@ -219,7 +204,6 @@ else
   link "$PLUGIN_SRC" "$PLUGIN_DIR/recording.2s.sh"
 fi
 
-# --- 8. 初期設定 ---
 step "8/9 初期設定（voice-notes setup）"
 SETUP_RAN=0
 if [ "$SETUP" -eq 0 ]; then
@@ -232,7 +216,6 @@ else
   note "端末につながっていないので、ウィザードを起動できません。Terminal で voice-notes setup を実行してください"
 fi
 
-# --- 9. 残っている手作業 ---
 step "9/9 仕上げ"
 if [ "$DRY" -eq 1 ]; then
   say "（--dry-run のため、ここで終わります）"

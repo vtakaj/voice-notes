@@ -8,7 +8,6 @@ from helpers import EnvTestCase
 
 import vnpaths
 
-
 class UserDataDirTest(EnvTestCase):
     def test_vn_user_data_wins(self):
         os.environ['VN_CONFIG_DIR'] = os.path.join(self.tmp, 'conf')
@@ -29,11 +28,9 @@ class UserDataDirTest(EnvTestCase):
         self.assertEqual(vnpaths.user_data_dir(),
                          os.path.expanduser('~/.config/voice-notes'))
 
-
 class UserFileTest(EnvTestCase):
     def setUp(self):
         super().setUp()
-        # data/ 側は一時ディレクトリに差し替える（リポジトリの実ファイルに左右されないため）
         self.data = os.path.join(self.tmp, 'data')
         os.makedirs(self.data)
         p = mock.patch.object(vnpaths, 'DATA', self.data)
@@ -80,7 +77,6 @@ class UserFileTest(EnvTestCase):
         self.assertEqual(list(names), ['mine', 'minutes', 'simple'])
         self.assertEqual(names['minutes'], u)
 
-
 class SecretTest(EnvTestCase):
     def stub_security(self, value='', code=0):
         calls = []
@@ -104,7 +100,6 @@ class SecretTest(EnvTestCase):
         calls = self.stub_security('kc-key\n')
         os.environ['OPENAI_API_KEY'] = 'oa-key'
         self.assertEqual(vnpaths.secret('openai'), 'oa-key')
-        # 別プロバイダの変数は使わない
         self.assertIsNone(os.environ.get('ANTHROPIC_API_KEY'))
         self.assertEqual(vnpaths.secret('anthropic'), 'kc-key')
         self.assertEqual(len(calls), 1)
@@ -124,7 +119,6 @@ class SecretTest(EnvTestCase):
         p.start()
         self.addCleanup(p.stop)
         self.assertIsNone(vnpaths.secret('openai'))
-
 
 if __name__ == '__main__':
     unittest.main()

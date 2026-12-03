@@ -1,8 +1,4 @@
 #!/bin/bash
-# lib/config-lib.sh の関数のテスト。bash tests/sh/config-lib.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#   vn_config_get / set / unset / path、vn_user_file、vn_template_path、vn_secret_get / set（security はスタブ）。
-# 偽のリポジトリ（data/ が空）と一時ディレクトリの VN_CONFIG_DIR を使う。本物のキーチェーンには触らない。
-#   KEEP=1 bash tests/sh/config-lib.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-config-lib.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -40,7 +36,6 @@ eq "置き換えた値" "b" "$(vn_config_get SUM_MODEL)"
 vn_config_set OUTPUT_LAYOUT meeting
 eq "無い KEY は末尾に足す" 'OUTPUT_LAYOUT="meeting"' "$(tail -1 "$F")"
 
-# 手で書いたファイル（コメント・export・重複・別の書き方）
 printf '%s\n' '# 手書きのコメント' 'export SUM_PROVIDER=openai   # 説明' 'SUM_PROVIDERX=keep' '  SUM_PROVIDER="old"' 'TAG_MAX=3' > "$F"
 chmod 644 "$F"
 vn_config_set SUM_PROVIDER anthropic
@@ -145,7 +140,6 @@ printf '%s' 'sk-no-newline' | vn_secret_set openai; eq "末尾に改行が無く
 printf '%s\r\n' 'sk-crlf' | vn_secret_set openai; eq "末尾の CR を落とす" "sk-crlf" "$(vn_secret_get openai)"
 
 echo "[vn_env_strip_names / lib/run-clean.sh]"
-# メニューから Terminal に渡すときに落とす環境変数（壊れた値が設定ファイルに勝たないようにする）
 printf '%s\n' 'SUM_MODEL="${SUM_MODEL:-x}"' 'export TAG_BASE="${TAG_BASE:-文字起こし}"' \
   'MIC_NAME="${MIC_NAME:-}"' '  1) POLISH=claude-cli ;;' > "$R/config.sh"
 printf '%s\n' 'ONLY_IN_FILE=1' > "$F"
@@ -155,7 +149,6 @@ vn_env_strip_names
 eq "環境にある設定変数を並べる" "ONLY_IN_FILE SUM_MODEL TAG_BASE" "$_VN_STRIP"
 check "環境に無い変数は並べない" not sh -c "case ' $_VN_STRIP ' in *' MIC_NAME '*) exit 0 ;; *) exit 1 ;; esac"
 check "置き場所（PATH / HOME）は落とさない" not sh -c "case ' $_VN_STRIP ' in *' PATH '*|*' HOME '*) exit 0 ;; *) exit 1 ;; esac"
-# run-clean.sh は落としてから exec する（偽のリポジトリに置いて本物と同じ構成で動かす）
 cp "$SRC/lib/run-clean.sh" "$R/lib/run-clean.sh"; chmod +x "$R/lib/run-clean.sh"
 eq "run-clean.sh が環境変数を落とす" "[]" \
   "$(VN_CONFIG_DIR="$VN_CONFIG_DIR" "$R/lib/run-clean.sh" /bin/sh -c 'echo "[$SUM_MODEL]"')"

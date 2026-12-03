@@ -1,9 +1,4 @@
 #!/bin/bash
-# voice-notes の config / templates / profiles / migrate / version / setup のテスト。
-# bash tests/sh/cli-commands.sh 単体で合否を出す（失敗があれば終了コード 1）。
-# CLI と設定の部品だけを写した偽のリポジトリと、一時ディレクトリの HOME / VN_CONFIG_DIR で走らせる
-# （本物の data/ や ~/.config には触らない）。update は git pull を伴うので、ここでは試さない。
-#   KEEP=1 bash tests/sh/cli-commands.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-cli-commands.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -21,7 +16,6 @@ cp "$SRC/bin/voice-notes" "$R/bin/"; cp "$SRC/config.sh" "$R/"; cp "$SRC/lib/con
 cp -R "$SRC/lib/cli" "$R/lib/cli"
 H="$T/home"; C="$T/cfg"; mkdir -p "$H"
 
-# 使い方: vn [VAR=値 …] -- サブコマンドと引数…
 vn() {
   local envs=()
   while [ "$1" != "--" ]; do envs[${#envs[@]}]="$1"; shift; done
@@ -117,7 +111,6 @@ echo "既存の terms" > "$C/terms.tsv"
 out="$(vn -- migrate --dry-run)"; eq "dry-run は 0" "0" "$?"
 [ -f "$R/data/terms.tsv" ] && [ "$(cat "$C/terms.tsv")" = "既存の terms" ] && [ ! -e "$C/profile.txt" ] \
   && ok "dry-run は何も動かさない" || ng "dry-run は何も動かさない"
-# migrate 前は data/ のものが読める（作者の環境の互換）
 eq "migrate 前: vn_user_file は data/ を返す" "$R/data/me.txt" \
    "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; vn_user_file me.txt')"
 eq "migrate 前: VOICES_FILE は data/voices.json" "$R/data/voices.json" \

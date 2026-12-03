@@ -447,4 +447,60 @@ What was blank in this repository was static analysis and CI, so only those were
   shfmt is not included (it would rewrite all 66 files into one diff).
 
 Whether it actually passes on GitHub's macOS runner is **unverified** until it is pushed.
-The ideas not taken were parallel agents (overkill for one person and 10,600 lines), banning comments (this repository deliberately uses Japanese comments as its explanation), and a plugin manifest hierarchy (this is not a place where third parties ship extensions).
+The ideas not taken were parallel agents (overkill for one person and 10,600 lines), banning comments (this repository deliberately uses Japanese comments as its explanation — **reversed on 2026-12-04; see section 19**), and a plugin manifest hierarchy (this is not a place where third parties ship extensions).
+
+## 18. English as the project's language (2026-12-04)
+
+The repository is public, so English became the language of everything written for other people: the documentation
+(section 7 and the site below), commit messages, pull request titles and bodies, and the repository's description on GitHub.
+
+- **The documentation is English-first with a Japanese twin.** Each page has a `.ja.md` beside it. `tools/docs-sync.sh`
+  records both blobs in `tools/i18n-sync.tsv`, and `hooks/pre-commit` refuses a commit that changes only one side.
+  `tests/sh/docs-i18n-sync.sh` checks the same thing in CI. After updating both sides, run `tools/docs-sync.sh --accept`.
+- **`.ja.md`, not `_jp`.** mkdocs-static-i18n's suffix structure requires `.{locale}.md`; with `_jp` the language
+  switcher does not work at all.
+- **The site is MkDocs + Material + mkdocs-static-i18n**, published to GitHub Pages by `.github/workflows/docs.yml`
+  when a change reaches `main`. English at `/voice-notes/`, Japanese at `/voice-notes/ja/`.
+  Heading anchors use pymdownx's unicode-aware slugify; the default turns a Japanese heading into an id like `_2`,
+  which breaks every cross-page link.
+- **What stays Japanese**: everything the tool says to the person using it. CLI output, the SwiftBar menu, `voice-notes help`,
+  the help text scripts print from their own header, the summarizing prompts and templates, and the test assertions.
+  This is a tool for Japanese meetings and its prompts have to be in the language it summarizes.
+  Translating the runtime strings is a separate task and is **not** part of this change.
+
+## 19. Deleting the source-code comments (2026-12-04)
+
+Section 17 recorded "banning comments" as an idea **not** taken, on the grounds that this repository used Japanese comments
+as its explanation. That was reversed: the explanation moved into the documentation, and the comments were deleted.
+
+**Why the reversal.** Once the documentation became the product (section 18), the same explanation existed twice —
+in `docs/` and in a comment beside the code — and the two drift apart. One home is better than two, and the documentation
+is the one people actually find.
+
+**What was deleted**: 1,618 comments across 92 files — every `#` / `//` comment that only explained something.
+
+**What was kept, because it is not explanation but behaviour:**
+
+| Kept | Where | Why |
+|---|---|---|
+| Shebangs | every script | the kernel reads them |
+| `# shellcheck disable=…` | `bin/teams-windows.sh` ×2, `lib/meeting-title.sh` | directives; deleting them makes CI fail |
+| `# <bitbar.*>` metadata | `swiftbar/recording.2s.sh` | SwiftBar reads the plugin's title and description out of the head |
+| The header block printed as `--help` | 12 scripts | `sed -n 'a,bp' "$0"` prints these lines verbatim. Deleting *any* earlier line shifts the range, so lines 1..b are frozen in each |
+
+The twelve with a printed header are `install.sh`, `uninstall.sh`, `tests/run.sh`, `bin/open-note.sh`,
+`bin/cleanup-recordings.sh`, `lib/setup/main.sh`, and `lib/cli/{config,doctor,migrate,profiles,templates,update}.sh`.
+
+**Where the content went.** Design decisions and measurements were already in [architecture.md](architecture.md);
+the variable reference is in [config.md](config.md); and the per-script purpose and options — which lived only in the
+header comments — are now in [scripts.md](scripts.md).
+
+**How it was done safely.** A line-based strip would have destroyed the tests: `tests/sh/write-notes.sh` has `#` and
+`###` lines inside here-documents (they are the expected note content, compared byte for byte),
+`tests/sh/setup-defaults.sh` and `tests/sh/config-lib.sh` write `#!/bin/bash` stubs inside here-documents, and
+`tests/test_templates.py` holds `### 概要` inside Python strings. The tool therefore tracked shell here-documents and
+multi-line quotes, used Python's own `tokenize` for the `.py` files, and tracked string literals in the Swift sources.
+Verified afterwards: `bash -n` on every shell file, `py_compile` on every Python file, `swiftc -parse` on all five Swift
+files, `tests/run.sh` 12/12 green (the byte-for-byte note comparison included), and `shellcheck -S error` clean.
+
+Files that are configuration rather than source — `.gitignore` and the `Brewfile`s — kept their comments.
