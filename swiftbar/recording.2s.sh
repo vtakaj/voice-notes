@@ -219,7 +219,7 @@ else
   echo "---"
   if [ -z "$VAULT" ]; then
     # 保存先が未設定のまま録ると、止めた後の処理が止まる。先に初期設定（Terminal で voice-notes setup）へ案内する
-    echo "⚙️  まず初期設定を行ってください | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=\"setup\" terminal=false"
+    echo "⚙️  まず初期設定を行ってください | bash=\"$BIN/rec-start-term.sh\" param1=--front param2=\"$BIN/voice-notes\" param3=\"setup\" terminal=false"
     echo "--ノートの保存先・マイク・要約 AI を決めます（Terminal で voice-notes setup が開きます） | size=11 color=gray"
   else
     echo "🔴  録音開始 | bash=\"$BIN/rec-start-term.sh\" terminal=false refresh=true"
@@ -271,6 +271,9 @@ fi
 #   選ぶと voice-notes config set SUM_TEMPLATE <ファイル名の語幹>。メニューの行に載せる名前は [A-Za-z0-9_-] だけを許す
 #   （SwiftBar の行の書式とシェルの引数を壊さないため）。同じ名前はユーザーのもの（$VN_USER_DATA/templates）が勝つ。
 #   設定と診断は対話や長い出力があるので、録音開始と同じ経路（rec-start-term.sh）で Terminal に出す。
+#   こちらは利用者が見て入力するものなので --front を付ける（付けないと、使い回しているウィンドウの
+#   中で黙って動き、「押しても何も開かない」ように見える）。録音開始には付けない（自動録音が
+#   会議中に Terminal を前へ出さないため）。
 if [ "$REC" -eq 0 ]; then
   echo "---"
   CUR_TPL="${SUM_TEMPLATE%.md}"; CUR_TPL="${CUR_TPL##*/}"
@@ -297,9 +300,9 @@ if [ "$REC" -eq 0 ]; then
   printf '%s' "$TPL_ITEMS"
   echo "--自分用のテンプレートは Terminal で voice-notes templates new 名前 | size=11 color=gray"
   echo "🤖 要約 AI: $SUM_PROVIDER / ${SUM_MODEL}"
-  echo "--変更する（設定ウィザード） | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=setup param3=--only param4=llm terminal=false"
-  echo "⚙️ 設定… | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=setup terminal=false"
-  echo "🩺 診断 | bash=\"$BIN/rec-start-term.sh\" param1=\"$BIN/voice-notes\" param2=doctor terminal=false"
+  echo "--変更する（設定ウィザード） | bash=\"$BIN/rec-start-term.sh\" param1=--front param2=\"$BIN/voice-notes\" param3=setup param4=--only param5=llm terminal=false"
+  echo "⚙️ 設定… | bash=\"$BIN/rec-start-term.sh\" param1=--front param2=\"$BIN/voice-notes\" param3=setup terminal=false"
+  echo "🩺 診断 | bash=\"$BIN/rec-start-term.sh\" param1=--front param2=\"$BIN/voice-notes\" param3=doctor terminal=false"
 fi
 
 echo "---"
