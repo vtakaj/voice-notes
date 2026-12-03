@@ -1,23 +1,23 @@
-# 設計と、そうなっている理由
+# The design, and why it is the way it is
 
-このシステムは「素直に作ると壊れる」箇所が多い。音声ルートも、whisper も、
-ローカル LLM も、放っておくと静かに間違った結果を出す。
-そのため各段に検証と打ち消しが入っている。ここではその理由を残す。
+This system has many places where the straightforward implementation breaks. The audio routing, whisper and local LLMs all
+produce quietly wrong results if left alone.
+So every stage carries validation and a counter-measure. This document records why.
 
-設計判断の記録が目的なので、**なぜ別の方法を採らなかったか**を中心に書く。
+Because the point is to record design decisions, it is written mostly around **why the alternatives were not taken**.
 
-## 1. 全体の流れ
+## 1. The overall flow
 
 ```mermaid
 flowchart TD
-    MIC["🎤 MacBook Proのマイク<br/>自分の声"]
-    SYS["🔊 Macが鳴らす音<br/>相手の声・動画・音楽"]
-    OUT["複数出力装置<br/>プライマリ=BlackHole"]
-    EAR["🎧 ヘッドホン<br/>耳で聞く"]
-    BH["🕳 BlackHole 2ch<br/>仮想オーディオ"]
+    MIC["🎤 MacBook Pro microphone<br/>your voice"]
+    SYS["🔊 What the Mac plays<br/>the far side, video, music"]
+    OUT["Multi-output device<br/>primary = BlackHole"]
+    EAR["🎧 Headphones<br/>what you hear"]
+    BH["🕳 BlackHole 2ch<br/>virtual audio"]
 
-    FM["rec-audio #1<br/>mic単体を録音"]
-    FS["rec-audio #2<br/>BlackHole単体を録音"]
+    FM["rec-audio #1<br/>records the mic alone"]
+    FS["rec-audio #2<br/>records BlackHole alone"]
     WM["…_mic.wav"]
     WS["…_sys.wav"]
 
@@ -27,298 +27,237 @@ flowchart TD
     MIC --> FM --> WM
     BH --> FS --> WS
 
-    WM --> G1{"無音ガード<br/>peak < -50dB"}
-    WS --> G2{"無音ガード<br/>peak < -50dB"}
-    G1 -- 無音 --> SK1["スキップ"]
-    G2 -- 無音 --> SK2["スキップ"]
-    G1 -- 音あり --> P1["前処理<br/>alimiter+adeclick<br/>mono 16kHz"]
-    G2 -- 音あり --> P2["前処理"]
-    P1 --> T1["speech-ja（macOS の音声認識）<br/>駄目なら whisper.cpp<br/>話者=自分"]
-    P2 --> T2["speech-ja<br/>話者=相手"]
-    T1 --> D1["トラック内の<br/>重複行を畳む"]
-    T2 --> D2["トラック内の<br/>重複行を畳む"]
-    D1 --> BL["dedup-bleed.py<br/>相手の声の漏れ込みを落とす<br/>（スピーカーのときだけ）"]
+    WM --> G1{"Silence guard<br/>peak < -50dB"}
+    WS --> G2{"Silence guard<br/>peak < -50dB"}
+    G1 -- silent --> SK1["skip"]
+    G2 -- silent --> SK2["skip"]
+    G1 -- has sound --> P1["Preprocess<br/>alimiter+adeclick<br/>mono 16kHz"]
+    G2 -- has sound --> P2["Preprocess"]
+    P1 --> T1["speech-ja (the macOS recognizer)<br/>whisper.cpp if it fails<br/>speaker = me"]
+    P2 --> T2["speech-ja<br/>speaker = them"]
+    T1 --> D1["Fold duplicate lines<br/>within the track"]
+    T2 --> D2["Fold duplicate lines<br/>within the track"]
+    D1 --> BL["dedup-bleed.py<br/>drop the far side bleeding in<br/>(only on speakers)"]
     D2 -.-> BL
-    BL --> MG["時刻順に統合<br/>[mm:ss 話者] text"]
-    D2 --> DZ["diarize.py<br/>相手を声で A・B…に分ける<br/>（DIARIZE=1 のとき）"]
+    BL --> MG["Merge in time order<br/>[mm:ss speaker] text"]
+    D2 --> DZ["diarize.py<br/>split the far side by voice into A, B…<br/>(when DIARIZE=1)"]
     DZ --> MG
-    BL --> DZM["diarize.py --label 話者<br/>mic を 自分・話者A・B…に分ける<br/>（sys が無音のとき＝対面の会議）"]
+    BL --> DZM["diarize.py --label 話者<br/>split the mic into me, 話者A, B…<br/>(when sys is silent = in person)"]
     DZM --> MG
-    MG --> FX["fix-transcript.py<br/>反復圧縮・幻聴除去"]
-    SH["rec-shots.sh<br/>録音中、会議ウィンドウを30秒おきに撮る<br/>変わったものだけ残す"] --> DS["describe-shots.py<br/>資料の内容を書き出す（Ollama 画像入力）"]
-    DS -. "[mm:ss 画面] 行を差し込む" .-> SUM
-    DS -. "画像を埋め込む" .-> TR
-    FX --> SUM["summarize.py<br/>Ollama + 検証 + 再生成"]
-    FX --> TR["transcripts/…md<br/>全文文字起こし"]
-    POL --> TAG["tags.py<br/>辞書からタグを選ぶ"]
-    TAG -. "フロントマター" .-> TR
-    SUM --> POL["polish-summary.py<br/>claude -p /yomiyasu + 検証<br/>（駄目なら推敲前に戻す）"]
-    POL --> NOTE["daily_notes/YYYY-MM-DD.md<br/>要約を追記"]
-    TR -. "[[リンク]]" .-> NOTE
-    NOTE --> NOTIFY["🔔 通知"]
+    MG --> FX["fix-transcript.py<br/>compress repetition, remove hallucinations"]
+    SH["rec-shots.sh<br/>capture the meeting window every 30s<br/>keep only what changed"] --> DS["describe-shots.py<br/>write out the material (Ollama image input)"]
+    DS -. "insert [mm:ss 画面] lines" .-> SUM
+    DS -. "embed the images" .-> TR
+    FX --> SUM["summarize.py<br/>Ollama + validate + regenerate"]
+    FX --> TR["transcripts/….md<br/>full transcript"]
+    POL --> TAG["tags.py<br/>pick tags from the dictionary"]
+    TAG -. "front matter" .-> TR
+    SUM --> POL["polish-summary.py<br/>claude -p /yomiyasu + validate<br/>(revert on failure)"]
+    POL --> NOTE["daily_notes/YYYY-MM-DD.md<br/>append the summary"]
+    TR -. "[[link]]" .-> NOTE
+    NOTE --> NOTIFY["🔔 notification"]
 ```
 
-## 2. 録音：機器セットを使わず、デバイスごとに別プロセスで録る
+## 2. Recording: no aggregate device — one process per device
 
-**採った方法** … マイクと BlackHole を**別々のプロセス**（`bin/rec-audio`）で単一デバイス録音し、
-`_mic.wav` と `_sys.wav` に分けて書く。合成は停止後に `process-audio.sh` がオフラインで行う。
+**What was taken** — record the microphone and BlackHole as single devices in **separate processes** (`bin/rec-audio`),
+writing `_mic.wav` and `_sys.wav`. They are combined offline after stopping, by `process-audio.sh`.
 
-**採らなかった方法と理由**
+**What was not taken, and why**
 
-| 方法 | 捨てた理由 |
+| Method | Why it was dropped |
 |---|---|
-| 機器セット（Aggregate Device）で1本に束ねて録る | 起動時に丸ごと無音化する事故が起きた。複数デバイスを1つのクロックに束ねる構成が不安定 |
-| ffmpeg 1プロセスで2入力を開いてミックスする | 入力ごとにクロックが違うため、片方がドリフトして崩れる。単一デバイス録音なら各プロセスが単一クロックで安定する |
+| Bundle them into one recording with an Aggregate Device | It produced an accident where everything went silent at startup. Binding several devices to one clock is unstable |
+| Open two inputs in a single ffmpeg process and mix them | Each input has its own clock, so one drifts and the result falls apart. Recording a single device keeps each process on a single clock, which is stable |
 
-分けて録ることには**副産物として話者分離**が付いてくる。これが後段の前提になっている。
+Recording separately brings **speaker separation as a by-product**. Everything downstream depends on it.
 
-もう 1 つの副産物が**マイクだけを切れる**こと（`bin/rec-start.sh --no-mic`、`REC_MIC=0`、メニューの
-「🔴 録音開始（マイクなし）」）。mic 側のプロセスを起こさないだけで、`_sys.wav` だけの録音になる。
-`process-audio.sh` はもとから「無い／無音のトラックは飛ばす」ので、後段に変更は要らない。
-Teams のミュートは Teams が送信を止めるだけでマイクデバイスは開いたままなので、こちらで録る限り
-ミュート中の声も `_mic.wav` に入る。残したくないときはこの開始を使う。
+A second by-product is **being able to turn the microphone off alone** (`bin/rec-start.sh --no-mic`, `REC_MIC=0`, and
+"🔴 録音開始（マイクなし）" in the menu). Simply not starting the mic-side process leaves a recording of `_sys.wav` alone.
+`process-audio.sh` already skips a track that is missing or silent, so nothing downstream changes.
+Muting in Teams only stops Teams from sending; the microphone device stays open, so as long as we record it,
+what you say while muted lands in `_mic.wav`. Use this start when you do not want that kept.
 
-### 録音に ffmpeg を使わない理由
+### Why ffmpeg is not used for recording
 
-初版は `ffmpeg -f avfoundation` で録っていたが、**録音の 10〜12% が黙って欠落していた**。
-11/4〜11/6 の 15 録音すべてで、音声の長さが実経過より 1 割強短い（経過 5,472 秒に対して音声 4,800 秒など）。
+The first version recorded with `ffmpeg -f avfoundation`, and **10–12% of every recording was silently lost**.
+Across all 15 recordings from 11/4 to 11/6 the audio was more than a tenth shorter than the real elapsed time (4,800 seconds of audio against 5,472 elapsed, for one).
 
-原因は ffmpeg の avfoundation 入力の作りにある。届いた音声バッファを 1 つしか持てず、
-読み出し側は「無ければ 10ms 寝る」というポーリングで取りに行く。バッファは 512 フレーム
-（48kHz で 10.67ms）ごとに届くので、寝ている間に次が来ると前のバッファは捨てられる。
-パケットの時刻を記録すると、ちょうど 1 バッファ分の飛びが全体の 10.3% に出た。
-ffmpeg 側にこれを調整するオプションは無い。
+The cause is how ffmpeg's avfoundation input is built. It can hold only one delivered audio buffer, and the reader polls for it, sleeping 10 ms when there is none. Buffers arrive every 512 frames (10.67 ms at 48 kHz), so when the next one arrives while it is asleep, the previous one is discarded.
+Recording the packet timestamps showed a gap of exactly one buffer in 10.3% of cases.
+ffmpeg has no option to tune this.
 
-害は 2 つあった。
+There were two harms.
 
-- **単語が欠ける** … 10ms の穴が毎秒 10 回前後あく。440Hz の正弦波を BlackHole に流して
-  20 秒録ると、ffmpeg は 17.58 秒・継ぎ目 192 箇所、`rec-audio` は 19.78 秒・継ぎ目 0 だった。
-  `adeclick`（クリック除去）が必要だったのも、この継ぎ目のため
-- **mic と sys の時刻がずれる** … 2 つの ffmpeg が別々に落とすので、トラック間のずれが
-  1 本の録音の中で最大 2.7 秒まで揺れた。時刻順に統合する方式では、話者の並び順が崩れる
+- **Words drop out** — a 10 ms hole opens about ten times a second. Playing a 440 Hz sine into BlackHole and recording 20 seconds, ffmpeg produced 17.58 seconds with 192 seams, while `rec-audio` produced 19.78 seconds with none. The reason `adeclick` was needed at all was those seams
+- **mic and sys drift apart in time** — two ffmpeg processes drop independently, so the gap between the tracks wandered by up to 2.7 seconds within a single recording. In a scheme that merges by timestamp, that destroys the speaker ordering
 
-そこで `lib/rec-audio.swift`（AVFoundation のコールバックで届いたバッファを全部書く、
-300 行弱のプログラム）に置き換えた。`rec-start.sh` が、無いか古いときに `swiftc` でビルドする。
+So it was replaced with `lib/rec-audio.swift` (a program of just under 300 lines that writes every buffer delivered by the AVFoundation callback). `rec-start.sh` builds it with `swiftc` when it is missing or out of date.
 
-- **16kHz への変換は AVFoundation に任せ、mono への畳み込みは自前でやる** …
-  チャンネルの扱いを任せると先頭チャンネルだけを取ることがあるため
-- **それでも抜けたら無音で埋める** … バッファの時刻から欠落を見つけ、同じ長さの無音を書く。
-  音が抜けるより時刻がずれるほうが害が大きい。埋めた回数と長さは終了時にログへ出し、
-  `rec-stop.sh` が `/tmp/rec-stop.log` に写す。1 回に埋めるのは 5 秒まで（スリープ対策）
-- **ffmpeg は保険として残す** … ビルドに失敗した、起動直後に落ちた、のどちらでも
-  `rec-start.sh` が ffmpeg に切り替えて録る。1 割欠けた録音でも、無いよりはよい。
-  `REC_ENGINE=ffmpeg` で明示的に戻すこともできる
+- **Leave the 16 kHz conversion to AVFoundation, but fold to mono ourselves** — leaving the channel handling to it sometimes takes only the first channel
+- **If something is still lost, fill it with silence** — find the gap from the buffer's timestamp and write silence of the same length. A time shift does more harm than missing audio. The number and length of fills are logged on exit, and `rec-stop.sh` copies them into `/tmp/rec-stop.log`. At most 5 seconds are filled at a time (for sleep)
+- **Keep ffmpeg as the fallback** — if the build fails, or it dies right after starting, `rec-start.sh` switches to ffmpeg. A recording missing a tenth of itself still beats no recording. `REC_ENGINE=ffmpeg` forces it explicitly
 
-### 出力デバイスの自動切替
+### Switching the output device automatically
 
-録音には BlackHole 入りの複数出力装置が必要だが、それを常用すると音量スライダーが効かない。
-そこで `rec-start.sh` が**録音中だけ**切り替え、`rec-stop.sh` が実デバイスへ戻す。
-復帰先は `/tmp/rec-prev-output` に残す。
+Recording needs a multi-output device containing BlackHole, but using that all the time disables the volume slider.
+So `rec-start.sh` switches to it **only while recording** and `rec-stop.sh` returns to the real device.
+Where to return to is kept in `/tmp/rec-prev-output`.
 
-デバイス名は `grep -F` で厳密に取る。複数出力装置の名前の先頭に空白が入る個体があるため。
+Device names are matched strictly with `grep -F`, because on some machines the multi-output device's name has a leading space.
 
-**プライマリ装置を BlackHole にする**こと。Bluetooth 機器をプライマリにすると、
-そのクロックの不安定さが全体に伝わって「自分の声も相手の声も無音」になる。
+**Make BlackHole the primary device.** With a Bluetooth device as primary, its unstable clock spreads through everything and "neither your voice nor theirs" is recorded.
 
-### BlackHole を使わない録音（`SYS_CAPTURE=tap`、2026-12-02）
+### Recording without BlackHole (`SYS_CAPTURE=tap`, 2026-12-02)
 
-相手の声（Mac が鳴らす音）を、BlackHole と複数出力装置なしで録る。`bin/rec-tap`（`lib/rec-tap.swift`）が
-Core Audio の**プロセスタップ**で取り、`rec-audio` と同じ 16kHz mono の `_sys.wav` を書く。後段は変えない。
+Record the far side (what the Mac plays) without BlackHole and without a multi-output device. `bin/rec-tap` (`lib/rec-tap.swift`) takes it with a Core Audio **process tap** and writes the same 16 kHz mono `_sys.wav` as `rec-audio`. Nothing downstream changes.
 
-- **作り** … `CATapDescription(stereoGlobalTapButExcludeProcesses:)`（`isPrivate`、`muteBehavior = .unmuted`）→
-  `AudioHardwareCreateProcessTap` → タップだけを持つ非公開の集約デバイス → IOProc。出力デバイスの手前で取るので
-  **出力を切り替えない**（音量スライダーが効いたまま。`/tmp/rec-prev-output` も書かない）。
-  `REC_TAP_APPS`（bundle id）でアプリを絞れる（`bundleIDs` と `isProcessRestoreEnabled` は macOS 26 から）
-- **欠落の扱いは rec-audio と同じ** … バッファの時刻（集約デバイスのサンプル番号）から欠落を見つけて無音で埋め、
-  終了時に「録音終了: …秒 / 無音で埋めた欠落: …回 …ms」を出す。1 回に埋めるのは 5 秒まで
-- **`kAudioAggregateDeviceTapAutoStartKey` は使わない** … ヘッダの説明では、最初に音が届くまで開始を待つ。
-  mic と sys はファイルの先頭をそろえて統合するので、頭がずれる。実測で、何も鳴っていない間も IO は止まらず
-  無音が届いた（80.7 秒の実行で 80.0 秒、欠落 0。ただし権限なしの状態での測定）
-- **権限の確認（`--probe`）** … 権限が無いとタップは止まらず**無音（すべて 0）を返す**（実測）。何も鳴っていない
-  のと見分けるため、自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで録れるかを見る
-  （mute なのでスピーカーにも BlackHole にも流れない）。0: 録れた / 2: 権限なし / 3: タップを作れない
+- **How it is built** — `CATapDescription(stereoGlobalTapButExcludeProcesses:)` (`isPrivate`, `muteBehavior = .unmuted`) → `AudioHardwareCreateProcessTap` → a private aggregate device holding only the tap → an IOProc. Because it takes the audio before the output device, **the output is not switched** (the volume slider keeps working, and `/tmp/rec-prev-output` is not written). `REC_TAP_APPS` (bundle ids) narrows it to particular apps (`bundleIDs` and `isProcessRestoreEnabled` are macOS 26 and later)
+- **Gaps are handled as in rec-audio** — find a gap from the buffer's timestamp (the aggregate device's sample count), fill it with silence, and print "録音終了: …秒 / 無音で埋めた欠落: …回 …ms" on exit. At most 5 seconds at a time
+- **`kAudioAggregateDeviceTapAutoStartKey` is not used** — the header says it waits for the first audio before starting. mic and sys are merged with their file beginnings aligned, so that skews the head. Measured, the IO did not stop while nothing was playing and silence arrived (80.0 seconds over an 80.7-second run, no gaps — though that was measured without permission)
+- **Checking permission (`--probe`)** — without permission the tap does not stop; it **returns silence (all zeros)** (measured). To tell that apart from nothing playing, we play a -80 dBFS sound ourselves and see whether a tap capturing only our own process, muted, records it (being muted, it reaches neither the speakers nor BlackHole). 0: recorded / 2: no permission / 3: cannot create a tap
 
-**権限は「責任プロセス」に付く**。公式文書は、アプリの Info.plist に `NSAudioCaptureUsageDescription` が要り、
-タップを持つ集約デバイスを初めて動かしたときに許可を求める、としている。CLI の rec-tap では、TCC の相手は
-rec-tap ではなく起動元のアプリになる。実測（macOS 26.6.2）:
+**Permission attaches to the "responsible process".** The official documentation says the app's Info.plist needs `NSAudioCaptureUsageDescription`, and that permission is asked for the first time an aggregate device holding a tap is started. For the rec-tap CLI, TCC's subject is not rec-tap but the app that launched it. Measured (macOS 26.6.2):
 
-| 起動元 | 結果 |
+| Launched from | Result |
 |---|---|
-| Claude Code のシェル | ダイアログは出ずに拒否。tccd のログは `Refusing authorization request for service kTCCServiceAudioCapture and subject Sub:{com.anthropic.claude-code} … without NSAudioCaptureUsageDescription key`。録音は -91dB（すべて 0） |
-| 同上、rec-tap に Info.plist（`NSAudioCaptureUsageDescription`、`CFBundleIdentifier`）を埋め込んで ad-hoc 署名 | 変わらない（判定の主体は起動元のまま） |
-| Claude デスクトップアプリの端末（`TERM_PROGRAM=claude-desktop`。利用者が実行） | **許可され、録れた**（tccd の `authValue=2`）。tap・Info.plist 埋め込み・sck の 3 つとも `--probe` が 0。Glass を鳴らしながら 21 秒録って 16kHz mono、max -16dB、欠落 0。権限のあるアプリから起こせば、タップも sck も正しく動くことの確認になった |
-| Terminal.app（SwiftBar → `rec-start-term.sh` の経路） | **未確認**。Terminal.app の Info.plist にも `NSAudioCaptureUsageDescription` は無い（`plutil -p` で確認）ので、拒否される恐れがある。拒否されれば rec-start.sh が sck（画面収録の権限）→ BlackHole → マイクだけ、の順に落とす |
+| Claude Code's shell | Denied with no dialog. tccd's log: `Refusing authorization request for service kTCCServiceAudioCapture and subject Sub:{com.anthropic.claude-code} … without NSAudioCaptureUsageDescription key`. The recording was -91 dB (all zeros) |
+| The same, with an Info.plist (`NSAudioCaptureUsageDescription`, `CFBundleIdentifier`) embedded in rec-tap and ad-hoc signed | No change (the subject of the judgement is still the launcher) |
+| The Claude desktop app's terminal (`TERM_PROGRAM=claude-desktop`, run by the user) | **Allowed, and it recorded** (tccd's `authValue=2`). All three of tap, the embedded Info.plist and sck returned 0 from `--probe`. Recording 21 seconds while playing Glass gave 16 kHz mono, max -16 dB, no gaps. This confirms that both the tap and sck work correctly when launched from an app that has the permission |
+| Terminal.app (the SwiftBar → `rec-start-term.sh` route) | **Unverified.** Terminal.app's Info.plist has no `NSAudioCaptureUsageDescription` either (checked with `plutil -p`), so it may well be denied. If it is, rec-start.sh falls back in the order sck (screen-recording permission) → BlackHole → microphone alone |
 
-そこで rec-tap に **ScreenCaptureKit の音声キャプチャ**（`REC_TAP_ENGINE=sck`。`capturesAudio`、
-`excludesCurrentProcessAudio`、映像は 2x2・1 秒 1 枚にして捨てる）を第 2 の方式として持たせ、`rec-start.sh` は
-タップの `--probe` が 2 なら sck の `--probe` を試す。sck の権限は「画面収録」で、スクショ機能
-（`lib/rec-shots.sh`）のために Terminal に付けてあればそのまま使える。どちらも駄目なら、BlackHole があれば
-`blackhole` に、無ければマイクだけで録る（録音は止めない）。Terminal での実測が済んだら、この表を埋める。
+So rec-tap carries **ScreenCaptureKit audio capture** as a second method (`REC_TAP_ENGINE=sck`: `capturesAudio`, `excludesCurrentProcessAudio`, with the video reduced to 2x2 at one frame per second and thrown away), and `rec-start.sh` tries sck's `--probe` when the tap's returns 2. sck's permission is "screen recording", which is already granted to Terminal if the screenshot feature (`lib/rec-shots.sh`) is in use. If neither works, it uses `blackhole` when BlackHole is present, and otherwise the microphone alone (recording is never stopped). This table will be filled in once Terminal has been measured.
 
-公式文書: [CATapDescription](https://developer.apple.com/documentation/coreaudio/catapdescription)、
-[AudioHardwareCreateProcessTap](https://developer.apple.com/documentation/coreaudio/audiohardwarecreateprocesstap(_:_:))、
-[Capturing system audio with Core Audio taps](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)、
-[NSAudioCaptureUsageDescription](https://developer.apple.com/documentation/bundleresources/information-property-list/nsaudiocaptureusagedescription)、
-[capturesAudio](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/capturesaudio)、
-[画面収録とシステムオーディオ録音へのアクセスを制御する（Apple サポート）](https://support.apple.com/ja-jp/guide/mac-help/mchld6aa7d23/mac)。
-`kAudioAggregateDeviceTapListKey` などのキーの意味は、公式サイトに説明が無く、SDK のヘッダ（`AudioHardware.h`）で確かめた。
+Official documentation: [CATapDescription](https://developer.apple.com/documentation/coreaudio/catapdescription),
+[AudioHardwareCreateProcessTap](https://developer.apple.com/documentation/coreaudio/audiohardwarecreateprocesstap(_:_:)),
+[Capturing system audio with Core Audio taps](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps),
+[NSAudioCaptureUsageDescription](https://developer.apple.com/documentation/bundleresources/information-property-list/nsaudiocaptureusagedescription),
+[capturesAudio](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/capturesaudio),
+[Controlling access to screen and system audio recording (Apple Support)](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac).
+The meaning of keys such as `kAudioAggregateDeviceTapListKey` is not explained on the official site; it was confirmed in the SDK header (`AudioHardware.h`).
 
-## 3. 文字起こし：whisper は黙って嘘をつく
+## 3. Transcription: whisper lies without saying so
 
-whisper.cpp に `large-v3-turbo` を使う。日本語指定。
-問題は精度ではなく、**自信を持って存在しない音声を出力すること**にある。
+whisper.cpp with `large-v3-turbo`, set to Japanese.
+The problem is not accuracy but that it **confidently emits speech that is not there**.
 
-### 幻聴（ハルシネーション）
+### Hallucination
 
-無音や非音声を渡すと「ご視聴ありがとうございました」「お疲れさまです」といった
-定型句を出す。学習データの字幕に由来する。さらに前セグメントを文脈に取り込むため、
-**同じ文を延々繰り返すループ**に入る。
+Given silence or non-speech, it produces stock phrases such as "ご視聴ありがとうございました" or "お疲れさまです", which come from subtitles in its training data. And because it takes the previous segment as context, it enters **a loop repeating the same sentence endlessly**.
 
-4段で防いでいる。
+Four layers prevent it.
 
-1. **無音を録らない** … 根本対策。正しい音声ルートを保つ
-2. **無音ガード** … `peak < -50dB` のトラックは文字起こし自体をスキップする
-3. **閾値** … `--no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4`
-4. **後処理** … トラック単位の重複除去と `fix-transcript.py`
+1. **Do not record silence** — the root fix. Keep the audio routing correct
+2. **A silence guard** — a track with `peak < -50dB` is not transcribed at all
+3. **Thresholds** — `--no-speech-thold 0.6 --logprob-thold -1.0 --entropy-thold 2.4`
+4. **Post-processing** — per-track deduplication and `fix-transcript.py`
 
-### VAD を既定で切っている理由
+### Why VAD is off by default
 
-`--vad` を有効にすると、セグメントの開始時刻（`offsets.from`）が実際の発話より
-**大幅に早くずれる**。無音を挟んだ区間がひとつのセグメントにまとめられ、
-その先頭の時刻が採用されるため。実測では **178秒の発話に5秒という時刻**が付いた。
+Enabling `--vad` makes a segment's start time (`offsets.from`) **much earlier than the actual speech**, because stretches separated by silence are bundled into one segment and that bundle's first timestamp is used. Measured, **speech at 178 seconds was labelled 5 seconds**.
 
-mic と sys を時刻順に統合する方式なので、時刻がずれると
-**話者の並び順が丸ごと壊れる**。要約の前提が崩れるので使えない。
-処理時間は VAD の有無でほとんど変わらないため、得るものもない。
+Since mic and sys are merged in time order, a shifted timestamp **destroys the speaker ordering completely**. That breaks the premise of the summary, so it cannot be used.
+Processing time barely changes with or without VAD, so there is nothing to gain either.
 
-### 初期プロンプト（語彙ヒント）を既定で切っている理由
+### Why the initial prompt (vocabulary hints) is off by default
 
-用語を並べた初期プロンプトは認識精度を上げるが、**whisper が暴走する**ことがある。
-実測では23分の会議で **543セグメント中540が同一文**になり、内容がほぼ全て失われた。
-同じ音声からプロンプトなしでは178セグメント・2400字が取れた。
+An initial prompt listing terms improves recognition, but **whisper sometimes runs away**. Measured, a 23-minute meeting came back with **540 of 543 segments identical**, losing almost all of its content. The same audio without a prompt gave 178 segments and 2,400 characters.
 
-用語の統一は要約側（`terms.tsv`）で行う方針に変えたので、ここで無理に効かせる必要がない。
-`WPROMPT=1` で有効にはできる。224トークン（日本語で概ね200文字）を超えた分は
-静かに無視されるため、`build-whisper-prompt.sh` が上限で打ち切って警告する。
-プロンプトが何に効くかは 12/2 の実測（下の「iPhone のボイスメモ 1 本を…」）を参照。文体には効くが、固有名詞は直らない。
+The policy moved to normalizing terms on the summary side (`terms.tsv`), so there is no need to force this here.
+`WPROMPT=1` enables it. Anything beyond 224 tokens (roughly 200 Japanese characters) is silently ignored, so `build-whisper-prompt.sh` truncates at the limit and warns.
+For what the prompt actually affects, see the 12/2 measurement below ("One iPhone voice memo compared…"). It affects the writing style but does not fix proper nouns.
 
-### 文字起こしを macOS の音声認識に替える（`ASR_ENGINE=apple`、既定）
+### Moving transcription to the macOS recognizer (`ASR_ENGINE=apple`, the default)
 
-whisper の問題は精度ではなく、無音部での幻聴と、同じ文を繰り返す暴走に集中している。
-11/5〜11/9 の 3 録音を調べたところ、相手がほぼ無音だった対面会議の sys トラックは 474 セグメント中
-469 が同じ文になり、自分が黙って聞いていた朝会の mic トラックは「はい」の連打になって、
-途中にあった自分の報告 4 文が丸ごと消えていた。
+whisper's problems are not about accuracy; they concentrate in hallucination over silence and in runaway repetition. Looking at three recordings from 11/5 to 11/9, the sys track of an in-person meeting where the far side was nearly silent came back with 469 of 474 segments identical, and the mic track of a stand-up where the author listened quietly became a string of "はい", with four sentences of their own report vanishing completely.
 
-そこで同じ 3 録音（5 トラック）で、ローカルで動く別の認識器を比べた。
+So other locally running recognizers were compared on the same three recordings (five tracks).
 
-| | 幻聴・暴走 | 文字量（whisper 比） | 読みやすさ | 処理時間（20 分の録音） |
+| | Hallucination / runaway | Characters (vs whisper) | Readability | Processing time (a 20-minute recording) |
 |---|---|---|---|---|
-| whisper.cpp large-v3-turbo | 起きる | 1.0 | 句読点あり。語彙・数字は最も正確 | 約 1 分（GPU） |
-| **macOS 26 の音声認識**（SpeechAnalyzer） | 起きない | 0.8〜1.1 | 句読点あり。数字・英字も正確 | 約 5 秒 |
-| Parakeet 日本語版（sherpa-onnx） | 起きない | 0.9〜1.0 | 句読点なし。数字が「6八55」のように崩れる | 約 15 秒（CPU） |
-| ReazonSpeech（sherpa-onnx） | 起きない | 0.7 | 句読点なし。取りこぼしが多い | 約 6 秒 |
+| whisper.cpp large-v3-turbo | Happens | 1.0 | Punctuated. The most accurate on vocabulary and numbers | About 1 minute (GPU) |
+| **The macOS 26 recognizer** (SpeechAnalyzer) | Does not happen | 0.8–1.1 | Punctuated. Numbers and Latin letters are accurate too | About 5 seconds |
+| Parakeet, Japanese (sherpa-onnx) | Does not happen | 0.9–1.0 | No punctuation. Numbers break up, as in "6八55" | About 15 seconds (CPU) |
+| ReazonSpeech (sherpa-onnx) | Does not happen | 0.7 | No punctuation. Drops a lot | About 6 seconds |
 
-macOS の音声認識を `lib/speech-ja.swift` として組み込み、既定にした。`process-audio.sh` が `ASR_ENGINE=apple`
-（既定）のときにビルドして `whisper-cli` の代わりに呼ぶ。**whisper-cli の `-oj` と同じ形の JSON を書く**ので、
-jq 以降の後段（トラック内の重複除去、漏れ込み除去、統合）は手を入れていない。
+The macOS recognizer was built in as `lib/speech-ja.swift` and made the default. `process-audio.sh` builds it and calls it instead of `whisper-cli` when `ASR_ENGINE=apple` (the default). It **writes JSON in the same shape as whisper-cli's `-oj`**, so nothing downstream of jq (per-track deduplication, bleed removal, merging) had to change.
 
-- **文で区切る** … 認識結果は 10〜15 秒の塊で返るので、語ごとの時刻を使って句点と 1 秒以上の間で
-  切り分け、whisper と同じくらいの粒度にする。mic と sys を時刻順に統合する後段が、長い塊だと
-  話者の並び順を崩すため
-- **落とす発言はある** … 朝会の録音で whisper より 2 割ほど文字が少なく、冒頭の「じゃあ始めましょうか」
-  のような発言を落とした。それでも既定にしたのは、whisper の暴走は発言をまとめて失う上に
-  幻聴がノートに残るのに対し、こちらの取りこぼしは局所的で済むため。`ASR_ENGINE=whisper` で戻せる
-- **失敗したら whisper** … ビルドできない、音声サービスに届かない（サンドボックス内など）、のどちらでも
-  そのトラックだけ whisper で取り直す
-- **音声は外に出ない** … 認識は Mac の中で行う。初回に日本語モデル（数百 MB）を macOS がダウンロードする
+- **Split into sentences** — results come back in chunks of 10–15 seconds, so per-word timings are used to split at full stops and pauses of a second or more, giving roughly the same granularity as whisper. The downstream merge of mic and sys by timestamp destroys the speaker ordering when chunks are long
+- **It does drop utterances** — a stand-up recording came back about 20% shorter than whisper's and lost openers like "じゃあ始めましょうか". It was still made the default because whisper's runaway loses whole stretches of speech and leaves hallucinations in the note, while this recognizer's omissions stay local. `ASR_ENGINE=whisper` switches back
+- **Fall back to whisper on failure** — whether it cannot be built or cannot reach the speech service (inside a sandbox, say), that one track is redone with whisper
+- **The audio does not leave** — recognition happens inside the Mac. macOS downloads the Japanese model (a few hundred MB) the first time
 
-### Apple の音声認識に語彙ヒントを渡せない理由（2026-11-17 調査）
+### Why vocabulary hints cannot be passed to Apple's recognizer (investigated 2026-11-17)
 
-`vocab.txt` の語を Apple の認識器にも教えられないか調べた。結論は **今の構成（`SpeechTranscriber`）では渡す口がなく、
-`DictationTranscriber` に替えれば渡せるが文字起こしの質が落ちるので採用しない**。`vocab.txt` は whisper 専用のまま。
+Whether the words in `vocab.txt` could also be given to Apple's recognizer was investigated. The conclusion: **the current setup (`SpeechTranscriber`) has no way to pass them, and switching to `DictationTranscriber` would allow it but lowers the transcription quality, so it is not adopted.** `vocab.txt` remains whisper-only.
 
-Speech フレームワーク（macOS 26）には `AnalysisContext.contextualStrings` がある。短い語句を最大 100 個登録し、
-`SpeechAnalyzer` の初期化時か `setContext` で渡すと「システム語彙に無い語でも認識されやすくなる」と公式文書にある。
-ただし、この仕組みを「精度向上の手段」として挙げているのは
-[DictationTranscriber の文書](https://developer.apple.com/documentation/speech/dictationtranscriber)だけで、
-[SpeechTranscriber の文書](https://developer.apple.com/documentation/speech/speechtranscriber)には記述がない。
-非公式には「SpeechTranscriber に渡してもコンパイルは通るが何も変わらない」という報告が複数ある
-（[dev.to の記事](https://dev.to/simple_memo/ios-26-didnt-kill-custom-vocabulary-youre-adding-it-to-the-wrong-module-5bdc)、
-[Apple Developer Forums](https://developer.apple.com/forums/thread/818005)。後者は一般ユーザーの投稿）。
+The Speech framework (macOS 26) has `AnalysisContext.contextualStrings`. Up to 100 short phrases can be registered and passed at `SpeechAnalyzer` initialization or via `setContext`, and the official documentation says it makes "words outside the system vocabulary easier to recognize".
+But the only place this mechanism is presented as a way to improve accuracy is
+[the DictationTranscriber documentation](https://developer.apple.com/documentation/speech/dictationtranscriber);
+[the SpeechTranscriber documentation](https://developer.apple.com/documentation/speech/speechtranscriber) says nothing about it.
+Unofficially, there are several reports that "passing it to SpeechTranscriber compiles but changes nothing"
+([a dev.to article](https://dev.to/simple_memo/ios-26-didnt-kill-custom-vocabulary-youre-adding-it-to-the-wrong-module-5bdc),
+[Apple Developer Forums](https://developer.apple.com/forums/thread/818005); the latter is a post by a member of the public).
 
-これを実測で確かめた。`say` で作った合成音声に架空の固有名詞を入れ、その語をヒントに渡す実験と、
-実際の会議録音（22 分、sys トラック）での比較。
+This was checked by measurement: an experiment with fictional proper nouns in synthetic speech made with `say`, passing those words as hints, and a comparison on a real meeting recording (22 minutes, the sys track).
 
-| 認識器 | 合成音声（ヒント無し→有り） | 会議録音 22 分 |
+| Recognizer | Synthetic speech (without hints → with) | A 22-minute meeting recording |
 |---|---|---|
-| `SpeechTranscriber`（現行） | ja・en とも **変化なし**（`setContext` でも初期化時に渡しても同じ） | 157 セグメント・4452 字、処理 6 秒。ヒント有無で差分 0 |
-| `DictationTranscriber` | 効く。「モルバニック→モルヴァニック」「Zafra→Zyphrantor」 | 141 セグメント・**3218 字**、処理 **30 秒**。セグメント最長 **102 秒**。ヒント有無で差分 0 |
+| `SpeechTranscriber` (current) | **No change** in either ja or en (the same whether via `setContext` or at initialization) | 157 segments, 4,452 characters, 6 seconds. Zero difference with or without hints |
+| `DictationTranscriber` | It works. "モルバニック→モルヴァニック", "Zafra→Zyphrantor" | 141 segments, **3,218 characters**, **30 seconds**. The longest segment was **102 seconds**. Zero difference with or without hints |
 
-`DictationTranscriber` は語彙ヒントを受け付けるものの、同じ録音で文字数が 3 割近く減り（合成音声でも文末が欠けた）、
-処理は 5 倍かかり、100 秒を超えるセグメントが出る。mic と sys を時刻順に統合する後段は長いセグメントで話者の並びが崩れる。
-そして肝心の誤認識（「河地さん」→「河内さん」など）は、`vocab.txt` に正表記があってもヒントでは直らなかった。
-ヒントは「偏らせる」だけで、この程度の誤認識には届かない。
+`DictationTranscriber` does accept vocabulary hints, but on the same recording the character count dropped by nearly 30% (the synthetic speech lost sentence endings too), processing took five times as long, and segments over 100 seconds appeared. The downstream merge of mic and sys by timestamp breaks the speaker ordering on long segments.
+And the misrecognitions that actually matter ("河地さん" → "河内さん", for instance) were not fixed by hints even with the correct spelling in `vocab.txt`.
+Hints only "bias"; they do not reach misrecognitions of this kind.
 
-以上から、固有名詞の修正は引き続き要約側の `terms.tsv` で行う。認識段階で直したくなったら、
-`DictationTranscriber` の `customizedLanguage`（`SFSpeechLanguageModel` によるカスタム言語モデル）が残る手段だが、
-上の質の低下は同じモジュールの話なので、そちらを選ぶ理由にはなりにくい。
+So proper nouns continue to be corrected on the summary side, in `terms.tsv`. If correcting them at the recognition stage ever becomes necessary, `DictationTranscriber`'s `customizedLanguage` (a custom language model via `SFSpeechLanguageModel`) remains an option, but the quality loss above is a property of the same module, so it is hard to justify.
 
-### iPhone のボイスメモ 1 本を whisper のプロンプト有無と Apple で比べた（2026-12-02 実測）
+### One iPhone voice memo compared across whisper with and without a prompt, and Apple (measured 2026-12-02)
 
-iPhone のボイスメモ（m4a、53 分、対面の打ち合わせ 3 人）を `<録音ID>_mic.wav` に変換して処理したところ、
-Apple の音声認識で問題なく通った（492 セグメント・15,338 字、処理 18 秒。sys が無いので mic 側の話者分離が掛かり、
-覚えていた声 1 人に名前が付いた）。同じ音声で、whisper（large-v3-turbo）をプロンプト無し・
-`vocab.txt` から作った今のプロンプト（A）・その会議の用語と出席者名を並べたプロンプト（B）の 3 通りで回し、比べた。
+An iPhone voice memo (m4a, 53 minutes, a three-person in-person meeting) was converted to `<recording id>_mic.wav` and processed; the Apple recognizer handled it without trouble (492 segments, 15,338 characters, 18 seconds; with no sys track the mic side got speaker separation, and one remembered voice was named).
+The same audio was then run through whisper (large-v3-turbo) three ways — no prompt, the current prompt built from `vocab.txt` (A), and a prompt listing that meeting's terms and attendees (B) — and compared.
 
-| | Apple | whisper 無し | whisper A | whisper B |
+| | Apple | whisper, none | whisper A | whisper B |
 |---|---|---|---|---|
-| 処理時間 | 18 秒 | 154 秒 | 157 秒 | 155 秒 |
-| 文字数 / セグメント | 15,338 / 492 | 15,092 / 2,287 | 15,312 / 1,419 | 15,723 / 1,311 |
-| 句読点（、。） | あり | 0 | 254 | 711 |
-| 「えー」 | 9 | 100 | 46 | 52 |
-| 同じ文の最長連続 | なし | 2 | 3 | 2 |
-| Bastion / J-SOX / Azure / CSV | バッチョン / ジェイソックス / アジューロ / 11 回 | バッチョン / JSOX / ○ / 19 回 | 同左 | バッチョン / J-SOX / ○ / 19 回 |
+| Processing time | 18 s | 154 s | 157 s | 155 s |
+| Characters / segments | 15,338 / 492 | 15,092 / 2,287 | 15,312 / 1,419 | 15,723 / 1,311 |
+| Punctuation (、。) | present | 0 | 254 | 711 |
+| "えー" | 9 | 100 | 46 | 52 |
+| Longest run of the same sentence | none | 2 | 3 | 2 |
+| Bastion / J-SOX / Azure / CSV | バッチョン / ジェイソックス / アジューロ / 11 times | バッチョン / JSOX / ○ / 19 times | same as left | バッチョン / J-SOX / ○ / 19 times |
 
-分かったこと。
+What it showed.
 
-- **プロンプトは文体に効き、語彙には効かない**。句読点付きの文で渡したので出力にも句読点が付き、相づちが半分になり、
-  セグメントが長くまとまった。一方、プロンプトに入れた Bastion は 3 通りとも「バッチョン」のまま、人名の認識も変わらず。
-  J-SOX のハイフンと Power BI の回数が動いた程度。11/17 の Apple の語彙ヒントと同じく「偏らせる」だけで、誤認識は直らない
-- **効果は録音の後半で薄れる**。A は句読点が最初の 10 分に 243、残り 43 分に 11。B は後半も 474 残った。
-  B の語が会話に実際に出続け、直前の出力として文脈に残ったためと見ている（推測）
-- **無音トラックの無い 1 本の録音では暴走しなかった**。既定 OFF の理由（上の 540/543）は無音部の話で、この形の録音には出ていない
-- whisper の利点は英語の略語（CSV、Azure）の正確さで、プロンプトとは無関係に得られる
+- **A prompt affects the style, not the vocabulary.** Because it was given as punctuated sentences, the output came out punctuated, the backchannels halved, and segments bundled up longer. Meanwhile Bastion, which was in the prompt, stayed "バッチョン" in all three, and the recognition of personal names did not change. About all that moved was J-SOX's hyphen and the count of Power BI. Like Apple's vocabulary hints on 11/17, it only "biases"; it does not fix misrecognitions
+- **The effect fades in the second half of a recording.** A had 243 punctuation marks in the first 10 minutes and 11 across the remaining 43. B still had 474 in the second half. The guess is that B's words kept actually occurring in the conversation and stayed in context as recent output (speculation)
+- **No runaway on a single recording with no silent track.** The reason it is off by default (the 540/543 above) is about silent stretches, and that does not appear in a recording shaped like this
+- whisper's advantage is accuracy on English abbreviations (CSV, Azure), and that comes regardless of the prompt
 
-結論は変えない。既定は Apple のまま、固有名詞は `terms.tsv` で直す。whisper を使う録音で読みやすさが欲しいときは
-`WPROMPT=1` を付ける価値があるが、「IT エンジニアの打ち合わせ」という前提を与えても固有名詞は直らない。
+The conclusion does not change. Apple stays the default, and proper nouns are fixed in `terms.tsv`. `WPROMPT=1` is worth adding when readability matters on a whisper recording, but even given the premise "a meeting of IT engineers", proper nouns are not fixed.
 
-### 重複除去を「統合前」に置いている理由
+### Why deduplication comes *before* merging
 
-同じ文が連続するのは、無音部で whisper が空回りした跡。これを畳むのだが、
-**mic と sys を統合した後では畳めない**。相手の発言が間に挟まって「連続」でなくなるためだ。
-だからトラック単位で、時系列に混ぜる前に落とす。句読点と空白の違いは無視して比較する。
+A run of identical sentences is the trace of whisper spinning over silence. We fold those away — but **after mic and sys are merged it cannot be done**, because the far side's remarks come between them and they are no longer consecutive.
+So it happens per track, before they are interleaved in time. Differences in punctuation and whitespace are ignored in the comparison.
 
-畳んだ結果がもとの 1/3 未満になったら「暴走した可能性」を警告する。
+If the result of folding is less than a third of the original, it warns that a runaway is likely.
 
-## 4. 話者分離：mic=自分 / sys=相手
+## 4. Speaker separation: mic = me, sys = them
 
-2トラックを別々に文字起こしし、`offsets.from`（ミリ秒）で時刻順に統合して
-`[mm:ss 話者] 本文` の形にする。連続する同一話者はまとめる。
+The two tracks are transcribed separately and merged in time order by `offsets.from` (milliseconds) into `[mm:ss speaker] text`. Consecutive lines from the same speaker are joined.
 
 ```
 [00:03 自分] おはようございます。今日はリリース判定の件で。
 [00:07 相手] はい。ステージングの確認結果から共有します。
 ```
 
-**限界** … マイクだけでは、相手側は何人いても全員「相手」になる。この限界が次の `me.txt` を必要にする。
-相手側を人ごとに分けるには、声の特徴で分ける話者ダイアライゼーションが要る（下記 `DIARIZE=1`）。
+**The limit** — with the microphone alone, however many people are on the far side, they are all "相手". That limit is what makes `me.txt` below necessary.
+Splitting the far side by person needs speaker diarization by voice characteristics (`DIARIZE=1`, below).
 
-### 相手側を声で分ける（`DIARIZE`、既定 ON）
+### Splitting the far side by voice (`DIARIZE`, on by default)
 
-`lib/diarize.py` が相手の音声に pyannote（`speaker-diarization-community-1`）をかけ、「何秒〜何秒は誰の声か」を
-求めて、文字起こしの各セグメントをいちばん長く重なる声の持ち主に割り当てる。出力は `[mm:ss 相手A]` の形。
-誰が A かは録音ごとに決まり、人の特定はしない（それには声の特徴を保存して録音をまたいで照合する必要があり、
-別の話になる）。
+`lib/diarize.py` runs pyannote (`speaker-diarization-community-1`) over the far side's audio to work out "who is speaking from when to when", and assigns each transcript segment to whoever overlaps it longest. The output is `[mm:ss 相手A]`.
+Who A is, is decided per recording; no person is identified (that would need voice characteristics stored and matched across recordings, which is another matter).
 
 ```
 [00:16 相手A] おはようございます。
@@ -327,69 +266,37 @@ Apple の音声認識で問題なく通った（492 セグメント・15,338 字
 [02:01 相手B] ではいつも通り … たくまさんで、
 ```
 
-**pyannote を選んだ理由** … 11/5〜11/9 の 3 録音で sherpa-onnx（pyannote の分離モデル + WeSpeaker の声の特徴）
-と比べた。sherpa-onnx は 20 分の会議が 40 秒で速いが、閾値しだいで 1〜16 人と結果が変わり、1 人の長い説明が
-2 人に割れた。pyannote は調整なしで 3 人・2 人・5 人と会話として読める分かれ方になり、朝会では「進行役 1 人と
-報告者 4 人」の構造が出た。ただし正解の記録はなく、人が読み比べた判断。
+**Why pyannote** — it was compared against sherpa-onnx (pyannote's separation model plus WeSpeaker's voice characteristics) on three recordings from 11/5 to 11/9. sherpa-onnx was fast (a 20-minute meeting in 40 seconds) but gave anywhere from 1 to 16 people depending on the threshold, and split one person's long explanation across two. pyannote produced 3, 2 and 5 people with no tuning, in splits that read as conversation, and for the stand-up it brought out the structure of "one facilitator and four reporters". There is no ground truth, though; this was a human reading and comparing.
 
-- **GPU で動かす** … Mac の GPU（MPS）で音声の 6%（12 分の会議で 46 秒、20 分で 72 秒。ほかに起動 35 秒）。
-  CPU だと 45% かかり 1 時間の会議で 27 分になるので、`DIARIZE_DEVICE=auto` は MPS があれば使う
-- **通信しない** … モデルは `~/.cache/voice-notes/hf` から読み（`HF_HUB_OFFLINE=1`）、pyannote が既定で送る
-  利用統計も `PYANNOTE_METRICS_ENABLED=0` で止める。音声は外に出ない。初回のモデル取得だけ Hugging Face の
-  アカウントと利用条件への同意が要る（`bin/setup-diarize.sh`）
-- **漏れ込み除去の後に置く** … 除去は時間と本文で比べるので、話者欄が「相手A」になっても影響しない
-- **1 人なら書き換えない／短い話者は数えない** … 1 人しか見つからなければ「相手」のまま。合計 5 秒に満たない
-  話者は相づちや雑音の寄せ集めなので数えない。声の区間と重ならないセグメントは 2 秒以内の最も近い区間に寄せる
-- **要約プロンプトにも伝える** … 要約テンプレート（`data/templates/*.md`。元は `data/summary-prompt.txt`）に「相手A・相手B は声で区別した別々の参加者」と
-  書いた。LLM が担当欄に「相手B」と書けるようになる
-- **短い発言は声の判定を信用しない** … 相手が 1 人だった 2 つの会議（11/10 の 1on1 と DSU）が、どちらも
-  「主役＋短い発言だけの 1 人」の 2 人に分かれた。余分な 1 人は 55 行で中央値 7 字（「はい」「大丈夫ですか？」）。
-  短い声は特徴が取れず、相づちが集まって架空の話者になる。クラスタリングの閾値（既定 0.6）を上げても
-  直らなかった（0.9 でも 1on1 は 2 人のまま、朝会は 5 人→3 人に崩れる）。そこで割り当てのあとに後処理を置いた。
-  10 字未満か 1.5 秒未満のセグメントは、時間的に最も近い長いセグメントの話者に合わせる。それでも残った
-  小さな話者（文字量 15% 未満かつ文の長さの中央値 12 字以下）は近い話者に畳む。この後処理で 1on1 と DSU は
-  1 人になり、5 人の朝会は 5 人のまま、11/5 の開発会議は 3 人→2 人になった（正解は不明）。長く話す人は
-  中央値が長いので畳まれない
-- **弱い所** … 文の切り方が話者の交代をまたぐと、セグメント全体が長く話したほうの話者になる。短い発言だけで
-  参加している人は、上の後処理で隣の人に畳まれる。対面の会議（全員がマイクに入る）は mic 側にも同じ分離を
-  掛けて解決した（下記「対面の会議」）
+- **Run it on the GPU** — on the Mac's GPU (MPS) it takes 6% of the audio's length (46 seconds for a 12-minute meeting, 72 for a 20-minute one, plus 35 seconds of startup). On CPU it takes 45%, which is 27 minutes for an hour-long meeting, so `DIARIZE_DEVICE=auto` uses MPS when it is there
+- **No network traffic** — the models are read from `~/.cache/voice-notes/hf` (`HF_HUB_OFFLINE=1`), and the usage statistics pyannote sends by default are stopped with `PYANNOTE_METRICS_ENABLED=0`. The audio does not leave. Only the first model download needs a Hugging Face account and acceptance of the terms (`bin/setup-diarize.sh`)
+- **Placed after bleed removal** — removal compares times and text, so a speaker field reading "相手A" does not affect it
+- **One person means no rewrite; short speakers are not counted** — if only one person is found, it stays "相手". A speaker with less than 5 seconds in total is an aggregation of backchannels and noise and is not counted. A segment that overlaps no voice region is attached to the nearest region within 2 seconds
+- **Tell the summarizing prompt too** — the summary templates (`data/templates/*.md`, originally `data/summary-prompt.txt`) say that 相手A and 相手B are separate participants distinguished by voice. That lets the LLM write "相手B" in an owner column
+- **Do not trust the voice judgement on short utterances** — two meetings with a single person on the far side (the 1-on-1 and the DSU on 11/10) both split into "the main speaker plus one who only makes short remarks". The surplus person had 55 lines with a median of 7 characters ("はい", "大丈夫ですか？"). Short speech yields no characteristics, so backchannels collect into a fictional speaker. Raising the clustering threshold (0.6 by default) did not fix it (at 0.9 the 1-on-1 was still two people and the stand-up collapsed from 5 to 3). So a post-processing step was added after assignment: a segment under 10 characters or 1.5 seconds takes the speaker of the nearest long segment in time. Any small speaker still left (under 15% of the characters, with a median sentence length of 12 characters or less) is folded into the nearest speaker. With this, the 1-on-1 and the DSU became one person, the five-person stand-up stayed at five, and the development meeting of 11/5 went from 3 to 2 (ground truth unknown). People who talk at length have a long median and are not folded
+- **Weak points** — when a sentence boundary crosses a change of speaker, the whole segment goes to whoever spoke longer. Someone who participates only with short remarks is folded into a neighbour by the post-processing above. In-person meetings (where everyone reaches the microphone) were solved by applying the same separation to the mic side (see "In-person meetings" below)
 
-### 声を覚えて名前を付ける（`bin/name-speakers.sh`）
+### Remembering a voice and giving it a name (`bin/name-speakers.sh`)
 
-相手A・相手B は録音ごとの仮の名前で、別の録音と対応しない。そこで「この録音の相手A は河地さん」と
-一度教えると、ノートのラベルを実名に書き換え、同時にその声の特徴を名前付きで覚える仕組みを足した。
+相手A and 相手B are provisional names within one recording and do not correspond across recordings. So a mechanism was added: tell it once that "相手A in this recording is Kawachi", and it rewrites the note's labels to the real name while remembering that voice's characteristics under it.
 
 ```
 bin/name-speakers.sh --apply 20261110-140049 A=河地 B=ソミ
 ```
 
-- **声の特徴は処理時に残しておく** … pyannote は話者ごとの声の特徴（256 個の数値）も返す。`diarize.py` が
-  話者ごとに平均して `~/.config/voice-notes/speakers/<録音ID>.json` に書く（数 KB）。wav は 7 日で消えるが、
-  これがあれば後からでも教えられる
-- **覚えた声は `data/voices.json`** … 名前ごとに、教えた録音の数だけ特徴を溜める。照合は「その人の
-  どれかの記録との最大の類似度」で見るので、教えるたびに声の幅（体調・マイク）を覆うようになる
-- **迷ったら名前を付けない** … いちばん似た人との類似度が `VOICE_MATCH_MIN`（0.7）以上、かつ 2 番目に似た人との差が
-  `VOICE_MATCH_MARGIN`（0.1）以上のときだけ名前にする。6 録音 12 話者で測ると、同じ人どうしは 0.67〜0.91、
-  別の人どうしは最大 0.68 で、少し重なる。0.7 は「別の人に名前を付けない」側に寄せた値で、
-  取りこぼし（同じ人なのに 相手A のまま）は教えるたびに減る。知っている人が増えると似た声の人も増えるが、
-  誤って名前を付けるより「相手A」のまま残すほうが害が小さい。同じ名前に 2 人が当たったら似ているほうだけ
-- **重くならない** … 特徴は 1 人 1 回ぶん約 1KB、照合はベクトルの内積で、人数が 100 人でも一瞬。
-  処理時間は話者分離そのもの（20 分の録音で約 70 秒）で決まる
-- **ノートの書き換えは、その録音の節だけ** … デイリーノートには他の会議の「相手A」も居るので、
-  `## 🎙️ … HH:MM〜` の見出しから次の `## ` までを対象にする。書き換える前に `$VAULT/.notes_backup_<日時>/` へ退避する
-- **生体情報として扱う** … 声の特徴は Mac の外に出さず、`voices.json` も `speakers/` も git に入れない。
-  同僚の声を記録することになるので、社内のルールと本人の了解は確認しておく
-- **準備が無ければ黙って飛ばす** … 標準ライブラリだけで動いていた Python に PyTorch（約 1GB）が加わるので、
-  `bin/setup-diarize.sh` を実行した環境でだけ働く。無ければ警告を出して「相手」のまま書く。`DIARIZE=0` で止められる
+- **Keep the voice characteristics at processing time** — pyannote also returns each speaker's voice characteristics (256 numbers). `diarize.py` averages them per speaker and writes `~/.config/voice-notes/speakers/<recording id>.json` (a few KB). The wav is deleted after 7 days, but with this you can still name them later
+- **Remembered voices live in `data/voices.json`** — for each name, one set of characteristics per recording you taught it. Matching looks at "the highest similarity against any of that person's records", so each time you teach it, it covers more of that voice's range (health, microphone)
+- **When in doubt, do not name** — a name is only assigned when the similarity to the closest person is at least `VOICE_MATCH_MIN` (0.7) *and* the gap to the second closest is at least `VOICE_MATCH_MARGIN` (0.1). Measured across 6 recordings and 12 speakers, the same person scores 0.67–0.91 and different people at most 0.68, so they overlap a little. 0.7 leans towards "do not put someone else's name on it"; the misses (the same person left as 相手A) shrink every time you teach it. As you come to know more people, more of them sound alike — but leaving "相手A" does less harm than naming the wrong person. If two people match the same name, only the closer one is used
+- **It does not get heavy** — the characteristics are about 1 KB per person per recording, and matching is a vector dot product, instant even at 100 people. The processing time is set by the separation itself (about 70 seconds for a 20-minute recording)
+- **Only that recording's section of the note is rewritten** — a daily note holds other meetings' 相手A too, so the target is from the `## 🎙️ … HH:MM〜` heading to the next `## `. Before rewriting, the original goes to `$VAULT/.notes_backup_<timestamp>/`
+- **Treated as biometric data** — the voice characteristics never leave the Mac, and neither `voices.json` nor `speakers/` goes into git. You end up recording your colleagues' voices, so check your organization's rules and get their consent
+- **Silently skipped when the setup is missing** — it adds PyTorch (about 1 GB) to a Python that otherwise ran on the standard library alone, so it works only where `bin/setup-diarize.sh` has been run. Without it, a warning is printed and "相手" is written. `DIARIZE=0` turns it off
 
-### 対面の会議：mic 側も声で分ける（`DIARIZE_MIC`、既定 auto）
+### In-person meetings: split the mic side by voice too (`DIARIZE_MIC`, `auto` by default)
 
-4 人が同じ部屋で自分の PC のマイクだけで録ると、全員の声が mic に入り、sys（BlackHole）は無音になる。
-mic=自分 の前提が崩れ、文字起こしが全部「自分」になっていた（11/19 の対面会議。sys は平均 -73dB）。
+When four people in one room record with just one laptop's microphone, everyone's voice lands in mic and sys (BlackHole) is silent. The premise "mic = me" collapses and the whole transcript came out as "自分" (the in-person meeting of 11/19; sys averaged -73 dB).
 
-**採った方法** … sys に相手の声がほぼ無いとき、`process-audio.sh` が mic にも `diarize.py` を掛ける。
-仮の名前は `--label 話者` で「話者A」「話者B」…にし、sys 側の「相手A」と区別する。「自分」は声で見分ける。
-自分の声を `data/voices.json` に「自分」の名前で覚えさせておくと、一致した話者が「自分」になる。
+**What was taken** — when sys has almost no far-side audio, `process-audio.sh` applies `diarize.py` to mic as well. The provisional names are 話者A, 話者B, … via `--label 話者`, distinguishing them from the sys side's 相手A. "自分" is identified by voice: once your own voice is remembered in `data/voices.json` under the name 自分, the matching speaker becomes "自分".
 
 ```
 [00:00 話者A] 最近なんかセキュリティ系のインシデントが多いですね。多いですね。
@@ -397,312 +304,223 @@ mic=自分 の前提が崩れ、文字起こしが全部「自分」になって
 [00:40 自分] ボロに被害をくらったというか、 PHPのていのは本当に即停止して夜中対応し …
 [01:09 話者C] はいじゃあ準備できましたのでよろしくお願いします。すいませんあの先週 …
 ```
-（11/19 の対面会議を処理し直したもの。4 人に分かれ、自分 189 秒・話者A 263 秒・話者B 181 秒・話者C 1096 秒）
+(The in-person meeting of 11/19, reprocessed. It split into four: 自分 189 s, 話者A 263 s, 話者B 181 s, 話者C 1,096 s.)
 
-- **掛ける条件** … sys が無音で飛ばされたか、sys の文字起こしの文字数が mic の 5% 未満のとき（`auto`）。
-  無音ガード（ピーク -50dB）だけでは足りなかった。11/19 の対面会議の sys はピーク -31dB で通り、「あ」1 セグメントが出た。
-  `DIARIZE_MIC=1` で Teams の会議でも掛け、`0` で止める。`DIARIZE=0` なら両方止まる
-- **Teams の会議では掛けない** … mic は自分だけで、スピーカーからの漏れ込みは `dedup-bleed.py` が落とす。
-  これまでの挙動を変えない
-- **自分の声の覚えさせ方** … Teams の会議では mic が分離されないので話者ファイルができない。そこで
-  `bin/diarize-mic.sh <録音ID>` が mic だけに `diarize.py`（文字起こし無しの `-` モード）を掛け、
-  `~/.config/voice-notes/speakers/<録音ID>.mic.json` に話者ごとの声の特徴を残す。覚えている人の声
-  （スピーカーから漏れた相手）には名前が付くので、名前の付かない中でいちばん長い話者が自分。それを
-  `bin/name-speakers.sh --apply --voice-only <録音ID> 話者A=自分` で覚える。`--voice-only` はノートに触らない。
-  名前は必ず「自分」（`diarize.py` が mic 側でこの名前に一致した話者を「自分」と書く）
-- **話者ファイルは sys と別名** … `<録音ID>.json`（相手A…）と `<録音ID>.mic.json`（話者A…）。
-  `name-speakers.sh` は両方読み、ラベル `A=` は 相手A、`話者A=` は mic 側
-- **要約プロンプトにも伝える** … 「話者A・話者B は対面で同じマイクに入った参加者。自分の行が別にあれば自分ではない」
+- **When it applies** — when sys was skipped as silent, or sys's transcript is under 5% of mic's in characters (`auto`). The silence guard (peak -50 dB) alone was not enough: 11/19's sys peaked at -31 dB and passed, producing one segment of "あ". `DIARIZE_MIC=1` applies it to Teams meetings too, `0` turns it off. `DIARIZE=0` stops both
+- **Not applied to Teams meetings** — there, mic is just you, and bleed from the speakers is removed by `dedup-bleed.py`. The existing behaviour is unchanged
+- **How to teach it your own voice** — in a Teams meeting mic is not separated, so no speaker file is produced. So `bin/diarize-mic.sh <recording id>` applies `diarize.py` to mic alone (in the transcript-free `-` mode) and leaves each speaker's characteristics in `~/.config/voice-notes/speakers/<recording id>.mic.json`. Voices it already knows (the far side bleeding through the speakers) get names, so the longest of the unnamed speakers is you. Remember it with `bin/name-speakers.sh --apply --voice-only <recording id> 話者A=自分`. `--voice-only` does not touch the note. The name must be 自分 (that is the name `diarize.py` writes for a matching speaker on the mic side)
+- **The speaker file has a different name from sys's** — `<recording id>.json` (相手A…) and `<recording id>.mic.json` (話者A…). `name-speakers.sh` reads both; the label `A=` means 相手A and `話者A=` the mic side
+- **Tell the summarizing prompt too** — "話者A and 話者B are participants who were in the room on the same microphone. If there is a separate 自分 line, they are not you"
 
-**自分の声は Teams 経由でも対面でも同じに取れる（2026-11-19 実測）** … 室内マイクの遠い声は Teams 経由の声と
-特徴が違うのではないかと心配したが、自分の声については当たらなかった。どちらも自分の PC のマイクで
-自分が話すので、経路が同じだから。3 録音の mic を分けて声の特徴（コサイン類似度）を比べた:
+**Your own voice comes out the same through Teams and in person (measured 2026-11-19)** — the worry was that a distant voice on a room microphone would have different characteristics from one through Teams, but for your own voice it does not hold, because either way you speak into your own laptop's microphone, so the path is the same. The mic tracks of three recordings were separated and their voice characteristics compared (cosine similarity):
 
-| 比べたもの | 類似度 |
+| Compared | Similarity |
 |---|---|
-| Teams 朝会（085936）の自分 114 秒 ↔ Teams DSU（113152）の自分 719 秒 | 0.86 |
-| Teams DSU の自分 ↔ 対面会議（140300）の話者C 188 秒 | **0.93** |
-| Teams 朝会の自分 ↔ 対面会議の話者C | 0.81 |
-| 対面会議の話者C ↔ 同じ会議の他の 3 人 | 0.38〜0.60 |
-| 対面会議の話者C ↔ voices.json の相手 23 人 | 最大 0.34 |
+| 自分 in the Teams stand-up (085936), 114 s ↔ 自分 in the Teams DSU (113152), 719 s | 0.86 |
+| 自分 in the Teams DSU ↔ 話者C in the in-person meeting (140300), 188 s | **0.93** |
+| 自分 in the Teams stand-up ↔ 話者C in the in-person meeting | 0.81 |
+| 話者C in the in-person meeting ↔ the other three in the same meeting | 0.38–0.60 |
+| 話者C in the in-person meeting ↔ the 23 people in voices.json | at most 0.34 |
 
-対面会議の 4 人（263 / 181 / 189 / 1096 秒）のうち話者C だけが Teams 由来の自分に一致し、本文（自社サイトの障害対応の話）とも
-合った。Teams 由来の「自分」を覚えさせるだけで、対面の自分を 0.93 で見分けられる（閾値 0.7、2 番目との差 0.1 を余裕で超える）。
-対面由来（140300 の話者C）も「自分」として足した。照合は「その人のどれかの記録との最大」なので、足して損はない。
-朝会の 114 秒のほうは短く（0.81）、足していない。
+Of the four in the in-person meeting (263 / 181 / 189 / 1,096 s), only 話者C matched the Teams-derived 自分, and the content (handling an outage on our own site) fitted too. Simply teaching it the Teams-derived "自分" identifies the in-person you at 0.93, comfortably past the 0.7 threshold and the 0.1 margin.
+The in-person one (話者C of 140300) was added as 自分 as well. Matching takes "the highest against any of that person's records", so adding costs nothing.
+The stand-up's 114 seconds was short (0.81) and was not added.
 
-一方、**相手の声は経路で変わる**。スピーカーから mic に漏れた相手 4 人は sys 側の同じ人と 0.84〜0.92 で一致したが
-（スピーカー→マイクの経路でも特徴は保たれる）、対面会議の他の 3 人は voices.json の誰とも 0.6 を超えなかった。
-Teams で覚えた同僚が対面で居ても名前が付かない可能性がある。対面で居た人は、その録音の `話者A=名前` で
-別途教えると覆える（未確認）。
+**The far side's voice, on the other hand, does change with the path.** The four people who bled from the speakers into mic matched the same people on the sys side at 0.84–0.92 (the speaker-to-microphone path preserves the characteristics), but the other three in the in-person meeting did not exceed 0.6 against anyone in voices.json.
+A colleague remembered through Teams may therefore go unnamed when they are there in person. That should be fixable by teaching it separately from that recording with `話者A=name` (unverified).
 
-**弱い所** … 自分を覚えさせていなければ、自分も 話者A・B… のどれかになる。対面で 1 人しか見つからなければ
-（自分だけが話した）「自分」のまま。話者分離は mic 1 本ぶん増えるので、33 分の録音で GPU 110〜163 秒かかる。
+**Weak points** — without having taught it your voice, you too become one of 話者A, B, …. If only one person is found in person (only you spoke), it stays "自分". Speaker separation now runs on one more track, so a 33-minute recording takes 110–163 seconds on the GPU.
 
-### 漏れ込みの除去：スピーカーで聞くと、相手の声が「自分」にも出る
+### Bleed removal: listening on speakers puts the far side into "自分" too
 
-Mac のスピーカーで聞いていると、相手の声がマイクにも入る。Teams は自分でエコーを消してから
-送信するが、こちらはマイクの生の音を録っているので、**同じ発言が sys（相手）と mic（自分）の
-両方で文字起こしされる**。10/26〜11/6 の 38 件では「自分」の 6,769 行のうち 76% がこの重複だった。
-誰の発言かが崩れるので、タスクの担当の振り分けにも響く。
+Listening through the Mac's speakers puts the far side's voice into the microphone as well. Teams cancels the echo before sending, but we record the microphone raw, so **the same utterance is transcribed in both sys (them) and mic (me)**. Across 38 recordings from 10/26 to 11/6, 76% of the 6,769 "自分" lines were these duplicates. It wrecks who said what, which then affects how tasks are assigned.
 
-`lib/dedup-bleed.py` が、時刻順に統合する直前に mic 側のセグメントを 1 つずつ見て、
-同じ時間帯の相手セグメントに同じ文があれば落とす。
+`lib/dedup-bleed.py` walks the mic segments one by one just before the time-order merge, and drops any whose text also appears in a far-side segment from the same stretch of time.
 
-1. 区間（開始〜終了）が前後 2 秒の余裕つきで重なる相手セグメントを集める
-2. 句読点と空白を除き、mic 側の「2 文字の並び」が相手側にどれだけ含まれるかを数える
-3. 0.6 以上なら漏れ込みとして落とす。6 文字に満たない文は判定せずに残す
+1. Collect far-side segments whose interval (start to end) overlaps, with 2 seconds of slack on each side
+2. Strip punctuation and whitespace, and count how much of the mic side's two-character sequences appear on the far side
+3. At 0.6 or above, drop it as bleed. Sentences under 6 characters are left alone, untested
 
-スピーカーで NHK ニュースを流した 3 分半の録音では、「自分」41 セグメントのうち 40 が落ち、
-文字起こしは 2,457 字から 952 字になった。
+On a three-and-a-half-minute recording with NHK news playing through the speakers, 40 of the 41 "自分" segments were dropped and the transcript went from 2,457 characters to 952.
 
-**区間の重なりで見る理由** … whisper の文の切り方はトラックごとに違う。相手側で 1 文だったものが
-mic 側では後半だけの別セグメントになり、開始時刻は 10 秒以上ずれることがある。
+**Why it looks at interval overlap** — whisper splits sentences differently in each track. What was one sentence on the far side may be a separate segment covering only its second half on the mic side, and the start times can differ by more than 10 seconds.
 
-**スピーカーのときだけ掛ける理由** … ヘッドホンでは漏れない（mic と sys の相関はスピーカーで 0.5、
-Shokz で 0.02）。漏れていない録音に掛けても、相手の言葉を復唱した自分の発言を落とす危険が
-残るだけになる。`rec-start.sh` が録音開始時の出力デバイス名を `<録音>_out.txt` に残し、
-`process-audio.sh` がそれを `BLEED_OUTPUTS` のパターンと照らす。記録が無い録音には掛けない。
-`BLEED_DEDUP=1` / `0` で強制できる。
+**Why it only applies on speakers** — headphones do not bleed (the correlation between mic and sys is 0.5 on speakers and 0.02 with Shokz). Applying it to a recording with no bleed only leaves the risk of dropping something you said while repeating the other side's words back. `rec-start.sh` leaves the output device name at the start of the recording in `<recording>_out.txt`, and `process-audio.sh` matches it against the `BLEED_OUTPUTS` pattern. Recordings with no record of it are left alone. `BLEED_DEDUP=1` / `0` forces it.
 
-**「迷ったら残す」に倒している** … 自分の発言を消すほうが、重複が残るより害が大きい。そのため
+**It leans towards "keep it when in doubt"** — deleting something you said does more harm than leaving a duplicate. So:
 
-- 相手側の文字起こしが飛ばした一節は、漏れ込みでも残る（比べる相手がない）
-- 「はい」のような短い文は、自分の相づちか漏れ込みかを文字では区別できないので残す
-- 漏れ込みと自分の発言が 1 セグメントに混ざると、一致率が下がって丸ごと残る
-- 出力の判断は録音開始時の 1 回だけ。途中でスピーカーとヘッドホンを切り替えても追従しない
+- A passage the far side's transcription skipped survives even if it is bleed (there is nothing to compare against)
+- Short sentences such as "はい" are kept, because text cannot tell your own backchannel from bleed
+- When bleed and your own speech are mixed in one segment, the match rate drops and the whole segment survives
+- The output is judged once, at the start of the recording. Switching between speakers and headphones midway is not followed
 
-**音で引き算する方法を採らなかった理由** … 録音が ffmpeg だった頃は mic と sys のずれが
-録音中に数秒揺れていて、音声どうしを突き合わせられなかった。`rec-audio` にしてずれは
-数 ms に収まったので今ならできるが、Python の標準ライブラリだけでは重い。
-まず文字で落とし、残り方を見てから考える。
+**Why subtracting the audio was not taken** — back when recording used ffmpeg, the gap between mic and sys wandered by seconds during a recording, so the audio could not be lined up. With `rec-audio` the gap is down to milliseconds and it would now be possible, but it is heavy with Python's standard library alone. Drop by text first, see what is left, and reconsider.
 
-**過去のノートは `bin/dedup-notes.sh` で直す** … この除去を入れる前のノートには whisper の
-セグメントが残っていないので、ノートの行（同じ話者の連続セグメントをつないだもの）どうしを
-比べる。漏れ込みと判定した行が「自分」の 3 割に満たないノートは、ヘッドホンで聞いた会議の
-復唱とみて触らない（実際の分布は 5 割以上と 1 割未満の二山になる）。要約は直さない。
-重複が 9 割を超えていた 3 件で要約を作り直して比べたが、話題と結論は変わらなかった。
+**Older notes are fixed with `bin/dedup-notes.sh`** — notes from before this removal have no whisper segments left, so it compares note lines (consecutive segments from the same speaker, joined). A note where fewer than 30% of the "自分" lines are judged bleed is taken to be a meeting heard on headphones, where it is repetition, and is left alone (the real distribution is bimodal, above 50% and below 10%). Summaries are not corrected. Three notes with over 90% duplication had their summaries regenerated for comparison, and the topics and conclusions did not change.
 
-### me.txt が必要な理由
+### Why me.txt is needed
 
-要約を作る LLM は、相手の発言に出てくる人名を一律で第三者だと解釈する。
-すると「相手が高橋さんに依頼した作業」＝自分のタスクなのに、
-「相手待ち」に振り分けてしまう。
+The summarizing LLM reads any personal name appearing in the far side's speech as a third party.
+So "the work they asked Takahashi to do" — your own task — gets filed under "waiting on them".
 
-`me.txt` に自分の呼ばれ方（姓だけ、あだ名、音が崩れやすい表記）を書いておくと、
-要約プロンプトに「あなたはこう呼ばれます」として渡され、自分のタスクとして扱われる。
-「相手待ち」にこの名前が出てきたら不合格として要約を作り直す。
+Writing what people call you into `me.txt` (surname alone, nicknames, spellings that get garbled) passes it into the summarizing prompt as "this is what you are called", and those become your tasks.
+If one of those names turns up under "waiting on them", the summary fails validation and is regenerated.
 
-## 5. 用語の正規化：文字起こしは書き換えない
+## 5. Term normalization: the transcript is never rewritten
 
-**方針** … 文字起こしは生の記録として残す。用語の正規化は要約を作るときに行う。
+**The policy** — the transcript stays as a raw record. Term normalization happens when the summary is written.
 
-理由は、文脈でしか判別できない語があること。「確度」と「撮影角度」は同じ音で、
-どちらが正しいかは前後を読まないと決まらない。機械置換では必ず事故る。
+The reason is that some words can only be told apart from context. 確度 and 撮影角度 sound the same, and which is right depends on reading what surrounds them. Mechanical substitution is bound to cause an accident.
 
-`terms.py` が3段構えで扱う。
+`terms.py` handles it in three stages.
 
 ```mermaid
 flowchart LR
-    T["terms.tsv<br/>正しい表記 + 誤認識の例 + 補足"]
-    T --> B["① build_prompt_block<br/>要約プロンプトに添える"]
-    B --> L["LLM が文脈を読んで<br/>正しい表記で書く"]
-    L --> F["② find_leftovers<br/>誤表記が残っていないか"]
-    F -- 残っている --> R["要約を作り直す"]
-    F -- きれい --> A["③ apply<br/>最後の保険で機械置換"]
+    T["terms.tsv<br/>correct spelling + examples of the misrecognition + a note"]
+    T --> B["① build_prompt_block<br/>attach it to the summarizing prompt"]
+    B --> L["The LLM reads the context<br/>and writes the correct spelling"]
+    L --> F["② find_leftovers<br/>is a wrong spelling left?"]
+    F -- left --> R["Regenerate the summary"]
+    F -- clean --> A["③ apply<br/>mechanical substitution, as a last resort"]
     R --> L
 ```
 
-1. **プロンプトに添える** … LLM に文脈判断させる。補足欄に「どういう場面で使う語か」
-   「紛らわしい同音語との違い」を書くとここで効く
-2. **残存チェック** … 要約に既知の誤表記が残っていたら不合格にして作り直す
-3. **機械置換** … 取りこぼしへの保険
+1. **Attach it to the prompt** — let the LLM judge from context. Writing "what situation the word is used in" and "how it differs from a confusable homophone" in the note column is what pays off here
+2. **Leftover check** — if a known wrong spelling survives into the summary, fail it and regenerate
+3. **Mechanical substitution** — insurance against what slipped through
 
-誤認識の例の先頭に `?` を付けると「文脈依存」の印になり、②と③の対象から外れる。
-正しい意味で使われることもある語（「確度」など）に使う。
+Prefixing an example of the misrecognition with `?` marks it "context-dependent" and excludes it from ② and ③. Use it for words that are sometimes genuinely correct (確度, for one).
 
-### カタカナのゆれを吸収する
+### Absorbing katakana variation
 
-カタカナの崩れ方は一定しない。長音・小書き文字・促音・濁点を落として比較する。
+Katakana breaks down inconsistently. Long vowels, small kana, geminate marks and voicing marks are stripped before comparing.
 
 ```
 エニーフォーカス / エニフォーカス / エニィフォーカス → エニフカス
 ```
 
-小書き文字は「フォ」の一部にも伸ばし棒の代わりにも使われるため、
-まとめて落とすほうがゆれを吸収できる。さらに編集距離1まで許して
-「フ→ホ」のような1文字違いも拾う。この仕組みがあるので、
-**誤認識の例は1〜2個登録すれば足りる**。網羅する必要はない。
+Small kana are used both as part of "フォ" and in place of a long-vowel mark, so stripping them together absorbs more variation. On top of that, an edit distance of 1 is allowed, catching one-character differences such as "フ→ホ".
+Because of this, **one or two examples of a misrecognition are enough**; there is no need to be exhaustive.
 
-**正しい表記そのものを誤表記と見なさない** … このゆれ吸収は検証（要約に誤表記が
-残っていないか）にも使っているが、「セキュリティー→セキュリティ」のように長音や促音
-だけが違う組は、吸収すると両者が同じ形になる。初期の実装はこれを見落としていて、
-正しく「セキュリティ」と書けている要約まで「誤認識が残っている」と判定し、
-3 回作り直した末に最良案を採用し、推敲結果も毎回棄却していた（辞書 41 語のうち 6 語が該当）。
-今は、正しい表記と同じか、ゆれを吸収すると正しい表記と同じになる語は検証で数えない。
-推敲後の本文も、検証の前に同じ機械置換を通す。
+**Do not treat a correct spelling as a wrong one** — this variation-absorbing is also used in validation (checking that no wrong spelling survives), but pairs that differ only in a long vowel or a geminate, such as セキュリティー and セキュリティ, become identical once absorbed. The early implementation missed this and judged a summary that correctly wrote セキュリティ as "still containing a misrecognition", regenerating three times before taking the best candidate and rejecting the polished version every time (6 of the 41 dictionary words were affected).
+Now, a word that is the same as the correct spelling, or becomes the same once variation is absorbed, is not counted in validation. The polished body also goes through the same mechanical substitution before validation.
 
-## 6. 要約：生成しっぱなしにしない
+## 6. Summarizing: never leave the generation unchecked
 
-ローカル LLM（既定 `gemma4:latest`）は
+A local LLM (`gemma4:latest` by default) sometimes
 
-- 文の途中でいきなり停止する
-- 後半のセクションを丸ごと省略する
+- stops dead in the middle of a sentence
+- omits whole sections from the second half
 
-ことがある。そのため `summarize.py` は**生成するたびに完結性を検証し、駄目なら作り直す**。
+So `summarize.py` **validates completeness after every generation and regenerates when it fails**.
 
 ```mermaid
 flowchart TD
-    I["文字起こし"] --> C["num_ctx を長さから決める<br/>len×1.4 + 2000 + 8192 に収まる段階へ"]
-    C --> G["生成<br/>temperature 0.3 + 0.1×試行回数"]
-    G --> S["sanitize<br/>見出しレベル・箇条書き記号・<br/>チェックボックス・観点ラベルを整える"]
-    S --> V{"検証"}
-    V -- 合格 --> E["terms.apply → タイトル分離 → 出力"]
-    V -- 不合格 --> RT{"試行 < 3 ?"}
-    RT -- はい --> G
-    RT -- いいえ --> BEST["最良のものを出して警告"]
+    I["Transcript"] --> C["Choose num_ctx from the length<br/>the tier that fits len×1.4 + 2000 + 8192"]
+    C --> G["Generate<br/>temperature 0.3 + 0.1×attempt"]
+    G --> S["sanitize<br/>tidy heading levels, bullet markers,<br/>checkboxes and aspect labels"]
+    S --> V{"Validate"}
+    V -- pass --> E["terms.apply → split off the title → output"]
+    V -- fail --> RT{"attempts < 3 ?"}
+    RT -- yes --> G
+    RT -- no --> BEST["Emit the best one with a warning"]
 ```
 
-### 検証している項目
+### What is validated
 
-| 項目 | 落とす理由 |
+| Item | Why it fails |
 |---|---|
-| 5セクションが揃っているか | 後半を丸ごと省略することがある |
-| 文末が途切れていないか | 生成上限や途中停止の検出 |
-| タスクが「やること／担当／期限」の3列の表になっているか | 書式指示を外して箇条書きにすることがある |
-| 担当が「関係者」「担当者」等の曖昧語でないか | 判断できないなら「未定」と書かせる |
-| 既知の誤表記が残っていないか | 用語集の文脈判断に失敗している |
-| 生成上限に到達していないか | `done_reason == 'length'` |
+| Are all five sections present | It sometimes omits the whole second half |
+| Is the last sentence complete | Detects hitting the generation limit or stopping midway |
+| Are the tasks a three-column table of task / owner / due date | It sometimes drops the format instruction and writes a bullet list |
+| Is the owner not a vague word such as 関係者 or 担当者 | If it cannot tell, make it write 未定 |
+| Is a known wrong spelling left | The glossary's context judgement failed |
+| Did it hit the generation limit | `done_reason == 'length'` |
 
-再試行では温度を少し上げる。同じ失敗の繰り返しを避けるため。
-3回とも通らなければ、**問題が少なく、より長いもの**を選んで警告付きで出す。
-黙って不完全な要約を残さない。
+Each retry raises the temperature a little, to avoid repeating the same failure.
+If none of the three passes, it emits **the one with the fewest problems, and longer**, with a warning.
+It never silently leaves an incomplete summary.
 
-### コンテキスト長を自動で決める
+### Choosing the context length automatically
 
-固定にすると長い会議で入力が静かに切り捨てられる。日本語はおよそ1文字=1トークン強なので、
-`len(文字起こし) × 1.4 + プロンプト2000 + 出力8192` が収まる段階（16k→32k→64k→128k）を選ぶ。
+Fixing it means a long meeting's input is silently truncated. Japanese is roughly a little over one token per character, so it picks the tier (16k → 32k → 64k → 128k) that fits `len(transcript) × 1.4 + 2000 for the prompt + 8192 for the output`.
 
-### タイトル
+### Titles
 
-録音開始時に Teams から会議名が読めていれば（`<録音>_title.txt`）、それをそのまま見出しと
-文字起こしのファイル名に使う。人が付けた名前のほうが後から探す手がかりになるため、
-要約から作るタイトルより優先する。会議名の読み方は `lib/meeting-title.sh` の冒頭に書いてある
-（Teams の「ウィンドウ」メニューの項目を System Events で読む。AX のウィンドウ一覧は
-Teams が別の Space にあると空になり、開いた直後は会議名の無い名前を返したので使わない）。
-録音開始直後の 1 回で見つからなければ、`lib/meeting-title-watch.sh` が録音の続く間 15 秒おきに
-読み直し、取れた時点で `<録音>_title.txt` を書く（Teams は入室前や会議ウィンドウが開く途中だと
-「組織名 | アカウント」だけの名前を返すことがあり、2026-11-24 の朝の 2 件はそれで要約タイトルになった）。
-読み直しは rec-start.sh から Terminal の中で切り離して起動するので、アクセシビリティの権限は
-録音開始時と同じものが使える。停止時に読む案は採らなかった。自動停止は会議から出て 20 秒後で
-会議ウィンドウが閉じており、停止処理は SwiftBar から走るので権限も無い。
-取得の経過は `MEETING_TITLE_LOG`（既定 `/tmp/rec-meeting-title.log`）に残す。録音開始は Terminal の中で
-動き、その画面の出力は保存されないため、ここを見ないと「なぜ付かなかったか」が分からない。
+If the meeting name could be read from Teams when recording started (`<recording>_title.txt`), it is used as the heading and the transcript's file name as it is. A name a human gave is a better handle for finding things later, so it takes priority over a title generated from the summary.
+How the meeting name is read is described at the top of `lib/meeting-title.sh` (read the items of Teams' "Window" menu through System Events; the AX window list is not used, because it comes back empty when Teams is on another Space and returns names without the meeting name just after opening).
+If one pass right after recording starts finds nothing, `lib/meeting-title-watch.sh` rereads every 15 seconds for as long as recording continues and writes `<recording>_title.txt` as soon as it succeeds (Teams sometimes returns a name of just "organization | account" before you enter or while the meeting window is opening, which is how two recordings on the morning of 2026-11-24 ended up with summary-generated titles).
+The reread is started detached from inside Terminal by rec-start.sh, so it can use the same Accessibility permission as the start of the recording. Reading it at stop time was not taken: an automatic stop happens 20 seconds after leaving the meeting, when the meeting window has closed, and stop processing runs from SwiftBar, which has no permission.
+The course of the attempt is kept in `MEETING_TITLE_LOG` (`/tmp/rec-meeting-title.log` by default). Recording starts inside Terminal and that window's output is not saved, so without this there is no way to know why no name was attached.
 
-会議名が無いときは、要約の先頭に「タイトル: ○○」を書かせ、切り出して見出しに使う。20文字以内。
-長すぎたり無かったりしたら、**概要だけを渡した短い生成**でタイトルだけ作り直す
-（要約本文の作り直しは高くつくため）。それでも収まらなければ、
-「〜会議」「〜の件」のような情報量の少ない接尾語を落とし、
-並列（「A と B」）は前半だけ残す形で区切りの良い位置で切り詰める。
+When there is no meeting name, the summary is made to write "タイトル: …" at the top, which is cut out and used as the heading. 20 characters at most.
+If it is too long or missing, the title alone is regenerated with **a short generation given only the overview** (regenerating the summary body is expensive).
+If it still does not fit, low-information suffixes such as "〜会議" or "〜の件" are dropped, a coordination ("A と B") keeps only its first half, and it is truncated at a clean break.
 
-### 観点ラベルを外す理由
+### Why aspect labels are stripped
 
-プロンプトは「議題ごとの詳細」の箇条書きに、背景・経緯 / 議論された内容 / 懸念 / 結論が
-読み取れるように書かせている。モデルはこれを分類ラベルと受け取り、全行を
-「- 議論された内容: 〜」で始めることがあった（過去ノートで 300 行超）。同じ語が並ぶだけで
-情報は増えないので、プロンプトで「ラベルを付けない」と悪い例つきで指示し、
-それでも付いたときは `sanitize` がラベルだけを落として本文を残す。
+The prompt asks for the bullets under "議題ごとの詳細" to make background, what was discussed, concerns and conclusions readable. Models took this as classification labels and sometimes began every line with "- 議論された内容: 〜" (over 300 lines in past notes). The same word repeated adds no information, so the prompt says not to label, with a bad example, and when labels appear anyway `sanitize` strips the label and keeps the text.
 
-### チェックボックスを外す理由
+### Why checkboxes are stripped
 
-自動生成の時点では誰の宿題か確定していない。`- [ ]` にすると Obsidian の dataview が
-**他人の分まで自分の ToDo に並べる**。振り分けは人がやり、そのとき自分の分だけ
-`- [ ]` に書き換える運用。「該当なし」の行も素の「なし」にして、
-中身のないタスクが ToDo に並ぶのを防ぐ。
+At generation time it is not settled whose homework something is. Making them `- [ ]` makes Obsidian's dataview **list other people's items among your own to-dos**. Assigning them is a human job, and at that point you rewrite just your own as `- [ ]`.
+"該当なし" lines are reduced to a bare "なし" too, so that empty tasks do not line up in the to-do list.
 
-### 画面に出た資料を要約に混ぜる（`SHOT_DESCRIBE`、既定 OFF）
+### Folding the material shown on screen into the summary (`SHOT_DESCRIBE`, off by default)
 
-**採った方法** … 録音中に残したスクショ（下の第 8 節）を、停止後に 1 枚ずつ Ollama の画像入力
-（`describe-shots.py`、モデルは要約と同じ gemma4）で「資料の内容」として書き出させ、
-`[12:34 画面] 見積 320万円／納期 2027/03/31…` の行を文字起こしの該当時刻に差し込んで `summarize.py` に渡す。
-プロンプトには「画面の行は発言ではない。資料の数値・項目名は取り込み、誰の発言としても書かない」と書いた。
+**What was taken** — the screenshots kept during the recording (section 8 below) are, after stopping, passed one at a time to Ollama's image input (`describe-shots.py`, the same gemma4 model as the summary) to write out "the content of the material", and lines such as `[12:34 画面] 見積 320万円／納期 2027/03/31…` are inserted into the transcript at the matching time before it goes to `summarize.py`.
+The prompt says that a 画面 line is not speech, that the figures and item names in the material should be taken in, and that it must not be attributed to anyone as speech.
 
-- **既定では行わない** … 実機で 2 会議ぶん動かしたところ、説明は正確だったが停止後の処理が 1 枚 10〜30 秒ずつ
-  延びる。利用者の判断で「画像がノートにあれば足りる。画面の文字起こしは要らない」となり、既定を OFF にした
-  （`SHOT_DESCRIBE=1` で戻る。処理し直し `SHOT_DESCRIBE=1 bin/process-audio.sh <録音>` でも付けられる）。
-  OFF のときは画像と時刻だけをノートに埋め込み、要約には何も混ぜない。「資料なし」の判定も無くなるので、
-  参加者の映像だけの画面を落とすのは第 8 節の類似度のしきい値だけが頼りになる。
-- **文字起こしノートの本文には混ぜない** … 本文は生の記録として残す方針（第 5 節）。画像と説明は
-  ノート末尾の「## 画面に出た資料」に別の節として置く。要約の入力だけに混ぜる。
-- **返事は JSON で型を固定する** … `has_material`（資料が写っているか）と `content`。
-  「1 行目に 資料: あり／なし と書け」と頼む形では、モデルが見出しを飛ばして本文から書き始めることがあり、
-  判定が読めなかった。Ollama の `format` にスキーマを渡すと必ずこの形で返る。
-  `has_material=false`（参加者の映像だけ）の画面は要約にもノートにも入れない。自分で撮ったもの
-  （手動・⌘⇧）は判定に関わらずノートに載せる。
-- **説明は `<BASE>_shots/desc.tsv` に溜める** … 処理し直し（`process-audio.sh` の再実行）で画像の説明を
-  やり直さないため。`--force` で作り直せる。
-- **1 枚 10〜30 秒** … 長辺を 1280px に縮めて渡し、`think: false`。合成した見積スライド（5 秒）では金額・納期・表の値・
-  担当名まで表記どおりに拾え、実機の Teams のウィンドウ（17 秒）でも投稿者名・本文・識別子（DAQ_CalibIMUStat 等）を
-  正しく読めた。画面全体（3024px）は 27 秒。60 枚（`SHOT_MAX`）だと 10〜30 分かかりうるので、
-  変わったときだけ残す間引きが効いていることが前提。
+- **Off by default** — run across two real meetings, the descriptions were accurate but post-stop processing grew by 10–30 seconds per image. The user's judgement was that "having the image in the note is enough; a transcript of the screen is not needed", so the default became off (`SHOT_DESCRIBE=1` brings it back, and reprocessing with `SHOT_DESCRIBE=1 bin/process-audio.sh <recording>` can add it after the fact). With it off, only the images and their timestamps are embedded in the note and nothing is folded into the summary. The "no material" judgement also disappears, so dropping screens that only show participants' video rests entirely on the similarity threshold of section 8.
+- **Not mixed into the transcript's body** — the body stays a raw record (section 5). The images and descriptions go in a separate section, "## 画面に出た資料", at the end of the note. They are folded only into the summary's input.
+- **The reply's type is pinned with JSON** — `has_material` (whether material is shown) and `content`.
+  Asking it to "write 資料: あり／なし on the first line" sometimes had the model skip the heading and start from the body, leaving the judgement unreadable. Giving Ollama's `format` a schema always returns this shape.
+  A screen with `has_material=false` (only participants' video) goes into neither the summary nor the note. Ones you captured yourself (manual, ⌘⇧) go into the note regardless of the judgement.
+- **Descriptions accumulate in `<BASE>_shots/desc.tsv`** — so that reprocessing (re-running `process-audio.sh`) does not redo the image descriptions. `--force` regenerates them.
+- **10–30 seconds per image** — the long edge is shrunk to 1280 px and `think: false` is used. On a synthetic quotation slide (5 seconds) it picked up the amount, the delivery date, the table's values and the owner names exactly as written, and on a real Teams window (17 seconds) it correctly read the poster's name, the body and identifiers such as DAQ_CalibIMUStat. A whole screen (3024 px) took 27 seconds. Sixty images (`SHOT_MAX`) could take 10–30 minutes, so this depends on the thinning that keeps only what changed.
 
-### 推敲：ローカル LLM の文体を yomiyasu で整える
+### Polishing: tidy the local LLM's prose with yomiyasu
 
-ローカル LLM の要約は内容は拾えていても、「提案がなされ」「合意形成されました」「着地しました」
-のような回りくどい受け身・名詞化・比喩が多く、読み返すときに引っかかる。
-そこで `polish-summary.py` が Claude Code をヘッドレス（`claude -p`）で呼び、
-`/yomiyasu` スキルに推敲させてからノートへ追記する。
+A local LLM's summary picks up the content but is full of roundabout passives, nominalizations and metaphors — "提案がなされ", "合意形成されました", "着地しました" — that snag when you read it back.
+So `polish-summary.py` calls Claude Code headless (`claude -p`) and has the `/yomiyasu` skill rework it before it is appended to the note.
 
-**`SUM_PROVIDER=ollama` なら、ここだけが外部に通信する**。送るのは要約の本文だけで、音声と文字起こしは送らない。
-送りたくなければ `POLISH=off`（2026-12 から新規利用者の既定。旧名 `YOMIYASU=0` も読む）。推敲の方式は `POLISH=off|api|claude-cli` で選ぶ（この節は `claude-cli` の説明）。
+**With `SUM_PROVIDER=ollama`, this is the only part that talks to the outside.** What is sent is the summary body alone; the audio and the transcript are not sent.
+If you would rather not send it, `POLISH=off` (the default for new users from 2026-12; the old name `YOMIYASU=0` is read too). The method is chosen with `POLISH=off|api|claude-cli` (this section describes `claude-cli`).
 
 ```mermaid
 flowchart TD
-    S["要約（summarize.py の出力）"] --> W["作業ディレクトリに summary.md を書く<br/>~/.cache/voice-notes/yomiyasu/"]
-    W --> C["claude -p '/yomiyasu summary.md を推敲して<br/>summary.final.md に保存…'<br/>--model sonnet --allowedTools Read,Write,Edit,Bash(python3:*)"]
-    C --> R{"summary.final.md が<br/>書かれたか"}
-    R -- いいえ／失敗／時間切れ --> ORIG["推敲前の要約を使う"]
-    R -- はい --> V{"検証<br/>summarize.validate +<br/>長さ・タスク件数・話題見出し数"}
-    V -- 不合格 --> ORIG
-    V -- 合格 --> OUT["推敲後の本文を使う"]
+    S["The summary (summarize.py's output)"] --> W["Write summary.md in the work directory<br/>~/.cache/voice-notes/yomiyasu/"]
+    W --> C["claude -p '/yomiyasu polish summary.md<br/>and save it to summary.final.md…'<br/>--model sonnet --allowedTools Read,Write,Edit,Bash(python3:*)"]
+    C --> R{"Was summary.final.md<br/>written?"}
+    R -- "no / failed / timed out" --> ORIG["Use the unpolished summary"]
+    R -- yes --> V{"Validate<br/>summarize.validate +<br/>length, task count, topic heading count"}
+    V -- fail --> ORIG
+    V -- pass --> OUT["Use the polished body"]
 ```
 
-**claude を直接ではなくスキル経由で呼ぶ理由** … yomiyasu は「意味を変えない・情報を足さない」を
-最優先にした推敲ルールと、lint と diff の検査スクリプトを持っている。要約に向けたプロンプトを
-自前で書くより、そのルールに乗せたほうが「読みやすくなったが内容が変わった」事故が少ない。
+**Why it goes through the skill rather than calling claude directly** — yomiyasu has polishing rules that put "do not change the meaning, do not add information" first, plus lint and diff inspection scripts. Riding on those rules causes fewer "it reads better but the content changed" accidents than writing a summary-specific prompt ourselves.
 
-**プロンプトで構造を縛る理由** … 議事録（minutes）として扱わせ、5つの `###` 見出し、
-`####` の話題見出し、「- 」の箇条書き、タスクの表（やること／担当／期限の3列）をそのまま残すよう指示する。
-推敲後も `summarize.validate` と同じ検証にかけるので、構造が崩れれば推敲前に戻るだけだが、
-戻るたびに30秒と API 代が無駄になる。最初から通る形で返してもらう。
+**Why the prompt constrains the structure** — it is told to treat the text as minutes, keeping the five `###` headings, the `####` topic headings, the "- " bullets and the task table (three columns: task / owner / due date) as they are.
+The polished text goes through the same validation as `summarize.validate`, so a broken structure merely reverts to the unpolished version — but each revert wastes 30 seconds and the API cost. Better to get a passing shape the first time.
 
-**最終稿を標準出力ではなくファイルで受け取る理由** … yomiyasu は推敲後に「変えたところ」
-「確認の記録」といった報告を返答に書く。本文だけを切り出すより、ファイルに保存させて
-報告は `--stats` のログ（`/tmp/rec-stop.log`）へ流すほうが確実。
+**Why the final text comes back in a file rather than on stdout** — after polishing, yomiyasu writes a report of "what was changed" and "the inspection record" into its reply. Having it save a file and sending the report to the `--stats` log (`/tmp/rec-stop.log`) is more reliable than cutting the body out of that.
 
-**失敗しても要約を失わない** … `claude` が無い（GUI 起動で PATH が最小、未インストール）、
-API エラー、`YOMIYASU_TIMEOUT`（既定900秒）超過、推敲後の検証に不合格、
-Python の予期しない例外。どれも推敲前の要約をそのまま出す。推敲は付加的な処理であって、
-これで録音メモが消えてはいけない。
+**A failure never loses the summary** — `claude` missing (a minimal PATH from a GUI launch, or not installed), an API error, exceeding `YOMIYASU_TIMEOUT` (900 seconds by default), failing validation afterwards, an unexpected Python exception: every one of them emits the unpolished summary. Polishing is an extra; it must never destroy the meeting note.
 
-**作業ディレクトリを固定する理由** … 毎回 `mktemp` すると `~/.claude/projects/` に
-セッションの置き場所が増え続ける。固定の場所を毎回空にしてから使う。
+**Why the work directory is fixed** — `mktemp` every time keeps adding session directories under `~/.claude/projects/`. A fixed location is emptied before each use.
 
-**モデルは sonnet** … 推敲はルールに沿った定型作業で、判断を要する仕事ではない。
-model-router の判断表どおり、高いモデルは使わない。`YOMIYASU_MODEL` で変えられる。
+**The model is sonnet** — polishing is routine work along a set of rules, not a job requiring judgement. Following the model-router's decision table, no expensive model is used. `YOMIYASU_MODEL` changes it.
 
-## 7. 出力：要約とノートを分ける
+## 7. Output: keep the summary and the note apart
 
-全文文字起こしをデイリーノートに直接入れていたところ、**ノートの8割が文字起こしで埋まって
-開きにくくなった**。そこで `$VAULT/transcripts/` へ別ファイルに分離した。
+When the full transcript went straight into the daily note, **80% of the note was transcript and it became hard to open**. So it was split out into its own file under `$VAULT/transcripts/`.
 
-vault の中に置くので Obsidian の全文検索は従来どおり効き、
-デイリーノートからは `[[リンク]]` で辿れる。
+Because it lives inside the vault, Obsidian's full-text search still reaches it, and the daily note links to it with `[[a link]]`.
 
 ```
 daily_notes/2026-10-21.md
   ## 🎙️ リリース判定の進め方 13:00〜14:05
-  ### 概要 …（要約）
+  ### 概要 …（the summary）
   文字起こし: [[2026-10-21_1300_リリース判定の進め方]]
 
 transcripts/2026-10-21_1300_リリース判定の進め方.md
@@ -714,335 +532,232 @@ transcripts/2026-10-21_1300_リリース判定の進め方.md
   ---
   # リリース判定の進め方
   [[2026-10-21]] 13:00〜14:05 の録音メモの全文文字起こし。
-  ```（全文）```
+  ```（the full text）```
 ```
 
-### タグ：辞書にあるものだけを付ける
+### Tags: only what is in the dictionary
 
-文字起こしノートは 200 件を超えると、タイトルと全文検索だけでは
-「あの案件の会議を全部」が引けなくなる。そこでノートのフロントマターにタグを付ける。
-vault の議事録（`meeting_minutes/`）と同じ YAML の `tags:` なので、
-同じタグ名を使えば手書きの議事録と録音がまとめて引け、Dataview でも絞り込める。
+Past 200 transcript notes, titles and full-text search no longer bring up "every meeting about that project". So the notes get tags in their front matter.
+It is the same YAML `tags:` as the vault's hand-written minutes (`meeting_minutes/`), so using the same tag names pulls up written minutes and recordings together, and Dataview can filter on them.
 
-**何をタグにするか** … あとで絞り込みに使う軸だけにする。
+**What becomes a tag** — only the axes you will later filter on.
 
-| 軸 | 例 | 付け方 |
+| Axis | Example | How it is applied |
 |---|---|---|
-| ノートの種類 | `文字起こし` | 全ノートに固定で付ける（`TAG_BASE`） |
-| 案件・製品 | 製品名・案件名 | キーワード一致＋LLM |
-| 顧客・組織 | 取引先名・部署名 | キーワード一致＋LLM |
-| 話題 | セキュリティ、Azure、契約 | 固有の語はキーワード、一般語は LLM だけ |
-| 会議の種別 | 定例、キックオフ、1on1 | 主に LLM（語が出てくるかでは決まらない） |
+| Kind of note | `文字起こし` | Fixed on every note (`TAG_BASE`) |
+| Project / product | A product or project name | Keyword match plus the LLM |
+| Customer / organization | A client or department name | Keyword match plus the LLM |
+| Topic | Security, Azure, contracts | Proper nouns by keyword; general words by the LLM alone |
+| Kind of meeting | Recurring, kick-off, 1-on-1 | Mainly the LLM (it is not decided by whether a word occurs) |
 
-人名と日付はタグにしない。話者は「自分／相手」しか分からず人名は誤認識も多い。
-日付はファイル名とデイリーノートへのリンクで辿れる。
+Personal names and dates are not tags. Speakers are only known as "me / them" and personal names are often misrecognized. Dates are reachable through the file name and the link to the daily note.
 
-**採った方法** … 付けてよいタグを辞書（`data/tags.tsv`）で決め、`lib/tags.py` が
-要約とタイトルから 2 通りで選ぶ。
+**What was taken** — a dictionary (`data/tags.tsv`) decides which tags are allowed, and `lib/tags.py` picks from the summary and the title in two ways.
 
-1. 辞書のキーワードが出てくるタグを付ける（決定的。固有名詞はこれで確実に付く）
-2. LLM に辞書の一覧を見せ、主題に合うものを選ばせる。一覧に無い語は捨てる
-3. LLM が挙げた「一覧に無い主題」は `data/tag-candidates.tsv` に貯め、人が辞書に昇格させる
+1. Apply the tag whose dictionary keywords occur (deterministic; proper nouns are caught reliably)
+2. Show the LLM the dictionary listing and have it pick what fits the subject. Words not in the listing are discarded
+3. "Subjects not in the listing" that the LLM raises accumulate in `data/tag-candidates.tsv`, for a human to promote into the dictionary
 
-**採らなかった方法と理由**
+**What was not taken, and why**
 
-| 方法 | 捨てた理由 |
+| Method | Why it was dropped |
 |---|---|
-| LLM に自由にタグを作らせる | 同じものが `efTIP` `EFTIP` `efTIPシステム` と割れ、タグで引けなくなる。タグは増えるほど役に立たなくなる |
-| 生の文字起こしからキーワードを探す | 誤認識が多い（ゴミピット→ゴミビッツ）。要約は用語集で表記が直っており、雑談も落ちている |
-| キーワード一致だけ | 「定例」「契約」のような一般語は、一度触れただけの会議にも付く。製品名を一度も口にしない朝会には何も付かない |
-| LLM だけ | 落ちているとタグが付かない。固有名詞の取りこぼしも起きる |
-| 用語集（`terms.tsv`）をそのままタグにする | 用語集は表記を直すための辞書で、Notion や SQL のような「タグにしても引かない語」が大半 |
-| 要約の生成と同時にタグも出させる | 要約は検証と作り直しがすでに重い。タグは短い別の問い合わせにしたほうが、失敗しても要約に響かない |
+| Let the LLM invent tags freely | The same thing splits into `efTIP`, `EFTIP` and `efTIPシステム`, and tags stop pulling anything up. The more tags there are, the less use they are |
+| Find keywords in the raw transcript | Too many misrecognitions (ゴミピット→ゴミビッツ). The summary already has the spellings fixed by the glossary, with the small talk dropped |
+| Keyword matching alone | General words like 定例 or 契約 attach to a meeting that merely mentioned them once. A stand-up that never says a product name gets nothing |
+| The LLM alone | Nothing is tagged when it is down, and proper nouns get missed |
+| Use the glossary (`terms.tsv`) as the tags | The glossary is a dictionary for fixing spellings, and most of it is words like Notion or SQL that nobody would filter on |
+| Have tags produced in the same generation as the summary | The summary is already heavy with validation and regeneration. A short separate query means a failure does not affect the summary |
 
-一般語のタグは辞書で先頭に `?` を付け、キーワード一致から外して LLM の判断だけに任せる。
-用語集の `?`（文脈依存の語は機械的に置換しない）と同じ考え方。
+A general-word tag is prefixed with `?` in the dictionary, keeping it out of keyword matching and leaving it entirely to the LLM. It is the same idea as the glossary's `?` (do not substitute context-dependent words mechanically).
 
-LLM に見せるのは要約の全文ではなく、タイトル・概要・話題の見出しだけにしている。
-選ばせたいのは会議の主題で、一度触れただけの話題ではないため。
-それでも広めに選ぶ傾向があったので、「迷ったら選ばない」と指示し、上限も 3 個にしてある。
+What the LLM is shown is not the whole summary but the title, the overview and the topic headings. What we want picked is the meeting's subject, not something mentioned once.
+It still leaned towards picking broadly, so it is told "when in doubt, do not pick", with a cap of 3.
 
-タグ選びでは Ollama に `think: false` を渡す。gemma4 は既定だと答える前に長く考え、
-その分だけで出力枠を使い切って**応答が空になる**（実測: 思考あり 28 秒・920 トークン、
-なし 5 秒・24 トークン）。一覧から選ぶだけの作業なので考えさせない。
+Tag selection passes `think: false` to Ollama. By default gemma4 thinks at length before answering and uses up the output budget doing so, **returning an empty response** (measured: 28 seconds and 920 tokens with thinking, 5 seconds and 24 tokens without). Picking from a list is not work that needs thought.
 
-タグは付加的な処理なので、辞書が無い・LLM が落ちている・`tags.py` が失敗した、
-のどの場合もノートの書き出しは止めない（最低でも `文字起こし` だけは付く）。
+Tags are an extra, so a missing dictionary, a downed LLM or a failure in `tags.py` never stops the note being written (at minimum, `文字起こし` is attached).
 
-### 時刻と日付の決め方
+### How the time and date are decided
 
-| | 取り方 | 理由 |
+| | Where it comes from | Why |
 |---|---|---|
-| 日付 | 録音ファイル名 `YYYYmmdd-HHMMSS` から | 日をまたいだ録音も**開始日側**のノートに入る。処理日時ではなく録音日時が基準 |
-| 開始時刻 | 同じくファイル名から | |
-| 終了時刻 | 録音ファイルの更新時刻 | ffmpeg で録った録音は音声長が実経過より 1 割強短い（上記の取りこぼし）。`rec-audio` なら一致するが、古い録音をまとめ直すこともあるので更新時刻のままにしている |
+| Date | The recording's file name, `YYYYmmdd-HHMMSS` | A recording spanning midnight goes into **the start day's** note. The basis is when it was recorded, not when it was processed |
+| Start time | The same file name | |
+| End time | The recording file's modification time | A recording made with ffmpeg is more than a tenth shorter than the real elapsed time (the losses above). With `rec-audio` they agree, but old recordings get reprocessed, so the modification time is kept |
 
-録音ファイル自体は後から書き換わらないので、後日まとめ直しても正しい時刻が出る。
-終了が翌日なら「翌」を付けて区別する。
+The recording file itself is never rewritten afterwards, so reprocessing it later still gives the right times.
+If the end falls on the next day, "翌" is prefixed to mark it.
 
-## 8. 操作レイヤー（SwiftBar）
-
-```mermaid
-flowchart LR
-    ICON["メニューバー<br/>🎙️停止中 / 🔴経過時間"]
-    ICON --> START["🔴 録音開始"] --> RST["rec-start-term.sh"] --> TERM["Terminal<br/>(録音用の1枚を使い回す)"] --> RS["rec-start.sh"]
-    ICON --> STOP["⏹ 停止して文字起こし"] --> BG["rec-stop-bg.sh<br/>nohupで即復帰"] --> RSTOP["rec-stop.sh"] --> PA["process-audio.sh"]
-    POLL["recording.2s.sh<br/>2秒ごとに /tmp/rec-pid の<br/>録音プロセスの生存を判定"] -.-> ICON
-```
-
-ここには macOS 固有の罠が2つある。
-
-**Terminal を経由する理由** … SwiftBar が直接 spawn した録音プロセスは孫プロセスの CLI になり、
-**マイク権限を取れない**。マイク許可済みの前面 GUI アプリである Terminal に実行させると
-そちらが責任プロセスになり、録音できる。
-
-**Terminal のウィンドウは 1 枚を使い回す** … 初版は毎回 `do script` で新しいウィンドウを
-開いていたので、録音のたびに 1 枚ずつ溜まった。今は開いたウィンドウの id を
-`/tmp/rec-term-window` に覚えておき、次回はそこに流す（閉じられていたり別の作業で
-塞がっていたりしたら新しく開いて覚え直す）。録音プロセスは `rec-start.sh` が新しいセッションで
-（perl の `setsid` で tty から切り離して）起動するので、そのウィンドウを閉じても録音は止まらず、
-「プロセスを終了しますか」とも聞かれない。マイク権限の責任プロセスは Terminal のまま。
-
-**nohup で即復帰する理由** … 文字起こしと要約は数分かかる。待つとメニュー操作が固まる。
-失敗は `/tmp/rec-stop.log` に残る。
-
-**PATH を明示する理由** … GUI から呼ばれると PATH が最小になり、Homebrew の
-`ffmpeg` や `whisper-cli` が見つからない。`config.sh` で明示している。
-ルート解決はそれより前に走るため、`/usr/bin/readlink` と `/usr/bin/dirname` は
-絶対パスで呼んでいる。
-
-**ロケールの罠** … SwiftBar 経由だとロケールが `C` になり多バイト文字が壊れる。
-`build-whisper-prompt.sh` が shell ではなく Python で文字数を数えているのはこのため。
-
-### 通話アプリに合わせた自動録音
-
-録音の開始を忘れる、という一番ありがちな失敗への対策。Teams がマイクを使い始めたら
-録音を始め、使い終えたら止める。
+## 8. The control layer (SwiftBar)
 
 ```mermaid
 flowchart LR
-    CC["ControlCenter<br/>マイク使用マークのための<br/>統合ログ"] -->|log stream| MW["mic-watch.sh"] --> ST["/tmp/mic-watch-state<br/>present / since / updated"]
-    ST --> POLL["recording.2s.sh<br/>2秒ごとに判断"]
-    POLL -->|present=1 かつ未録音| RST["rec-start-term.sh"]
-    POLL -->|present=0 が猶予を超過<br/>かつ /tmp/rec-auto あり| BG["rec-stop-bg.sh"]
-    POLL -->|ON なら起動 / OFF なら kill| MW
+    ICON["Menu bar<br/>🎙️ idle / 🔴 elapsed"]
+    ICON --> START["🔴 Start recording"] --> RST["rec-start-term.sh"] --> TERM["Terminal<br/>(reuses one window for recording)"] --> RS["rec-start.sh"]
+    ICON --> STOP["⏹ Stop and transcribe"] --> BG["rec-stop-bg.sh<br/>nohup, returns at once"] --> RSTOP["rec-stop.sh"] --> PA["process-audio.sh"]
+    POLL["recording.2s.sh<br/>every 2s, checks whether the<br/>recording processes in /tmp/rec-pid are alive"] -.-> ICON
 ```
 
-**信号に統合ログを使う理由** … macOS は、メニューバーのマイク使用マークを出すために
-「いまマイク／カメラ／位置情報を使っているアプリ」の一覧を統合ログに書いている。
+There are two macOS-specific traps here.
+
+**Why it goes through Terminal** — a recording process spawned directly by SwiftBar is a grandchild CLI and **cannot obtain microphone permission**. Having Terminal — a frontmost GUI app that already has microphone permission — run it makes Terminal the responsible process, and recording works.
+
+**One Terminal window is reused** — the first version opened a new window with `do script` every time, so one piled up per recording. Now the opened window's id is remembered in `/tmp/rec-term-window` and the next run is fed into it (if it has been closed or is busy with something else, a new one is opened and remembered).
+The recording process is started by `rec-start.sh` in a new session (detached from the tty with perl's `setsid`), so closing that window does not stop the recording and does not ask "do you want to terminate the process". The responsible process for microphone permission is still Terminal.
+
+**Why nohup returns at once** — transcription and summarizing take minutes. Waiting would freeze the menu. Failures land in `/tmp/rec-stop.log`.
+
+**Why PATH is written out explicitly** — called from a GUI, PATH is minimal and Homebrew's `ffmpeg` and `whisper-cli` are not found. `config.sh` sets it explicitly.
+Root resolution runs before that, so `/usr/bin/readlink` and `/usr/bin/dirname` are called by absolute path.
+
+**The locale trap** — through SwiftBar the locale becomes `C` and multibyte characters are broken. That is why `build-whisper-prompt.sh` counts characters in Python rather than in the shell.
+
+### Automatic recording that follows the conferencing app
+
+The counter-measure to the most common failure of all: forgetting to start the recording. When Teams starts using the microphone, recording starts; when it stops, recording stops.
+
+```mermaid
+flowchart LR
+    CC["ControlCenter<br/>the unified log behind the<br/>microphone indicator"] -->|log stream| MW["mic-watch.sh"] --> ST["/tmp/mic-watch-state<br/>present / since / updated"]
+    ST --> POLL["recording.2s.sh<br/>decides every 2s"]
+    POLL -->|"present=1 and not recording"| RST["rec-start-term.sh"]
+    POLL -->|"present=0 past the grace period<br/>and /tmp/rec-auto exists"| BG["rec-stop-bg.sh"]
+    POLL -->|"start it when on / kill it when off"| MW
+```
+
+**Why the unified log is the signal** — to show the microphone indicator in the menu bar, macOS writes a list of "which apps are using the microphone, camera or location right now" into the unified log.
 
 ```
 subsystem == "com.apple.controlcenter" AND category == "sensor-indicators"
 Sorted active attributions from SystemStatus update: [[mic] ffmpeg (), [mic] Microsoft Teams (com.microsoft.teams2)]
 ```
 
-アプリ単位で区別できるので、自分の録音プロセス（上の例では ffmpeg）がマイクを使っていても Teams と混ざらない。
-**一覧は変化があったときだけ出る。定期的には出ない**（macOS 26.6 で実測。下記の失敗談を参照）。
-Teams 自身のログ（Group Containers 配下）には通話状態を直接示す行がなく、ウィンドウ配置の
-記録から推測するしかない上に Teams の更新で形が変わるため、使わない。
-Teams の設定変更も、Graph API の権限も、アクセシビリティ権限も要らない。
+It distinguishes by app, so our own recording process (ffmpeg, in that example) using the microphone is not confused with Teams.
+**The list is only emitted on a change; it is not emitted periodically** (measured on macOS 26.6; see the failure story below).
+Teams' own logs (under Group Containers) have no line that states the call state directly — it would have to be inferred from window-placement records, and the shape changes with Teams updates — so they are not used.
+No Teams setting, no Graph API permission and no Accessibility permission is needed.
 
-ただしこのログの文言は Apple の非公開仕様で、macOS の更新で変わり得る。
-変わると自動開始が黙って効かなくなるので、メニューに「最終信号 N 秒前」を出して
-監視が生きているか分かるようにしてある。壊れても手動の録音には影響しない。
+That said, the wording of this log is an undocumented Apple detail and can change with a macOS update.
+If it changes, automatic starting silently stops working, so the menu shows "last signal N seconds ago" to make it visible whether the watcher is alive. Even broken, it does not affect manual recording.
 
-**判断と操作をプラグイン側に置く理由** … 監視スクリプトは状態ファイルを書くだけで、
-始める／止めるの判断と操作は 2 秒ごとに走る `recording.2s.sh` が行う。
-SwiftBar は Terminal への操作権限（Automation）を既に持っているので、手動の「録音開始」と
-同じ経路を通せば新しい権限ダイアログが出ない。launchd のエージェントから osascript を
-呼ぶ形にすると、bash から Terminal への権限が別途必要になり、しかも最初の会議の最中に
-ダイアログが出る。監視の起動・停止もプラグインが面倒を見るので、launchd の plist も要らない。
+**Why the decisions and the actions live in the plugin** — the watcher script only writes a state file; the decision to start or stop and the action are taken by `recording.2s.sh`, which runs every 2 seconds.
+SwiftBar already has Automation permission over Terminal, so going through the same route as a manual "start recording" raises no new permission dialog. Calling osascript from a launchd agent would need a separate bash-to-Terminal permission, and the dialog would appear in the middle of the first meeting. The plugin also looks after starting and stopping the watcher, so no launchd plist is needed either.
 
-**「使い終えた」は変化イベントだけで判断する** … 初版は「使用中は 10 秒前後ごとに一覧が出る」と
-思い込み、プラグイン側で「60 秒以上行が無ければ未使用」とみなしていた。実際の一覧は
-**変化があったときだけ**出るもので、安定した通話中は 1 分以上黙ることが普通にある。
-その結果、会議中に 60 秒 + 猶予 20 秒 = 約 80 秒ごとに「停止 → 出力デバイス復帰で Teams が
-マイクを開き直す → 新しい行が出て再開」を繰り返した（2026-10-29 11:31 の会議で 3 分割）。
-今は Teams が一覧から消えた行を見たときだけ停止する。マイクを手放した行は確実に出る
-（10:25 と 11:54 の終了をどちらも捕らえている）。
+**"It has stopped using it" is judged from change events alone** — the first version assumed "the list is emitted every 10 seconds or so while in use" and had the plugin treat "no line for over 60 seconds" as not in use. In reality the list is emitted **only on a change**, and a steady call commonly stays quiet for more than a minute.
+The result was that, during a meeting, every 60 + 20 seconds of grace (about 80 seconds) it repeated "stop → restoring the output device makes Teams reopen the microphone → a new line appears and it restarts" (the meeting of 2026-10-29 11:31 was split into three).
+Now it stops only when it sees a line with Teams gone from the list. The line where the microphone is released is reliably emitted (it caught both the 10:25 and the 11:54 endings).
 
-`log stream` が行を落とした場合の保険として、監視側が 5 分ごと（`MIC_WATCH_RESYNC_SEC`）に
-`log show` で直近の 1 行を読み直す。起動時も過去 6 時間の最後の 1 行を読んでから stream に
-入るので、会議中に監視を立ち上げ直しても present=1 から始められる。
-タイマーは `read -t` ではなく、別プロセスが FIFO に TICK を流し込む形で作っている。
-macOS 標準の bash 3.2 では `read -t` の**タイムアウトも EOF も終了コード 1** で区別できない
-（4.0 以降は 128 超）ため。`log stream` の先頭に出る「Filtering the log data using …」の
-ヘッダ行には述語の文言がそのまま入るので、行の判定は `update: [` まで含めて厳密に行う。
-停止には 20 秒の猶予（`AUTO_REC_STOP_GRACE`）を置き、デバイス切替などで一瞬途切れても
-録音を割らない。
+As insurance against `log stream` dropping a line, the watcher rereads the most recent line with `log show` every 5 minutes (`MIC_WATCH_RESYNC_SEC`). At startup it also reads the last line from the past 6 hours before entering the stream, so restarting the watcher during a meeting still begins at present=1.
+The timer is built not with `read -t` but with a separate process feeding TICK into a FIFO, because in the bash 3.2 that ships with macOS **a `read -t` timeout and EOF both return exit code 1** and cannot be told apart (4.0 and later return above 128).
+The "Filtering the log data using …" header line at the top of `log stream` contains the predicate text verbatim, so lines are matched strictly, including `update: [`.
+Stopping has a 20-second grace period (`AUTO_REC_STOP_GRACE`), so a momentary break from a device switch does not split the recording.
 
-**監視は 1 本だけ。PID ファイルを /tmp の掃除から守る** … 監視の持ち主は `/tmp/mic-watch-pid` に
-PID を書いた 1 本で、プラグインは状態ファイルの `wpid` がそれと一致するときだけ状態を信用する。
-ところが日付が変わる 00:00:01 に 2 本目が起動し、古い方が残る事故が 2 回起きた（2026-11-03、11-08）。
-原因は macOS 14 以降の `/usr/libexec/tmp_cleaner`（launchd `com.apple.tmp_cleaner`、毎日 0:00）。
-これは `/tmp` 直下で **atime・mtime・ctime がどれも 3 日より古い**ファイルを消す
-（`find -atime +3 -mtime +3 -ctime +3`。バイナリに埋まった periodic の `110.clean-tmps` と同じ条件）。
-macOS は読んでも atime を進めないので、起動時に 1 度書いただけの PID ファイルは、プラグインが 2 秒ごとに
-読んでいても 4 日目の 0:00 に消える（10/29 12:03 起動 → 11/3 0:00、11/3 0:00 起動 → 11/8 0:00 と一致。
-状態ファイルやログは書き続けるので消えない）。消えるとプラグインは監視が死んだと見てもう 1 本起こし、
-古い方は PID ファイルに載っていないので誰にも止められず、2 本が同じ一時ファイル
-`/tmp/mic-watch-state.tmp` を `mv` で取り合って `mv: rename …: No such file or directory` が 1 万行以上出た。
-`wpid` が持ち主と一致する時間が短くなり、自動開始・停止が黙って働かなくなった（11/10 の朝会）。
+**Exactly one watcher, and the PID file is protected from /tmp's cleaner** — the owning watcher is the one that wrote its PID into `/tmp/mic-watch-pid`, and the plugin trusts the state file only when its `wpid` matches.
+But twice a second watcher started at 00:00:01 when the date changed and the old one stayed (2026-11-03, 11-08).
+The cause is `/usr/libexec/tmp_cleaner` on macOS 14 and later (launchd `com.apple.tmp_cleaner`, daily at 0:00). It deletes files directly under `/tmp` whose **atime, mtime and ctime are all older than three days** (`find -atime +3 -mtime +3 -ctime +3`, the same condition as periodic's `110.clean-tmps`, embedded in the binary).
+macOS does not advance atime on reads, so a PID file written once at startup is deleted on the fourth day at 0:00 even though the plugin reads it every 2 seconds (10/29 12:03 start → 11/3 0:00, and 11/3 0:00 start → 11/8 0:00, both match; the state file and the log keep being written, so they survive).
+Once it is gone the plugin takes the watcher for dead and starts another, and the old one is in nobody's PID file and cannot be stopped, so two of them fought over the same temporary file `/tmp/mic-watch-state.tmp` with `mv`, producing over ten thousand `mv: rename …: No such file or directory` lines.
+The time during which `wpid` matched the owner shrank, and automatic starting and stopping silently stopped working (the stand-up of 11/10).
 
-対策は三つ。(1) 監視が TICK（5 分）ごとに PID ファイルを見直す（`keepalive`）。自分が持ち主なら
-`touch` して若返らせ（これで tmp_cleaner の条件に当たらない）、消えていれば書き直し、別の生きた監視が
-持ち主になっていたら自分が終了する。これで PID ファイルが消えても 5 分以内に 1 本へ収束する。
-(2) 状態ファイルの一時名に `$$` を付け、重なっても `mv` で取り合わない。
-(3) プラグイン側の安全網。状態を書いた `wpid` が生きているのに PID ファイルの持ち主と違えば野良とみなし、
-`ps` でコマンド名が `mic-watch.sh` であることを確かめてから止める（PID の再利用で無関係なプロセスを
-止めないため）。これは旧コードの監視が野良化した場合にも効く。
-検証: 監視を 2 本起こしても（PID ファイルを消してから 2 本目を起動）、3 秒間隔の TICK で 1 本に収束し、
-`wpid` と PID ファイルが一致し続け、`mv` のエラーは 0 件だった。
-PID ファイルを `~/.config` に移す手もあるが、「監視が死んだら印も残らない」という /tmp の性質
-（再起動で消える）を保ちたいので、`touch` で守る方を選んだ。
+There are three counter-measures. (1) The watcher revisits the PID file on every TICK (5 minutes) (`keepalive`). If it is the owner it `touch`es the file to freshen it (which keeps it out of tmp_cleaner's condition); if the file is gone it rewrites it; if another live watcher has become the owner, it exits. That converges on one watcher within 5 minutes even if the PID file disappears.
+(2) The state file's temporary name carries `$$`, so overlapping watchers do not fight over the `mv`.
+(3) A safety net in the plugin: if the `wpid` that wrote the state is alive but differs from the PID file's owner, it is treated as stray and stopped — after confirming with `ps` that the command name is `mic-watch.sh` (so that PID reuse does not kill something unrelated). This also works when a watcher from the old code has gone stray.
+Verified: starting two watchers (deleting the PID file, then starting a second) converged to one within a 3-second TICK, `wpid` and the PID file stayed in agreement, and there were zero `mv` errors.
+Moving the PID file to `~/.config` was an option, but the point of /tmp — that it disappears on a restart, so "if the watcher dies, no marker is left" — was worth keeping, so protecting it with `touch` was chosen instead.
 
-**自動停止は自動で始めた録音だけ** … `/tmp/rec-auto` に「この通話（`call_since`）で
-自動開始した」と残し、それがある時だけ止める。手で始めた録音を勝手に止めない。
-同じ通話の途中で手で止めたときは `call_since` が一致するので再開しない。
-開始に失敗した場合も同じ通話では再試行しない（Terminal 側にエラーが出ている）。
-会議中に監視を立ち上げ直した場合に備え、`log stream` に入る前に `log show --last 30s` で
-直近の 1 行を取り込む。
+**Automatic stopping only stops what started automatically** — `/tmp/rec-auto` records "this call (`call_since`) was started automatically", and it only stops when that is there. It never stops a recording you started by hand.
+If you stop by hand during the same call, `call_since` matches and it does not restart.
+It also does not retry within the same call when starting failed (the error is in the Terminal window).
+In case the watcher is restarted during a meeting, the most recent line is taken in with `log show --last 30s` before entering `log stream`.
 
-### 録音中の画面のスクショ（`lib/rec-shots.sh`）
+### Screenshots of the screen during a recording (`lib/rec-shots.sh`)
 
-**採った方法** … メニューの「📸 画面のスクショ」が ON の会議だけ、`rec-start.sh` が録音と一緒に監視を切り離して起こす
-（`lib/rec-shots-start.sh`。会議名の読み直しと同じ流儀）。監視は `SHOT_INTERVAL`（30）秒おきに
-**いちばん手前のウィンドウ 1 枚**を `screencapture -l <CGWindowID>` で撮り、前回残した画像と ffmpeg の `ssim` で比べて、
-`SHOT_SIMILAR`（0.80）未満のときだけ `<BASE>_shots/<開始からの秒数>.png` に残す。
+**What was taken** — only for meetings where "📸 画面のスクショ" is on in the menu, `rec-start.sh` starts the watcher detached alongside the recording (`lib/rec-shots-start.sh`, the same style as rereading the meeting name). Every `SHOT_INTERVAL` (30) seconds the watcher captures **the frontmost window alone** with `screencapture -l <CGWindowID>`, compares it against the last kept image with ffmpeg's `ssim`, and keeps it in `<BASE>_shots/<seconds since start>.png` only when it is below `SHOT_SIMILAR` (0.80).
 
-- **ふだんは OFF にする理由** … 資料の出ない会議（1 対 1 の通話、雑談）では画像が増えるだけで、ノートが重くなる。
-  自動録音の ON/OFF と同じく印ファイル（`SHOTS_FLAG`）で持ち、メニューで切り替える。録音中に ON にしたときは
-  SwiftBar が `rec-start-term.sh lib/rec-shots-start.sh` で Terminal 経由に監視を起こす（権限は Terminal に付いているため。
-  録音ごとに 1 回だけ試し、権限が無いときに Terminal のウィンドウを増やし続けない）。OFF にしたときは監視を止めるが、
-  撮った分はそのまま停止時にノートへ入る。
-- **ウィンドウ単位で撮る理由** … 画面全体を撮るとメニューバー（SwiftBar の 🔴 と経過時間）、通知、
-  会議と無関係に開いていたメールやチャットまで写る。CGWindowID は System Events（AX）からは取れないので、
-  `lib/win-list.swift`（`CGWindowListCopyWindowInfo`）で一覧を出す。
-- **手前のウィンドウを撮る理由（`SHOT_TARGET=front`、既定）** … 初版は Teams の会議ウィンドウ固定（`meeting`）だった。
-  相手の共有を見ているときはそれで足りるが、**自分が共有しているときは会議ウィンドウに資料が出ず**、
-  2026-11-30 の会議では参加者の映像しか撮れなかった。資料を見せているウィンドウは自分の共有でも相手の共有でも
-  手前にあるので、手前を撮るほうが外れにくい。最前面のアプリは `lsappinfo front` で決め、そのアプリのウィンドウのうち
-  `win-list` で手前にある layer 0・300×200 以上のものを採る。`win-list` の並び順だけで決めないのは、別の Space の
-  ウィンドウが混ざると「表示中」の印が当てにならなかったため（Chrome が最前面なのに Finder が先頭に来た）。
-  録音用の Terminal ウィンドウ（開始直後に手前に居る）だけは名前で除く。
-- **会議ウィンドウ固定（`meeting`）を残している理由** … どれが会議ウィンドウかは `meeting-title.sh` の判断
-  （メイン画面を除いて手前を採る）に任せる。会議ウィンドウが無ければ撮らない。
-  この判定は Teams のウィンドウ名の形（会議名 | 組織名 | アカウント）に依存するので、Zoom や Meet では効かない。
-  画面全体を撮る `SHOT_TARGET=screen` と手動撮影では、`win-list --screens` のメニューバーの高さ（ポイント）に
-  Retina の倍率を掛けたぶんを ffmpeg の `crop` で切り落とす（`sips` の `--cropOffset` は試した限り何も切らなかった）。
-- **変わったときだけ残す理由** … 30 秒おきに全部残すと 1 時間で 120 枚になり、同じスライドが何枚も並ぶ。
-  256×144 のグレーに縮めた SSIM で比べる。合成した文字スライドでは、小さな映像が動いただけなら 0.98、
-  スライドが替われば 0.76 だったので初版は 0.90 にしたが、実機の Teams ウィンドウ（参加者の映像だけ）は
-  映像の揺れで 0.84〜0.90 になり、30 分で 33 枚残った。資料の切り替わりは 0.65〜0.76 だったので、0.80 に下げた。
-- **手動は合図だけ** … SwiftBar の「📸 画面を撮る」（`bin/rec-shot.sh`）は `/tmp/rec-shot-now` を触るだけで、
-  撮るのは監視。SwiftBar に「画面収録」の権限を付けさせない（マイク権限を Terminal に寄せたのと同じ考え）のと、
-  メニューが閉じてから撮るため。手動は類似度を見ずに必ず残す（`…m.png`）。
-- **⌘⇧3/4 のスクショも拾う** … 見せたい画面は人が一番よく分かっている。停止後に `collect-shots.sh` が
-  macOS 標準の保存先（`defaults read com.apple.screencapture location`）から、更新時刻が録音の間にあって
-  Spotlight の `kMDItemIsScreenCapture` が立っているファイルを `…u.png` として取り込む。元は消さない。
-- **権限** … `screencapture` も `kCGWindowName` も「画面収録」の権限が要る。監視は Terminal の中で動くので
-  Terminal に付ける。無いと `screencapture` が `could not create image` で失敗し、ウィンドウのタイトルは全部空になる。
-  その録音では 1 回だけ通知して黙る。録音には影響しない。
-- **片付け** … `<BASE>_shots/` は `cleanup-recordings.sh` が wav と一緒に消す。ノートに載せた画像は
-  vault（`media/voice-notes/<録音ID>/`）に写しがあるので失われない。
+- **Why it is normally off** — in meetings with no material (one-to-one calls, chats) it only piles up images and makes the note heavy. Like automatic recording, it is held in a marker file (`SHOTS_FLAG`) and toggled from the menu. Turning it on during a recording makes SwiftBar start the watcher through Terminal with `rec-start-term.sh lib/rec-shots-start.sh` (because the permission belongs to Terminal; it is tried once per recording, so a missing permission does not keep opening Terminal windows). Turning it off stops the watcher, but what was already captured still goes into the note at stop time.
+- **Why it captures per window** — capturing the whole screen catches the menu bar (SwiftBar's 🔴 and the elapsed time), notifications, and whatever mail or chat happened to be open and has nothing to do with the meeting. A CGWindowID cannot be obtained through System Events (AX), so `lib/win-list.swift` (`CGWindowListCopyWindowInfo`) produces the list.
+- **Why the frontmost window (`SHOT_TARGET=front`, the default)** — the first version was fixed to the Teams meeting window (`meeting`). That is enough while watching someone else share, but **when you are sharing, the material does not appear in the meeting window**, and the meeting of 2026-11-30 captured nothing but participants' video. The window showing the material is in front whether you or they are sharing, so capturing the front misses less. The frontmost app is decided with `lsappinfo front`, and among that app's windows the one that `win-list` puts in front at layer 0 and at least 300×200 is taken. `win-list`'s ordering alone is not used, because windows from another Space mixed in made the "on screen" flag unreliable (Finder came first while Chrome was frontmost). The recording's own Terminal window (which is in front just after the start) is excluded by name.
+- **Why the meeting-window mode (`meeting`) is kept** — deciding which window is the meeting is left to `meeting-title.sh`'s judgement (exclude the main screens and take the front). If there is no meeting window, nothing is captured. That judgement depends on the shape of Teams window names (meeting name | organization | account), so it does not work for Zoom or Meet.
+  For whole-screen capture (`SHOT_TARGET=screen`) and manual capture, the menu bar height in points from `win-list --screens`, multiplied by the Retina scale, is cropped off with ffmpeg's `crop` (`sips`'s `--cropOffset` cropped nothing, as far as it was tried).
+- **Why only what changed is kept** — keeping everything every 30 seconds gives 120 images an hour, with the same slide over and over. They are compared by SSIM after shrinking to 256×144 greyscale. On a synthetic text slide, a small moving video gave 0.98 and a slide change 0.76, so the first version used 0.90 — but a real Teams window (participants' video only) came out at 0.84–0.90 from video jitter and kept 33 images in 30 minutes. A change of material was 0.65–0.76, so the threshold was lowered to 0.80.
+- **Manual capture is only a signal** — SwiftBar's "📸 画面を撮る" (`bin/rec-shot.sh`) only touches `/tmp/rec-shot-now`; the watcher does the capturing. That avoids giving SwiftBar "screen recording" permission (the same thinking as keeping microphone permission on Terminal), and it captures after the menu has closed. Manual captures are always kept, without the similarity check (`…m.png`).
+- **⌘⇧3/4 screenshots are picked up too** — a human knows best which screen is worth showing. After stopping, `collect-shots.sh` takes files from the standard macOS location (`defaults read com.apple.screencapture location`) whose modification time falls inside the recording and whose Spotlight `kMDItemIsScreenCapture` is set, as `…u.png`. The originals are not deleted.
+- **Permissions** — both `screencapture` and `kCGWindowName` need "screen recording" permission. The watcher runs inside Terminal, so it is granted to Terminal. Without it, `screencapture` fails with `could not create image` and every window title comes back empty. It notifies once for that recording and then stays quiet. Recording is unaffected.
+- **Cleanup** — `<BASE>_shots/` is deleted along with the wav by `cleanup-recordings.sh`. Images put into a note are not lost, because a copy lives in the vault (`media/voice-notes/<recording id>/`).
 
-### 止め忘れ対策
+### Guarding against forgetting to stop
 
-経過時間が90分で ⚠️、180分で 🚨 に変わり、閾値をまたいだ時に通知を1回だけ出す
-（毎回出すとうるさいので `/tmp/rec-warned-<分>` に印を残す）。
-録音を止めると印は消える。
+At 90 minutes the elapsed time turns ⚠️ and at 180 minutes 🚨, with a notification shown once when a threshold is crossed (showing it every time would be noise, so a marker is left in `/tmp/rec-warned-<minutes>`).
+Stopping the recording clears the markers.
 
-### 古い録音の片付け
+### Clearing out old recordings
 
-wav は 16kHz mono でも 1 時間で mic+sys 合わせて 230MB になる。毎日会議を録ると
-1 週間で 2〜3GB、2 週間で 5GB を超え、放っておくとディスクが埋まる。一方、文字起こしは vault に残るので、
-wav が要るのは whisper の設定や辞書を変えて処理し直すときだけ。
-そこで `bin/cleanup-recordings.sh` が「文字起こし済みで `REC_KEEP_DAYS`（7 日）より前」の
-録音を消す。
+Even at 16 kHz mono, an hour of wav comes to 230 MB across mic and sys. Recording meetings every day means 2–3 GB a week and over 5 GB in two, and left alone it fills the disk. The transcript stays in the vault, so the wav is only needed when you change whisper settings or a dictionary and reprocess.
+So `bin/cleanup-recordings.sh` deletes recordings that are "transcribed and older than `REC_KEEP_DAYS` (7 days)".
 
-- **呼ぶのは SwiftBar** … launchd や cron を新たに入れず、すでに 2 秒ごとに動いている
-  プラグインが「前回から 1 日たったか」を `~/.config/voice-notes/cleanup-last` の
-  更新時刻で見て、`nohup` で裏に投げる（監視スクリプトの起動と同じ流儀）。
-  録音するときは必ず SwiftBar が動いているので、録音が増えるときには片付けも動く。
-- **日付はファイル名から** … 更新時刻だとコピーや処理し直しでずれる。
-  `process-audio.sh` がノートの日付を録音ファイル名から取るのと同じ理由。
-- **文字起こし済みかはファイル名で突き合わせる** … `process-audio.sh` は
-  `transcripts/YYYY-MM-DD_HHMM_<タイトル>.md` に書くので、録音 ID から
-  `YYYY-MM-DD_HHMM` を作り、その前置きで始まるファイルがあれば済みとみなす。
-- **文字起こしが無いものは別扱い** … 失敗したか無音で飛ばしたかの区別はつかないので、
-  期限を過ぎても「保留」と出すだけにし、`REC_KEEP_DAYS_UNPROCESSED`（60 日）で消す。
-  失敗に気づいて処理し直す猶予を残しつつ、永久には溜めない。
-- **触らないもの** … サブフォルダ、`YYYYmmdd-HHMMSS` 形式でない名前、録音中（`/tmp/rec-current`）の
-  ファイル。実験用に手で置いたものを巻き込まないため。
-- **途中で落ちても暴走しない** … 走り始めに `cleanup-last` を触るので、
-  途中で死んでも SwiftBar が 2 秒ごとに呼び直すことはない。
+- **SwiftBar is what calls it** — rather than adding launchd or cron, the plugin that already runs every 2 seconds checks whether a day has passed, from the modification time of `~/.config/voice-notes/cleanup-last`, and throws it into the background with `nohup` (the same style as starting the watcher). SwiftBar is always running when you record, so the cleanup runs whenever recordings accumulate.
+- **The date comes from the file name** — a modification time shifts on a copy or a reprocess. The same reason `process-audio.sh` takes the note's date from the recording's file name.
+- **"Transcribed" is matched by file name** — `process-audio.sh` writes `transcripts/YYYY-MM-DD_HHMM_<title>.md`, so `YYYY-MM-DD_HHMM` is built from the recording id and anything starting with that prefix counts as done.
+- **Untranscribed ones are treated separately** — there is no way to tell a failure from a silent skip, so past the deadline they are merely reported as held, and deleted at `REC_KEEP_DAYS_UNPROCESSED` (60 days). That leaves room to notice a failure and reprocess, without accumulating forever.
+- **What it does not touch** — subfolders, names not in `YYYYmmdd-HHMMSS` form, and the file being recorded (`/tmp/rec-current`). So that things placed by hand for an experiment are not swept up.
+- **It does not run away if it dies partway** — `cleanup-last` is touched as it starts, so dying midway does not have SwiftBar calling it again every 2 seconds.
 
-## 9. 遭遇した問題と対策
+## 9. Problems encountered, and the counter-measures
 
-| 症状 | 原因 | 対策 |
+| Symptom | Cause | Counter-measure |
 |---|---|---|
-| 全編無音（間欠） | 機器セットが起動時に死ぬ | デバイスごとに別プロセスで録る方式へ |
-| 声も相手も無音 | 複数出力のプライマリが Bluetooth | プライマリ装置=BlackHole |
-| かすれて小さい(-69dB) | BlackHole の音量スライダーが低い | スライダーを最大に |
-| 「お疲れさまです」連発 | whisper の繰り返しループ幻聴 | 閾値＋重複除去＋`noise.tsv` |
-| 話者の並び順が壊れる | VAD がセグメント開始時刻を早める | VAD を既定OFF |
-| 内容がほぼ全て失われる | 初期プロンプトで whisper が暴走 | 初期プロンプトを既定OFF |
-| ノートに `[K` が混入 | `ollama run` の制御コード | Ollama の HTTP API へ |
-| 無音でも幻聴を追記 | ガードなし | 無音ガード（peak < -50dB） |
-| 要約の後半が欠ける | ローカルLLMが省略・途中停止 | 完結性を検証して再生成 |
-| 長い会議で内容が切れる | num_ctx 固定で入力が切り捨て | 長さから自動決定 |
-| 要約が回りくどくて読みにくい | ローカルLLMの文体（受け身・名詞化・比喩） | Claude の yomiyasu で推敲、駄目なら元に戻す |
-| 他人のタスクが自分の ToDo に | dataview がチェックボックスを拾う | チェックボックスを外す |
-| 自分のタスクが「相手待ち」に | LLM が自分の名前を第三者と解釈 | `me.txt` |
-| ノートが文字起こしで埋まる | 全文をノートに直接書いていた | `transcripts/` へ分離 |
-| LLM がタグを 1 つも選ばない | gemma4 の思考が出力枠を使い切り応答が空 | タグ選びでは `think: false` |
-| GUI から実行すると動かない | PATH が最小／マイク権限／ロケール | PATH明示・Terminal経由・Python処理 |
-| Terminal のウィンドウが録音のたびに溜まる | 毎回 `do script` で新しく開いていた | 録音用の1枚を id で覚えて使い回す |
-| 録音が実経過より 1 割短い／単語が欠ける／mic と sys がずれる | ffmpeg の avfoundation 入力が音声バッファを取りこぼす | 録音を `rec-audio` に置き換え |
-| 相手の発言が「自分」としても出る | スピーカーの音がマイクに漏れる | 同じ時間帯の相手と同じ文を mic から落とす（スピーカーのときだけ） |
-| 録音フォルダがディスクを圧迫 | wav を消す仕組みがなかった | 文字起こし済み・7日より前を SwiftBar が1日1回消す |
-| 続けて終わった 2 つの会議の文字起こしが混ざる／片方が消える | 停止処理が同時に走り、共用の作業ファイル（/tmp/rec-seg-* 等）を取り合った | process-audio.sh が前の処理の終了を待つ（/tmp/rec-process.lock） |
-| 画面を見ながら話した数値や項目が要約に出ない | 文字起こしに画面の中身は無い | 録音中に会議ウィンドウを撮り、資料の内容を LLM に書き出させて要約に混ぜる |
-| 画像の「資料あり／なし」の判定が読めない | モデルが見出し行を飛ばして本文から書く | Ollama の `format` で JSON の型を固定 |
-| 0:00 にマイク監視が 2 本になり自動録音が黙って止まる | macOS の `tmp_cleaner` が 3 日触られていない `/tmp/mic-watch-pid` を消す（読んでも atime は進まない） | 監視が 5 分ごとに PID ファイルを touch・書き直し・別の持ち主なら引き下がる。プラグインも野良を止める |
+| Entirely silent (intermittently) | The aggregate device dies at startup | Move to one process per device |
+| Neither your voice nor theirs | The multi-output's primary is Bluetooth | Make BlackHole the primary |
+| Faint and quiet (-69 dB) | BlackHole's volume slider is low | Put the slider at maximum |
+| "お疲れさまです" over and over | whisper's repetition-loop hallucination | Thresholds plus deduplication plus `noise.tsv` |
+| The speaker ordering breaks | VAD pulls a segment's start time earlier | VAD off by default |
+| Almost all content lost | The initial prompt sends whisper into a runaway | Initial prompt off by default |
+| `[K` mixed into the note | Control codes from `ollama run` | Move to Ollama's HTTP API |
+| Hallucinations appended even over silence | No guard | The silence guard (peak < -50 dB) |
+| The summary's second half is missing | A local LLM omits or stops midway | Validate completeness and regenerate |
+| Content cut off in a long meeting | A fixed num_ctx truncates the input | Decide it automatically from the length |
+| The summary is roundabout and hard to read | A local LLM's style (passives, nominalizations, metaphors) | Polish with Claude's yomiyasu, reverting on failure |
+| Other people's tasks in your to-do list | dataview picks up the checkboxes | Strip the checkboxes |
+| Your own tasks filed as "waiting on them" | The LLM reads your name as a third party | `me.txt` |
+| The note is buried in transcript | The full text was written into the note directly | Split out into `transcripts/` |
+| The LLM picks no tags at all | gemma4's thinking uses up the output budget, leaving an empty response | `think: false` for tag selection |
+| Nothing works when run from the GUI | Minimal PATH / microphone permission / locale | Set PATH explicitly, go through Terminal, process in Python |
+| Terminal windows pile up with every recording | A new one was opened with `do script` every time | Remember one recording window by id and reuse it |
+| The recording is a tenth shorter than elapsed / words drop / mic and sys drift | ffmpeg's avfoundation input loses audio buffers | Replace the recorder with `rec-audio` |
+| The far side's remarks appear as "自分" too | Speaker audio bleeds into the microphone | Drop mic text matching a far-side segment from the same stretch (only on speakers) |
+| The recordings folder fills the disk | There was no mechanism to delete wavs | SwiftBar deletes transcribed recordings older than 7 days, once a day |
+| Two back-to-back meetings' transcripts get mixed, or one disappears | Two stop runs overlapped and fought over shared work files (/tmp/rec-seg-* and others) | process-audio.sh waits for the previous run to finish (/tmp/rec-process.lock) |
+| Figures and items discussed on screen are missing from the summary | The transcript holds nothing from the screen | Capture the meeting window during the recording, have the LLM write out the material, and fold it into the summary |
+| The "material / no material" judgement on an image cannot be read | The model skips the heading line and starts from the body | Pin the JSON type with Ollama's `format` |
+| At 0:00 two microphone watchers appear and automatic recording silently stops | macOS's `tmp_cleaner` deletes `/tmp/mic-watch-pid` after three untouched days (reads do not advance atime) | The watcher touches, rewrites or stands down from the PID file every 5 minutes. The plugin also stops strays |
 
-## 10. 現状の弱い所
+## 10. Current weak points
 
-- **参加者の映像だけの画面を「資料あり」と見ることがある** … 名前のラベルが付いた色付きのタイルを並べた合成画像では、
-  gemma4 が `has_material=true` と答えて名前を書き出した。本物の Teams の画面（顔の映像）でどう判定するかは未確認。
-  自動撮影は見た目が変わったときだけ残すので、映像だけの画面が何枚も混ざることはないが、1 枚は入りうる。
-  気になるなら `SHOT_INTERVAL=0` にして手動と ⌘⇧ のスクショだけ集める
-- **別の Space にある会議ウィンドウを撮れるかは未確認** … `win-list` は別の Space のウィンドウも出す（表示中=0）が、
-  `screencapture -l` がそれを撮れるかは試していない。撮れなければその回は飛ばすだけ
-- **画面共有を「ポップアウト」した別ウィンドウは追わない** … 会議ウィンドウの名前で選んでいるため
-- **Teams のチャットをポップアウトしたウィンドウを会議ウィンドウと見なす** … 名前が「チャット名 | チャネル名 | 組織名 |
-  アカウント」と会議と同じ形で並ぶため、`meeting-title.sh` の判定（メイン画面でなければ会議）を通る。実機のテストで
-  「(EXT)川崎車両_efTIP_Fastener開発 | Fastener開発 | …」が選ばれた（2026-11-27）。会議名の取得にも同じ弱点がある。
-  会議中は会議ウィンドウが手前に来るので実害は小さいはずだが、チャットを開いたまま録音すると、そちらを撮り続けることがある
+- **A screen with only participants' video is sometimes judged "has material"** — on a synthetic image of coloured tiles with name labels, gemma4 answered `has_material=true` and wrote the names out. How it judges a real Teams screen (faces on video) is unverified.
+  Automatic capture keeps only what looks different, so a run of video-only screens will not accumulate, but one can get in.
+  If it bothers you, set `SHOT_INTERVAL=0` and collect only manual and ⌘⇧ screenshots
+- **Whether a meeting window on another Space can be captured is unverified** — `win-list` lists windows on other Spaces too (on screen = 0), but whether `screencapture -l` can capture them has not been tried. If it cannot, that round is simply skipped
+- **A "popped out" screen-share window is not followed** — selection is by the meeting window's name
+- **A popped-out Teams chat window is taken for a meeting window** — its name lines up in the same form as a meeting's ("chat name | channel name | organization | account"), so it passes `meeting-title.sh`'s test (not a main screen, therefore a meeting). In a real test "(EXT)川崎車両_efTIP_Fastener開発 | Fastener開発 | …" was selected (2026-11-27). Meeting-name detection has the same weakness.
+  During a meeting the meeting window comes to the front, so the real harm should be small, but recording with a chat window left open can keep capturing that instead
 
-- **対面の会議で、Teams で覚えた同僚に名前が付かないかもしれない** … mic 側の分離（`DIARIZE_MIC`）で
-  「自分」「話者A」…には分かれるようになった。しかし室内マイクで遠くから拾った同僚の声は Teams 経由で覚えた
-  特徴と合わないことがある（11/19 の対面会議では 3 人とも誰にも 0.6 未満。知らない人だった可能性もあり未確認）。
-  対面の録音からも `話者A=名前` で教えれば覆えるはずだが、まだ試していない
-- **macOS の音声認識は発言を落とすことがある** … whisper より 2 割ほど文字が少ない録音があった（上記）。
-  何を落としやすいかはまだ分かっていない
-- **漏れ込みの除去は文字頼み** … 相手側の文字起こしが飛ばした一節や短い相づちは、
-  漏れ込みでも「自分」に残る。音で判定すれば消せるが、まだやっていない
-- **`suggest-corrections.sh` と `refix-notes.sh` が機能していない** …
-  旧ノート形式を前提にしている。README の「既知の問題」を参照
-- **`corrections.tsv` が適用されていない** … 同上
+- **A colleague remembered through Teams may go unnamed in an in-person meeting** — mic-side separation (`DIARIZE_MIC`) now splits into 自分, 話者A, …. But a colleague's voice picked up from across a room may not match the characteristics learned through Teams (in the in-person meeting of 11/19, all three scored under 0.6 against everyone; they may simply have been people it did not know — unverified).
+  Teaching it from the in-person recording with `話者A=name` should cover it, but that has not been tried
+- **The macOS recognizer sometimes drops utterances** — one recording came back about 20% shorter than whisper's (above). What it tends to drop is not yet understood
+- **Bleed removal relies on text** — a passage the far side's transcription skipped, and short backchannels, survive under "自分" even when they are bleed. Judging by audio would remove them, but that has not been done
+- **`suggest-corrections.sh` and `refix-notes.sh` do not work** — they assume the old note format. See "Known issues" in usage.md
+- **`corrections.tsv` is not applied** — likewise
 
-## 11. 他の人が使えるようにするための設計（2026-12）
+## 11. Design for making this usable by other people (2026-12)
 
-作者個人のツールを、同僚の Mac にインストールして使えるようにした。契約（変数名・ファイル名・コマンド名）と
-検討した代替案は [distribution-design.md](distribution-design.md)、利用者向けの説明は [README](../README.md)・
-[install.md](install.md)・[usage.md](usage.md)・[config.md](config.md)。
+The author's personal tool was made installable and usable on colleagues' Macs. The contract (variable names, file names, command names) and the alternatives considered are in [distribution-design.md](distribution-design.md); the user-facing explanations are in [the home page](index.md), [install.md](install.md), [usage.md](usage.md) and [config.md](config.md).
 
-- **UI は SwiftBar のまま** … ネイティブアプリは権限をアプリ自身に付けられるが、署名と公証が要る。プラグインは薄く保ち、後でネイティブ化できる余地を残す
-- **配布は `install.sh`** … GitHub から `~/.local/share/voice-notes` に clone し、`brew bundle`（ffmpeg・jq・switchaudio-osx・SwiftBar）、swift の補助プログラムのビルド、`~/.local/bin/voice-notes` と SwiftBar プラグインの symlink、`voice-notes setup`（9 手順のウィザード）まで進める。Homebrew は勝手に入れない。BlackHole と Ollama はウィザードで選んだときだけ入れる
-- **設定の階層** … 環境変数 ＞ `~/.config/voice-notes/config.sh`（`voice-notes config set` が書く）＞ リポジトリの `config.sh` の既定値。辞書・プロファイル・テンプレートは `VN_USER_DATA`（既定 `~/.config/voice-notes/`）に置き、リポジトリの `data/` は出荷物だけにする（`vn_user_file` / `vnpaths.user_file` がユーザー → `data/` の順に探す）。`VAULT` の既定は空で、空なら処理を止めて setup を促す
-- **要約テンプレート** … `templates/<名前>.md` のフロントマター（`sections`・`task_table`・`title`）から、要約の検証と推敲の指示を組む。`data/summary-prompt.txt` は `data/templates/minutes.md` になった。業種・役割は `profile.txt` を `{{PROFILE}}` に差し込む
-- **LLM 層** … `lib/llm.py` に統一（`ollama` / `anthropic` / `openai`＋OpenAI 互換の base URL）。通信は `urllib` だけ。API キーは環境変数かキーチェーン。推敲は `POLISH=off|api|claude-cli`（新規の既定は off）。anthropic / openai の実通信はテストで差し替えて確かめただけで、実 API では未検証
-- **出力** … `lib/write-notes.sh` が `OUTPUT_TARGET=obsidian|folder` × `OUTPUT_LAYOUT=daily|meeting` の 4 通りを書く。フォルダ名は `NOTES_*_DIR`
-- **タップ録音** … 相手の声は Core Audio のプロセスタップ（`SYS_CAPTURE=tap`、既定）で録り、BlackHole は保険（`blackhole`）に下げた。権限が取れなければ ScreenCaptureKit、BlackHole、マイクだけ、の順に落とす。権限のあるアプリから起こせば録れることは実測済み。Terminal.app でダイアログが出るかは未確認（2 節「BlackHole を使わない録音」）
-- **状態ファイル（/tmp）** … v1 では据え置き（`$TMPDIR` への移動と排他ロックは別タスク）
+- **The UI stays SwiftBar** — a native app could hold the permissions itself, but it needs signing and notarization. The plugin is kept thin, leaving room to go native later
+- **Distribution is `install.sh`** — clone from GitHub into `~/.local/share/voice-notes`, then `brew bundle` (ffmpeg, jq, switchaudio-osx, SwiftBar), build the swift helpers, symlink `~/.local/bin/voice-notes` and the SwiftBar plugin, and go on to `voice-notes setup` (a nine-step wizard). Homebrew is never installed unasked. BlackHole and Ollama are installed only when chosen in the wizard
+- **A hierarchy of settings** — environment variables > `~/.config/voice-notes/config.sh` (written by `voice-notes config set`) > the defaults in the repository's `config.sh`. Dictionaries, profiles and templates live in `VN_USER_DATA` (`~/.config/voice-notes/` by default), and the repository's `data/` holds shipped material only (`vn_user_file` / `vnpaths.user_file` look in the user's location, then `data/`). `VAULT`'s default is empty, and an empty value stops processing and prompts for setup
+- **Summary templates** — the front matter of `templates/<name>.md` (`sections`, `task_table`, `title`) drives both the summary's validation and the polishing instructions. `data/summary-prompt.txt` became `data/templates/minutes.md`. Industry and role are inserted from `profile.txt` into `{{PROFILE}}`
+- **The LLM layer** — unified in `lib/llm.py` (`ollama` / `openai` / `anthropic`, plus an OpenAI-compatible base URL). Networking is `urllib` alone. API keys come from the environment or the keychain. Polishing is `POLISH=off|api|claude-cli` (off by default for new users). Real traffic to anthropic / openai has only been checked with the call substituted in tests; it is unverified against the real APIs
+- **Output** — `lib/write-notes.sh` writes the four combinations of `OUTPUT_TARGET=obsidian|folder` × `OUTPUT_LAYOUT=daily|meeting`. Folder names come from `NOTES_*_DIR`
+- **Tap recording** — the far side is recorded with a Core Audio process tap (`SYS_CAPTURE=tap`, the default), and BlackHole has been demoted to the fallback (`blackhole`). Without permission it falls back in the order ScreenCaptureKit, BlackHole, microphone alone. That it records when launched from an app that has the permission is measured. Whether Terminal.app gets the dialog is unverified (section 2, "Recording without BlackHole")
+- **State files (/tmp)** — left as they are in v1 (moving to `$TMPDIR` with an exclusive lock is a separate task)

@@ -1,0 +1,8 @@
+#!/bin/bash
+set -u
+ROOT="$(git rev-parse --show-toplevel)"
+"$ROOT/tools/docs-sync.sh" --staged || {
+  echo
+  echo "commit stopped by hooks/pre-commit. Fix the pair, or pass --no-verify to skip this check."
+  exit 1
+}
