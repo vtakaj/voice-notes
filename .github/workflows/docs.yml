@@ -24,6 +24,8 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+          # 既定では requirements.txt / pyproject.toml を探して、無いと落ちる
+          cache-dependency-path: requirements-docs.txt
       - run: pip install -r requirements-docs.txt
       - run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
