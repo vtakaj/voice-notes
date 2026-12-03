@@ -1,0 +1,55 @@
+name: test
+
+# tests/run.sh と shell の静的解析を走らせる。
+# ジョブを 2 つに分けている理由:
+#   lint … shellcheck が最初から入っている ubuntu で走る。判定に macOS は要らないので速い
+#   test … 録音・音声認識を触るテストがあるので macOS でしか走らない
+# 文書だけの変更では走らせない（data/templates/*.md は機能なので除外しない）。
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'README.md']
+  pull_request:
+    paths-ignore: ['docs/**', 'README.md']
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # docs/distribution-design.md で決めた、この repo 独自の規約。
+      - name: 規約の lint
+        run: bash tests/sh/lint-conventions.sh
+
+      # error だけを関門にする。voice-notes に shellcheck を当てた実績がまだ無く、
+      # warning 以下が何件出るかは未確認なので、いきなり関門にすると CI が赤のまま始まってしまう。
+      # 下の参考ジョブで件数が見えたら、片付けてから -S warning に上げる。
+      - name: shellcheck（error だけで落とす）
+        run: |
+          shellcheck --version
+          git ls-files '*.sh' | xargs shellcheck -s bash -S error
+
+      - name: shellcheck（warning 以下。参考。落とさない）
+        continue-on-error: true
+        run: git ls-files '*.sh' | xargs shellcheck -s bash -S warning
+
+  test:
+    runs-on: macos-latest
+    env:
+      # rec-tap-build.sh は lib/rec-tap.swift を swiftc でビルドする。Core Audio の
+      # プロセスタップは macOS 14.2 以降で、runner の macOS の版は未確認なので外しておく。
+      # runner が追いついたらこの行を消す（ローカルでは走る）。
+      VN_TEST_SKIP: rec-tap-build.sh
+    steps:
+      - uses: actions/checkout@v4
+
+      # brew で何かを入れる必要はない。sh テストは env -i PATH=/usr/bin:/bin で走り、
+      # ffmpeg / SwitchAudioSource / ollama などはテスト側でスタブしている
+      # （Homebrew を PATH から外して全 11 本が通ることを 2026-12-03 に手元で確認した）。
+      - name: テスト
+        run: bash tests/run.sh

@@ -1,0 +1,8 @@
+# 開発するときだけ要るもの。利用者には要らない（install.sh が入れるのは Brewfile のほう）。
+#   brew bundle --file=Brewfile.dev
+# CI（.github/workflows/test.yml）の lint ジョブと同じものを、手元でも走らせるために入れる。
+#   shellcheck -s bash -S error $(git ls-files '*.sh')
+brew "shellcheck"   # shell の静的解析。CI は error を関門にし、warning 以下は参考として出す
+
+# shfmt（整形）は入れていない。66 本すべてに当てると全部が書き換わり、
+# 今回頼まれていない大きな差分になる。入れるなら整形のタイミングを決めてから。

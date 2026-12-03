@@ -448,3 +448,29 @@ SwiftBar のメニューで `--front` を付けるのは、利用者が見て入
 
 テストは `tests/sh/install-swiftbar-menu.sh` に、4 つの項目が `param1=--front` を持ち、
 録音開始は持たないことを足した。
+
+## 17. CI と規約の lint（2026-12-03。動画と cursor/plugins の調査から）
+
+`cursor/plugins` の作り方を調べた結論は「散文の約束より、機械が守れる関門に移す」だった。
+この repo で空白だったのは静的解析と CI なので、そこだけを埋めた。
+
+- `.github/workflows/test.yml` … ジョブ 2 つ。`lint` は ubuntu（shellcheck が入っていて速い）で
+  規約の lint と `shellcheck -S error`、`test` は macOS で `tests/run.sh`。
+  `docs/**` と `README.md` だけの変更では走らせない。
+  shellcheck は **error だけを関門**にし、warning 以下は `continue-on-error` で参考として出す
+  （この repo に当てた実績がなく件数が未確認なので、関門にすると CI が赤のまま始まる）。
+  件数を片付けてから `-S warning` に上げる。
+- `tests/sh/lint-conventions.sh` … shellcheck が見ないこの repo 独自の規約を 4 本。
+  `sed -i` の BSD 形式（9 節）、ノートのフォルダ名を `NOTES_*_DIR` から組む（4 節）、
+  作者固有の値を配布物に残さない（1.2 節）、`/tmp` の直書きを増やさない。
+  最後は既存の負債なので「基準値 116 件（2026-12-03 実測）から増えていないこと」を見る。
+  `$TMPDIR` へ移したら基準値を下げる（上げてはいけない）。
+- `tests/run.sh` に `VN_TEST_SKIP="a.sh b.sh"` … CI で環境が足りないテストを外す。
+  いま外しているのは `rec-tap-build.sh`（swiftc で Core Audio のタップをビルドする。
+  GitHub の macOS runner の版が**未確認**）。
+- `Brewfile.dev` … 開発用。`install.sh` は使わない（利用者に shellcheck は要らない）。
+  shfmt は入れない（66 本すべてが書き換わる差分になるため）。
+
+GitHub の macOS runner で実際に通るかは push まで**未確認**。
+採らなかった案は、並列エージェント（1 人・10,600 行には過剰）、コメント禁止（この repo は
+日本語コメントを説明として使う方針）、プラグインのマニフェスト階層（第三者が拡張を出す場ではない）。
