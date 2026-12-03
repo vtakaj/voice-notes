@@ -358,3 +358,50 @@ Ollama を選んだ場合はモデルの取得（9.6GB）に時間がかかる�
 - **インストーラ・ウィザード（D）** … `setup --only 手順,…`（メニューの「変更する」は `--only llm`）。辞書の初期化は `.example` の架空の社名・人名の行を `# ` でコメントにして写す（`vocab-ignore.txt` だけはそのまま）。`--probe` が 2/3 でもウィザードは止めず「もう一度 / BlackHole / このまま」を選ばせる。API の同意の既定は、新しいプロバイダは N、前回と同じなら Y。URL が localhost の OpenAI 互換は同意を聞かない。ログイン項目への追加の既定は Y。任意の機能に「自動録音の ON/OFF」と「話者分離を断ったら DIARIZE=0」を追加。install.sh は clone 済みの中から実行したときは pull しない（更新は `voice-notes update`）、`brew bundle --no-upgrade`、brew 以外で入れた SwiftBar があれば cask を飛ばす。uninstall は消さずに `~/.Trash` へ移し、既定はすべて「残す」。SwiftBar のテンプレート・AI・設定・診断の項目は停止中だけ出す。`lib/make-multi-output.swift` はビルドのみ確認（実機で装置を作る動作は未確認。作る装置の名前は内蔵スピーカーなら「Mac と BlackHole」）。
 - **レビュー後の修正と、設計書に無かった実装（PM）** … `$VN_CONFIG_DIR/processed.tsv`（write-notes.sh が「録音 ID<TAB>ノートのパス」を追記し、cleanup-recordings.sh が `OUTPUT_TRANSCRIPT=0` のときの「処理済み」の判定に使う）。rec-start.sh は SwitchAudioSource が無いとき `rec-tap --list` から出力名を読む。install.sh は `VN_HOME` に手で直した変更があれば pull を飛ばす。uninstall.sh はキーチェーンのキーとリポジトリ本体も片付けるか聞く。doctor が BlackHole と複数出力装置を検査するのは `SYS_CAPTURE=blackhole` のときだけ。migrate は `whisper-prompt.txt` も移す。`BLEED_OUTPUTS` の既定に `Speakers`（英語表示の Mac）を足した。blackhole の出力切替の対応表に `Speakers` と「それ以外は `<出力名>とBlackHole`」（make-multi-output.swift が作る名前）を足した。tap が使えないときの sck への退避は終了コード 2 だけでなく 3 やビルド失敗でも試す。tap / off の録音開始時に古い `/tmp/rec-prev-output` を消す。`POLISH` の別名は config.sh で一度だけ正規化する。録音フォルダがまだ無い Mac で SwiftBar が cleanup を 2 秒おきに起こし続けないよう、cleanup は印を残し、プラグインはフォルダがあるときだけ呼ぶ。全角文字の直前の `$VAR` は `${VAR}` に統一した（既存コードの分も）。
 - **採らなかった指摘** … `install.sh` 全体を `main()` で包む（正式手順をダウンロード→実行の 2 段階にしたので、パイプ実行の問題は起きにくい。対話は /dev/tty から読む）。rec-start.sh の分岐のテスト（/tmp に固定で書くパスを変数にする必要があり、状態ファイルの移動（別タスク）と一緒に行う）。
+
+## 14. メニューから録音が始まらなかった不具合（2026-12-03 に修理）
+
+### 症状
+SwiftBar の「🔴 録音開始」を押しても録音が始まらない。Teams の自動録音も、`/tmp/auto-rec.log` には
+「開始: 対象アプリがマイクを使い始めた」と残るのに録音ファイルができない（2026-12-02 13:59 以降の
+4 回すべて）。`voice-notes doctor` は 23 ✅ / 1 ❌ で、マイクの検査も ✅ だった。
+
+### 原因（実測で確認）
+Terminal.app の環境変数に、voice-notes の設定が**壊れた形で**残っていた。
+
+- `config.sh` は設定を `export` するので、設定は子プロセスの環境変数として広がる。
+- Terminal.app は起動したときの環境変数を持ち続け、あとで開くウィンドウ（`do script`）にも渡す。
+  voice-notes の設定が入った環境から Terminal.app が起こされると、以後すべてのウィンドウが
+  その設定を環境変数として持つ。
+- その途中で日本語の値が UTF-8 として二重に符号化されていた。
+  `MacBook Proのマイク`（`e3 81 ae …`）→ `MacBook Proã®ã¤ã¯`（`c3 a3 c2 81 c2 ae …`）。
+  同じように `TAG_BASE`（文字起こし）・`TEAMS_TITLE_PREFIXES`（会議への参加）・`TEAMS_MAIN_PAGES` も壊れていた。
+  どこで二重に符号化されるのかは**未確認**（Apple Events / LaunchServices のどちらかと見ている）。
+- `vn_config_load` は環境変数を設定ファイルより優先する（`SUM_MODEL=x bin/rec-stop.sh` のための仕様）。
+  そのため壊れた `MIC_NAME` が勝ち、`idx_of "$MIC_NAME"` が入力一覧と一致せず、
+  `rec-start.sh` が「エラー: 入力デバイスが見つかりません」で `exit 1` していた。
+- `doctor` を Terminal 以外（Claude Code のシェルなど）から動かすと環境が綺麗なので ✅ になり、
+  症状が再現しない。これが「診断は通るのに録音が始まらない」の正体。
+
+`MIC_NAME` が環境変数として広がり始めたのは配布対応のときから。それまで `MIC_NAME` は
+リポジトリの `config.sh` に書かれた（`export` しない）値だったが、`voice-notes setup` が
+ユーザー設定ファイルに書くようになり、`vn_config_load` が `export` するようになった。
+
+### 直したこと
+1. **メニューから Terminal で動かすものは、設定ファイルと既定値だけで動かす。**
+   `bin/rec-start-term.sh` が `lib/run-clean.sh` を間に挟み、voice-notes の設定変数を
+   `unset` してから本体を `exec` する。落とす変数の名前は `vn_env_strip_names`（`lib/config-lib.sh`）が
+   リポジトリの `config.sh` とユーザー設定ファイルから集める。置き場所
+   （`ROOT` / `DATA` / `LIB` / `VN_CONFIG_DIR` / `VN_USER_DATA` / `PATH` / `HOME`）は落とさない。
+   1 回だけの上書き（`SUM_MODEL=x bin/rec-stop.sh`）はこの経路を通らないので影響しない。
+   `env -u` を並べる案は採らなかった（Terminal に渡せるコマンド行は 1000 文字ほどで切られ、
+   変数が 60 個あると途中で千切れて実行される。実測）。
+2. **デバイスが見つからないときは、録音を諦めずに録れるものだけで始める。**
+   設定のマイクが入力一覧に無ければ内蔵マイクに退避し、BlackHole が無ければ相手の声を諦め、
+   両方だめなときだけ `exit 1`。会議を丸ごと失うほうが、マイク名の違う録音より困る。
+3. テスト … `tests/sh/config-lib.sh` に `vn_env_strip_names` と `lib/run-clean.sh` の検査を足した。
+
+### 確認したこと
+メニューと同じ経路（`bin/rec-start-term.sh`）で録音が始まり、`_mic.wav` と `_sys.wav`（BlackHole）が
+両方録れ、出力装置が「Mac と BlackHole」に切り替わって停止で戻ることを実測した。
+Terminal の中で `MIC_NAME` が正しいバイト列になり、`idx_of` が 1 を返すことも確認した。

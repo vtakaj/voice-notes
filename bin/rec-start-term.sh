@@ -15,6 +15,10 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 WIN_ID_FILE="${REC_TERM_WINDOW:-/tmp/rec-term-window}"
 [ $# -eq 0 ] && set -- "$ROOT/bin/rec-start.sh"
+# 設定は環境変数として引き継がず、設定ファイルと既定値だけで動かす。
+# lib/run-clean.sh が環境変数を落としてから本体を exec する（理由は lib/config-lib.sh の
+# vn_env_strip_names の説明。Terminal.app が持ち続ける壊れた値に負けないため）。
+set -- "$ROOT/lib/run-clean.sh" "$@"
 # Terminal 側のシェルが解釈する 1 行のコマンドを組む。各語を ' ' で囲み、中の ' は '\'' に逃がす。
 CMD=""
 for a in "$@"; do CMD="$CMD '$(printf '%s' "$a" | sed "s/'/'\\\\''/g")'"; done

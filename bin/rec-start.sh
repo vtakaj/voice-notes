@@ -103,10 +103,34 @@ fi
 BH=""; MIC=""
 [ "$SYS_CAPTURE" = blackhole ] && BH=$(idx_of "$SYS_NAME")
 [ "$REC_MIC" != "0" ] && [ -n "$MIC_NAME" ] && MIC=$(idx_of "$MIC_NAME")   # 空の名前は全行に一致するので引かない
-if { [ "$REC_MIC" != "0" ] && [ -z "$MIC" ]; } || { [ "$SYS_CAPTURE" = blackhole ] && [ -z "$BH" ]; }; then
-  echo "エラー: 入力デバイスが見つかりません（MIC='$MIC_NAME'→$MIC / SYS='$SYS_NAME'→${BH}）"
+# 設定のデバイスが見つからないときは、録音を諦めるのではなく、録れるものだけで始める。
+# 会議を丸ごと失うほうが、マイク名が違う録音や相手の声の無い録音より困るため。
+# （以前はここで exit 1 していた。環境変数で壊れた MIC_NAME が来て 2 日ぶん録れなかった）
+if [ "$REC_MIC" != "0" ] && [ -n "$MIC_NAME" ] && [ -z "$MIC" ]; then
+  echo "⚠ 設定のマイク「${MIC_NAME}」が入力一覧にありません"
   echo "現在の入力一覧:"; list_audio | grep -E '\[[0-9]+\]'
-  [ "$REC_MIC" != "0" ] && [ -z "$MIC_NAME" ] && echo "内蔵マイクが見つかりません。一覧の名前で指定してください: voice-notes config set MIC_NAME \"名前\""
+  ALT=$(list_audio | grep -E '\] \[[0-9]+\] ' | sed -E 's/.*\] \[[0-9]+\] //' \
+    | grep -E 'Built-in|内蔵|MacBook' | grep -v BlackHole | head -1)
+  if [ -n "$ALT" ]; then
+    MIC_NAME="$ALT"; MIC=$(idx_of "$MIC_NAME")
+    echo "   → 内蔵マイク（${MIC_NAME}）で録ります。違うときは voice-notes config set MIC_NAME \"名前\""
+    notify "設定のマイクが見つからないため、内蔵マイクで録音します"
+  fi
+fi
+if [ "$REC_MIC" != "0" ] && [ -z "$MIC" ]; then
+  echo "⚠ 使えるマイクが入力一覧にありません。自分の声は録りません"
+  echo "   一覧の名前で指定してください: voice-notes config set MIC_NAME \"名前\""
+  REC_MIC=0
+fi
+if [ "$SYS_CAPTURE" = blackhole ] && [ -z "$BH" ]; then
+  echo "⚠ BlackHole（${SYS_NAME}）が入力一覧にありません。相手の声は録りません"
+  echo "   brew install --cask blackhole-2ch の後に Mac を再起動するか、voice-notes config set SYS_CAPTURE tap"
+  notify "BlackHole が見つからないため、相手の声は録れません"
+  SYS_CAPTURE=off
+fi
+if [ "$REC_MIC" = "0" ] && [ "$SYS_CAPTURE" = off ]; then
+  echo "エラー: マイクも相手の声も録れません"
+  echo "現在の入力一覧:"; list_audio | grep -E '\[[0-9]+\]'
   exit 1
 fi
 

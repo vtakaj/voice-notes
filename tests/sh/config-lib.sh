@@ -144,6 +144,29 @@ eq "失敗しても前の値は残る" "sk-ant-NEWKEY" "$(vn_secret_get anthropi
 printf '%s' 'sk-no-newline' | vn_secret_set openai; eq "末尾に改行が無くても読む" "sk-no-newline" "$(vn_secret_get openai)"
 printf '%s\r\n' 'sk-crlf' | vn_secret_set openai; eq "末尾の CR を落とす" "sk-crlf" "$(vn_secret_get openai)"
 
+echo "[vn_env_strip_names / lib/run-clean.sh]"
+# メニューから Terminal に渡すときに落とす環境変数（壊れた値が設定ファイルに勝たないようにする）
+printf '%s\n' 'SUM_MODEL="${SUM_MODEL:-x}"' 'export TAG_BASE="${TAG_BASE:-文字起こし}"' \
+  'MIC_NAME="${MIC_NAME:-}"' '  1) POLISH=claude-cli ;;' > "$R/config.sh"
+printf '%s\n' 'ONLY_IN_FILE=1' > "$F"
+unset SUM_MODEL TAG_BASE MIC_NAME ONLY_IN_FILE
+export SUM_MODEL=env-model TAG_BASE=env-tag ONLY_IN_FILE=env
+vn_env_strip_names
+eq "環境にある設定変数を並べる" "ONLY_IN_FILE SUM_MODEL TAG_BASE" "$_VN_STRIP"
+check "環境に無い変数は並べない" not sh -c "case ' $_VN_STRIP ' in *' MIC_NAME '*) exit 0 ;; *) exit 1 ;; esac"
+check "置き場所（PATH / HOME）は落とさない" not sh -c "case ' $_VN_STRIP ' in *' PATH '*|*' HOME '*) exit 0 ;; *) exit 1 ;; esac"
+# run-clean.sh は落としてから exec する（偽のリポジトリに置いて本物と同じ構成で動かす）
+cp "$SRC/lib/run-clean.sh" "$R/lib/run-clean.sh"; chmod +x "$R/lib/run-clean.sh"
+eq "run-clean.sh が環境変数を落とす" "[]" \
+  "$(VN_CONFIG_DIR="$VN_CONFIG_DIR" "$R/lib/run-clean.sh" /bin/sh -c 'echo "[$SUM_MODEL]"')"
+eq "run-clean.sh は落とさない変数を残す" "[$HOME]" \
+  "$("$R/lib/run-clean.sh" /bin/sh -c 'echo "[$HOME]"')"
+"$R/lib/run-clean.sh" >/dev/null 2>&1; eq "コマンドが無ければ 2" "2" "$?"
+unset SUM_MODEL TAG_BASE ONLY_IN_FILE
+vn_env_strip_names
+eq "環境変数が無ければ空" "" "$_VN_STRIP"
+command rm -f "$R/config.sh" "$R/lib/run-clean.sh"
+
 echo
 echo "合計: ok ${PASS} / NG ${FAIL}"
 [ "$FAIL" -eq 0 ]

@@ -116,6 +116,39 @@ vn_config_load() {
   return 0
 }
 
+# --- メニューから Terminal に渡すときに環境変数を落とす ---
+# config.sh は設定を export するので、voice-notes の設定は子プロセスの環境変数として広がる。
+# Terminal.app は起動したときの環境変数を持ち続け、あとで開くウィンドウにも渡す。そのため
+# voice-notes の設定が入った環境から Terminal.app が起こされると、以後すべてのウィンドウが
+# その設定を環境変数として持ってしまう。さらに、途中で日本語の値が UTF-8 として二重に
+# 符号化されて壊れる（実測。「MacBook Proのマイク」→「MacBook Proã®ã¤ã¯」）。
+# vn_config_load は環境変数を優先するので、壊れた値が設定ファイルに勝ち、
+# マイク名が入力一覧と一致せず録音が始まらなくなった（2026-12-02〜03 に実際に起きた）。
+# TAG_BASE・TEAMS_TITLE_PREFIXES のような日本語の既定値も同じように壊れていた。
+#
+# そこで、メニュー（SwiftBar）から Terminal で動かすものは、設定ファイルと既定値だけで動かす。
+# 環境変数は引き継がない。落とす変数の名前を _VN_STRIP に（空白区切りで）入れて返す。
+# 実際に落として実行するのは lib/run-clean.sh（Terminal に渡すコマンド行は 1000 文字ほどで
+# 切られるので、env -u を並べる代わりに小さな前処理スクリプトを通す）。
+# 置き場所（ROOT / DATA / LIB / VN_CONFIG_DIR / VN_USER_DATA / PATH / HOME）は落とさない。
+# 1 回だけの上書き（SUM_MODEL=x bin/rec-stop.sh など）はこの経路を通らないので影響しない。
+VN_ENV_KEEP="${VN_ENV_KEEP:-PATH HOME ROOT DATA LIB VN_CONFIG_DIR VN_USER_DATA}"
+vn_env_strip_names() {
+  local f k keys
+  _VN_STRIP=""
+  [ -f "$ROOT/config.sh" ] || return 0
+  f="$(vn_config_path)"
+  # リポジトリの config.sh（既定値を持つ変数）と、ユーザー設定ファイルに書かれた変数
+  keys="$(/usr/bin/sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' \
+            "$ROOT/config.sh" $([ -f "$f" ] && printf '%s' "$f") 2>/dev/null | /usr/bin/sort -u)"
+  for k in $keys; do
+    case " $VN_ENV_KEEP " in *" $k "*) continue ;; esac
+    [ -n "${!k+x}" ] || continue            # その環境変数が無ければ落とす必要もない
+    _VN_STRIP="${_VN_STRIP}${_VN_STRIP:+ }$k"
+  done
+  return 0
+}
+
 # ユーザー設定ファイルの値（展開後）。無ければ空を出して 1 を返す。後の行が勝つ。
 vn_config_get() {
   local key="$1" f line found=1 val=""
