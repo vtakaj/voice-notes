@@ -107,3 +107,7 @@ voice-notes doctor --report   # 診断・設定・ログを 1 つの txt にま�
 - [docs/architecture.md](docs/architecture.md) … 設計と、そうなっている理由
 - [docs/distribution-design.md](docs/distribution-design.md) … 配布・設定・テンプレート・AI 切替・出力形式・BlackHole なし録音の設計
 - テスト: `tests/run.sh`
+
+## ライセンス
+
+MIT License — [LICENSE](LICENSE)
