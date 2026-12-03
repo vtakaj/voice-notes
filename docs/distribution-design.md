@@ -405,3 +405,24 @@ Terminal.app の環境変数に、voice-notes の設定が**壊れた形で**残
 メニューと同じ経路（`bin/rec-start-term.sh`）で録音が始まり、`_mic.wav` と `_sys.wav`（BlackHole）が
 両方録れ、出力装置が「Mac と BlackHole」に切り替わって停止で戻ることを実測した。
 Terminal の中で `MIC_NAME` が正しいバイト列になり、`idx_of` が 1 を返すことも確認した。
+
+## 15. 作者の Mac を tap に切り替えた（2026-12-03）
+
+12 節で保留にしていた「Terminal にシステムオーディオ録音の許可が付くか」を実測し、付くことを確認した。
+作者の Mac の `SYS_CAPTURE` を `blackhole` から `tap`（リポジトリの既定）に変えた。
+
+| 確かめたこと | 結果 |
+|---|---|
+| `rec-tap --probe`（方式 tap、Terminal の中） | 終了コード 0。10 バッファ中 4 に音 |
+| `rec-tap --probe`（方式 sck、Terminal の中） | 終了コード 0 |
+| `SYS_CAPTURE=tap` で 32 秒の実録音 | `_sys.wav` が mean -22.6dB / max -4.3dB（`say` と Glass.aiff が入った）。`_mic.wav` も録れた |
+| 録音中の出力デバイス | 切り替わらない（`MacBook Proのスピーカー` のまま）。`/tmp/rec-prev-output` も作られない |
+| Terminal からの `voice-notes doctor` | ❌ 0 / ⚠️ 0 / ✅ 23 |
+
+BlackHole と複数出力装置はもう使わない（消していない。`SYS_CAPTURE=blackhole` に戻せば使える）。
+
+### doctor の誤判定を直した
+システムオーディオ録音の許可は rec-tap ではなく**起こしたアプリ**に対して判定されるので、
+Terminal 以外（Claude Code のシェル、エディタの端末など）から `doctor` を動かすと、許可があっても
+必ず拒否され「許可がありません」と ❌ を出していた。アクセシビリティ・画面収録と同じように
+`TERM_PROGRAM != Apple_Terminal` のときは「未確認」とし、Terminal から実行し直すよう促す。

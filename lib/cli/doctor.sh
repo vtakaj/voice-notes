@@ -120,7 +120,13 @@ vn_doctor_run() {
   fi
   case "$SYS_CAPTURE" in
     tap)
-      if [ -x "$ROOT/bin/rec-tap" ]; then
+      # システムオーディオ録音の許可は、rec-tap ではなく「起こしたアプリ」に対して判定される。
+      # Terminal 以外（Claude Code のシェル、エディタの端末など）から診断すると、
+      # 許可があっても必ず拒否されるので、許可が無いと言ってはいけない（実測）。
+      if [ -x "$ROOT/bin/rec-tap" ] && [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
+        warn "相手の声の録音: 未確認（Terminal 以外（${TERM_PROGRAM:-不明}）から実行しているため判定できません）" \
+          "標準の「ターミナル」から voice-notes doctor を実行し直してください（録音は Terminal から起こされるので、そこでの結果が本番と同じになります）"
+      elif [ -x "$ROOT/bin/rec-tap" ]; then
         _vn_to 10 "$ROOT/bin/rec-tap" --probe >/dev/null 2>&1
         case $? in
           0) ok "相手の声の録音（プロセスタップ。2 秒の試し録りができました）" ;;
