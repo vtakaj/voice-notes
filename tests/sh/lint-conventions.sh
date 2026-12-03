@@ -2,7 +2,7 @@
 # この repo 独自の規約を機械で守る lint。bash tests/sh/lint-conventions.sh 単体で合否を出す
 # （失敗があれば終了コード 1）。tests/run.sh が tests/sh/*.sh の glob で拾うので、ふだんのテストにも入る。
 #
-# shellcheck が見つけてくれるものは書かない。docs/distribution-design.md で「こうする」と決めたことだけを見る。
+# ここでは shellcheck が見つけてくれるものは書かない。docs/distribution-design.md で「こうする」と決めたことだけを見る。
 #   1. sed -i は BSD 形式          … macOS の sed は -i に引数が要る。GNU 形式を書くと他人の Mac で壊れる（9 節）
 #   2. ノートのフォルダ名を直書きしない … daily_notes / transcripts / meetings は NOTES_*_DIR から組む（4 節）
 #   3. 作者固有の値を入れない      … 配布物に ~/vtakaj/haru や /Users/takahashi を残さない（1.2 節）
