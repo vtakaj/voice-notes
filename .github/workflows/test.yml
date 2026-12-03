@@ -12,6 +12,9 @@ on:
     paths-ignore: ['docs/**', 'README.md']
   pull_request:
     paths-ignore: ['docs/**', 'README.md']
+  # 手で走らせる口。履歴を書き換えた直後の push のように、paths フィルターが前後の
+  # 差分を計算できず「変更なし」と扱われて除外されたときに、Actions の画面から回せる。
+  workflow_dispatch:
 
 permissions:
   contents: read
