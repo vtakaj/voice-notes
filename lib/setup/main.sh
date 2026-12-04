@@ -59,6 +59,7 @@ for f in "$SETUP_DIR"/[0-9][0-9]-*.sh; do
   if [ -n "$ONLY" ]; then
     case ",$ONLY," in *",$n,"*) ;; *) continue ;; esac
   fi
+  # shellcheck source=/dev/null  # the files sourced are chosen by a glob; nothing to follow statically
   . "$f"
   "step_$n" || { rc=$?; [ "$rc" -eq 100 ] && exit 1; }
 done

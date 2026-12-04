@@ -26,15 +26,16 @@ git config core.hooksPath hooks          # once per clone, to enable the pre-com
 |---|---|
 | `tests/run.sh` | `.github/workflows/test.yml`, the `test` job (macOS) |
 | `tests/sh/lint-conventions.sh` | the same workflow, the `lint` job (ubuntu) |
-| `shellcheck -s bash -S error` | the same job. Warnings and below are shown but do not fail |
+| `shellcheck -s bash -S warning` | the same job. Covers every `*.sh` plus the files whose first line is a bash shebang (`bin/voice-notes`, `hooks/pre-commit`). `info` and below are shown but do not fail |
 | `mkdocs build --strict` | `.github/workflows/docs.yml`. A dead link or a missing anchor fails it |
 | `tools/docs-sync.sh` | `hooks/pre-commit`, and `tests/sh/docs-i18n-sync.sh` inside `tests/run.sh` |
 
-Both workflows filter on paths, and the two filters leave a hole: `test.yml` has
-`paths-ignore: ['docs/**', 'README.md']`, so a change that touches **only** those files skips the whole `test`
-job — and with it the pair check — while `docs.yml` builds the site but never runs `docs-sync.sh`. For a
-documentation-only change the local `hooks/pre-commit` is the only thing that catches a half-updated pair, so
-install the hook.
+Neither workflow filters on paths: both run on every pull request and every push to `main`. The ruleset on
+`main` requires the `lint`, `test` and `build` checks to pass before a merge, and a path-filtered required check
+never reports on the pull requests it skips, which leaves them unmergeable — so do not add `paths` or
+`paths-ignore` back. A documentation-only change therefore still runs the pair check twice: `docs-i18n-sync.sh`
+inside `tests/run.sh`, and `tools/docs-sync.sh --check` in `docs.yml`. The local `hooks/pre-commit` catches a
+half-updated pair before it is pushed, so install the hook.
 
 ## Do not add comments to the source
 
@@ -45,10 +46,19 @@ copy that drifts. Adding explanatory comments back is a regression, however help
 This applies to `*.sh`, `*.py` and `*.swift` (plus `bin/voice-notes` and `hooks/pre-commit`). Files that are
 configuration rather than source — the workflows, the `Brewfile`s, `.gitignore` — kept their Japanese comments.
 
-What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=…` directives
-(`bin/teams-windows.sh` ×2 and `lib/meeting-title.sh`), the two `# <bitbar.*>` metadata lines in
-`swiftbar/recording.2s.sh` that SwiftBar reads, and the header block that twelve scripts print as their own
-`--help`.
+What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=…` and
+`# shellcheck source=…` directives, the two `# <bitbar.*>` metadata lines in `swiftbar/recording.2s.sh` that
+SwiftBar reads, and the header block that twelve scripts print as their own `--help`.
+
+A directive is the only way past the shellcheck gate, so each one carries its reason on the same line, after a
+second `#`, **in English**. That reason is the one piece of human-readable text allowed in the source, and it is not
+an explanatory comment: it says why the finding does not apply on that line, never what the code does. English
+because every developer-facing text here is English (the documentation's source of truth, commit messages);
+only what the tool says to its user is Japanese. The set of them is worth reading before adding another:
+
+```sh
+grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' . bin/voice-notes hooks/pre-commit
+```
 
 Each of those twelve prints `sed -n '2,Np'` of its own source, so **lines 1 to N are frozen: inserting or
 deleting a line there silently prints the wrong text**, and no test catches it. To see each N:

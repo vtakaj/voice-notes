@@ -4,16 +4,16 @@ name: test
 # ジョブを 2 つに分けている理由:
 #   lint … shellcheck が最初から入っている ubuntu で走る。判定に macOS は要らないので速い
 #   test … 録音・音声認識を触るテストがあるので macOS でしか走らない
-# 文書だけの変更では走らせない（data/templates/*.md は機能なので除外しない）。
+# 経路フィルター（paths-ignore）は付けない。main のルールセットが lint と test を必須チェックに
+# しているので、フィルターで飛ばすと「チェックが報告されず、マージできない PR」になる。
+# 両ジョブとも 1 分以内で終わるので、文書だけの変更でも毎回走らせる。そのおかげで
+# tests/sh/docs-i18n-sync.sh（英語版と日本語版の対の検査）も文書だけの変更で走る。
 
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', 'README.md']
   pull_request:
-    paths-ignore: ['docs/**', 'README.md']
-  # 手で走らせる口。履歴を書き換えた直後の push のように、paths フィルターが前後の
-  # 差分を計算できず「変更なし」と扱われて除外されたときに、Actions の画面から回せる。
+  # 手で走らせる口。Actions の画面から回せる。
   workflow_dispatch:
 
 permissions:
@@ -29,17 +29,31 @@ jobs:
       - name: 規約の lint
         run: bash tests/sh/lint-conventions.sh
 
-      # error だけを関門にする。voice-notes に shellcheck を当てた実績がまだ無く、
-      # warning 以下が何件出るかは未確認なので、いきなり関門にすると CI が赤のまま始まってしまう。
-      # 下の参考ジョブで件数が見えたら、片付けてから -S warning に上げる。
-      - name: shellcheck（error だけで落とす）
+      # 対象は *.sh と、拡張子が無くても 1 行目が bash の shebang のファイル（bin/voice-notes、
+      # hooks/pre-commit）。lib/ の多くは source される部品で shebang が無いので、拡張子でも拾う。
+      - name: shellcheck の対象を集める
+        run: |
+          {
+            git ls-files '*.sh'
+            git ls-files | while read -r f; do
+              if [ -f "$f" ] && head -n 1 "$f" | grep -q '^#!.*bash'; then echo "$f"; fi
+            done
+          } | sort -u > "$RUNNER_TEMP/shellcheck-files"
+          echo "$(wc -l < "$RUNNER_TEMP/shellcheck-files") files"
+
+      # warning までを関門にする（2026-12-04。それまでは error だけだった）。
+      # 当時 28 件あった warning を片付けて 0 にしたので、増えたらここで落ちる。
+      - name: shellcheck（warning までで落とす）
         run: |
           shellcheck --version
-          git ls-files '*.sh' | xargs shellcheck -s bash -S error
+          xargs shellcheck -s bash -S warning < "$RUNNER_TEMP/shellcheck-files"
 
-      - name: shellcheck（warning 以下。参考。落とさない）
+      # info 以下は関門にしない。118 件あり、その大半は意図どおりのもの
+      # （SC2016 が 72 件 … プロンプトや試験で '…' を展開させないのは正しい。
+      #   SC2015 が 31 件 … 試験の ok … || ng … はこの repo の書き方）。
+      - name: shellcheck（info 以下。参考。落とさない）
         continue-on-error: true
-        run: git ls-files '*.sh' | xargs shellcheck -s bash -S warning
+        run: xargs shellcheck -s bash -S info < "$RUNNER_TEMP/shellcheck-files"
 
   test:
     runs-on: macos-latest

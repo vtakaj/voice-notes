@@ -76,6 +76,7 @@ ask_yn() {
   done
 }
 
+# shellcheck disable=SC2034  # CHOICE is this function's return value, read by the sourced lib/setup/[0-9][0-9]-*.sh
 choose() {
   local def="$1" i n tries=0; shift
   n=$#
@@ -153,6 +154,7 @@ audio_inputs() {
     | sed -n '/audio devices/,$p' | grep -E '\] \[[0-9]+\] ' | sed -E 's/.*\] \[[0-9]+\] //'
 }
 
+# shellcheck disable=SC2088  # this function expands a literal ~ from its input, so the pattern it matches must stay unexpanded
 expand_path() {
   case "$1" in
     '~') printf '%s\n' "$HOME" ;;
@@ -161,6 +163,7 @@ expand_path() {
   esac
 }
 
+# shellcheck disable=SC2088  # this function shortens $HOME to a literal ~ for display, so it must not expand
 short_path() {
   case "$1" in
     "$HOME") printf '~\n' ;;

@@ -19,7 +19,7 @@ PY
 
 step_output() {
   step_header "ノートの保存先"
-  local vaults="" items=() n=0 def=0 cur="$VAULT" path target v i
+  local vaults="" items=() n=0 def=0 cur="$VAULT" path target v
   vaults="$(obsidian_vaults)"
 
   if [ "$DEFAULTS" -eq 1 ]; then
