@@ -26,15 +26,16 @@ git config core.hooksPath hooks          # once per clone, to enable the pre-com
 |---|---|
 | `tests/run.sh` | `.github/workflows/test.yml`, the `test` job (macOS) |
 | `tests/sh/lint-conventions.sh` | the same workflow, the `lint` job (ubuntu) |
-| `shellcheck -s bash -S warning` | the same job. `info` and below are shown but do not fail |
+| `shellcheck -s bash -S warning` | the same job. Covers every `*.sh` plus the files whose first line is a bash shebang (`bin/voice-notes`, `hooks/pre-commit`). `info` and below are shown but do not fail |
 | `mkdocs build --strict` | `.github/workflows/docs.yml`. A dead link or a missing anchor fails it |
 | `tools/docs-sync.sh` | `hooks/pre-commit`, and `tests/sh/docs-i18n-sync.sh` inside `tests/run.sh` |
 
-Both workflows filter on paths, and the two filters leave a hole: `test.yml` has
-`paths-ignore: ['docs/**', 'README.md']`, so a change that touches **only** those files skips the whole `test`
-job — and with it the pair check — while `docs.yml` builds the site but never runs `docs-sync.sh`. For a
-documentation-only change the local `hooks/pre-commit` is the only thing that catches a half-updated pair, so
-install the hook.
+Neither workflow filters on paths: both run on every pull request and every push to `main`. The ruleset on
+`main` requires the `lint`, `test` and `build` checks to pass before a merge, and a path-filtered required check
+never reports on the pull requests it skips, which leaves them unmergeable — so do not add `paths` or
+`paths-ignore` back. A documentation-only change therefore still runs the pair check twice: `docs-i18n-sync.sh`
+inside `tests/run.sh`, and `tools/docs-sync.sh --check` in `docs.yml`. The local `hooks/pre-commit` catches a
+half-updated pair before it is pushed, so install the hook.
 
 ## Do not add comments to the source
 

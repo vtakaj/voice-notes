@@ -1,5 +1,6 @@
 #!/bin/bash
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+# shellcheck disable=SC2034  # 起動時に環境にあった変数の一覧。読むのは source される lib/cli/config.sh の側
 VN_ENV_BEFORE=" $(compgen -e | tr '\n' ' ') "
 . "$ROOT/config.sh"
 VN_CLI="$LIB/cli"
@@ -19,4 +20,5 @@ if [ ! -f "$VN_CLI/$cmd.sh" ]; then
   . "$VN_CLI/help.sh" >&2
   exit 2
 fi
+# shellcheck source=/dev/null  # 読み込む先はコマンド名で決まるので静的には追えない
 . "$VN_CLI/$cmd.sh" "$@"

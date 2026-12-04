@@ -1,25 +1,35 @@
 name: docs
 
+# 文書サイト（MkDocs）を組み立て、main では GitHub Pages に配る。
+# 経路フィルターは付けない。main のルールセットが build を必須チェックにしているので、
+# フィルターで飛ばすと「チェックが報告されず、マージできない PR」になる（build は 30 秒ほど）。
+
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'mkdocs.yml', 'requirements-docs.txt', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'mkdocs.yml', 'requirements-docs.txt', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# PR は新しい push が来たら前の build を取り消してよいが、main の deploy は取り消さない。
+# 取り消すと、後続の run が失敗したときに Pages が古いまま残る（2026-12-04 に PR #2 と #3 が
+# 20 秒差でマージされ、1 本目の deploy が cancelled になった）。
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # 英語版と日本語版の対。tests/run.sh の中でも走るが、文書の関門はここにも置く。
+      - name: 英語版と日本語版の対
+        run: tools/docs-sync.sh --check
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

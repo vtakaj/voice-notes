@@ -432,7 +432,7 @@ The conclusion of studying how `cursor/plugins` is built was "move promises writ
 What was blank in this repository was static analysis and CI, so only those were filled in.
 
 - `.github/workflows/test.yml` — two jobs. `lint` runs the conventions lint and `shellcheck -S error` on ubuntu (where shellcheck is already installed, so it is fast); `test` runs `tests/run.sh` on macOS.
-  A change to `docs/**` or `README.md` alone does not trigger them.
+  A change to `docs/**` or `README.md` alone does not trigger them — **the filters were removed on 2026-12-04; see section 21**.
   For shellcheck **only errors are a gate**; warnings and below are shown for reference with `continue-on-error`
   (it had never been run against this repository and the count was unknown, so making it a gate would have started CI off red).
   Raise it to `-S warning` once the count is cleared — **done on 2026-12-04; see section 20**.
@@ -543,3 +543,28 @@ The `lint` job still prints them with `continue-on-error`.
 **A directive is now the only way past the gate**, which makes the suppressions worth keeping honest. There
 are 16, each with its reason on the same line; `grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' .`
 lists them. One pre-existing bare `disable=SC1090` in `bin/teams-windows.sh` was given a reason while here.
+
+## 21. Required checks on `main`, and the end of the path filters (2026-12-04)
+
+An evaluation of the repository settings found two gaps that the CLAUDE.md table of gates did not show. The
+ruleset on `main` required a pull request but **no status check**, so a red `lint`, `test` or `build` never
+stopped a merge; and a second ruleset added the same day required one approving review with no bypass, which
+in a repository with a single contributor leaves every pull request unmergeable.
+
+- The older ruleset is gone and `protect-main` is the only one: pull request required, zero approvals, review
+  threads resolved, no force-push or deletion, and the `lint`, `test` and `build` checks **required to pass**.
+- A required check that a workflow skips never reports, and the pull request waits for it forever. That is why
+  both workflows **lost their `paths` / `paths-ignore` filters**: every pull request and every push to `main`
+  now runs all three jobs. They take under a minute, and the hole in section 17 — a documentation-only change
+  skipping the pair check — closes as a side effect. `docs.yml` also runs `tools/docs-sync.sh --check` itself.
+- `docs.yml` keeps cancelling superseded builds on pull requests, but **no longer cancels the deploy on
+  `main`**: when pull requests 2 and 3 merged twenty seconds apart, the first deploy was cancelled, and had the
+  second failed the site would have stayed stale.
+- The shellcheck target is now every `*.sh` **plus every tracked file whose first line is a bash shebang**,
+  which adds `bin/voice-notes` and `hooks/pre-commit` (71 files instead of 69). `bin/voice-notes` needed two
+  directives to pass the `-S warning` gate (`VN_ENV_BEFORE` is read by the sourced `lib/cli/config.sh`; the
+  command file is sourced by name). The `grep` in section 20 only looks at `*.sh`, so it does not list these two:
+  there are 18 directives in all.
+
+Verified: `tests/run.sh` 12/12, the CI file list under `shellcheck -s bash -S warning` clean, the conventions
+lint clean, both workflow files parse, `mkdocs build --strict` exit 0.

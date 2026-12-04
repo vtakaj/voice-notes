@@ -456,7 +456,7 @@ SwiftBar のメニューで `--front` を付けるのは、利用者が見て入
 
 - `.github/workflows/test.yml` … ジョブ 2 つ。`lint` は ubuntu（shellcheck が入っていて速い）で
   規約の lint と `shellcheck -S error`、`test` は macOS で `tests/run.sh`。
-  `docs/**` と `README.md` だけの変更では走らせない。
+  `docs/**` と `README.md` だけの変更では走らせない ── **2026-12-04 にフィルターを外した。21 節を参照**。
   shellcheck は **error だけを関門**にし、warning 以下は `continue-on-error` で参考として出す
   （この repo に当てた実績がなく件数が未確認なので、関門にすると CI が赤のまま始まる）。
   件数を片付けてから `-S warning` に上げる ── **2026-12-04 に実施。20 節を参照**。
@@ -570,3 +570,27 @@ Python の文字列の中に `### 概要` を持つ。そこで除去ツール�
 いま 16 件あり、どれも同じ行に理由を書いてある。一覧は
 `grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' .` で出る。
 `bin/teams-windows.sh` に理由なしの `disable=SC1090` が 1 件残っていたので、ついでに理由を書いた。
+
+## 21. `main` の必須チェックと、経路フィルターの廃止（2026-12-04）
+
+リポジトリの設定を評価して、CLAUDE.md の関門の表に出てこない穴が 2 つ見つかった。`main` のルールセットは
+PR を必須にしていたが**ステータスチェックを必須にしていなかった**ので、`lint`・`test`・`build` が赤でも
+マージを止めなかった。同じ日に足された 2 つ目のルールセットは承認 1 件を必須にし bypass が無く、
+コントリビューターが 1 人のこの repo では、どの PR もマージできなくなる。
+
+- 古いルールセットは消し、`protect-main` だけにした。PR 必須、承認 0 件、レビューのスレッドは解決済み、
+  force-push と削除は禁止、そして `lint`・`test`・`build` の**チェックが通ることを必須**にした。
+- ワークフローが飛ばした必須チェックは報告されず、PR はそれをいつまでも待つ。だから両ワークフローから
+  **`paths` / `paths-ignore` のフィルターを外した**。どの PR も、`main` へのどの push も、3 つのジョブを全部
+  走らせる。1 分以内で終わるし、17 節の穴（文書だけの変更で対の検査が走らない）も副作用で閉じる。
+  `docs.yml` は自分でも `tools/docs-sync.sh --check` を走らせる。
+- `docs.yml` は PR では古い build を取り消すままだが、**`main` の deploy は取り消さない**。PR 2 と 3 が
+  20 秒差でマージされたとき 1 本目の deploy が cancelled になり、2 本目が失敗していたらサイトが古いまま残った。
+- shellcheck の対象は、すべての `*.sh` に加えて**1 行目が bash の shebang の追跡ファイル全部**にした。
+  `bin/voice-notes` と `hooks/pre-commit` が入り、69 本から 71 本になる。`bin/voice-notes` は `-S warning` の
+  関門を越えるのにディレクティブが 2 つ要った（`VN_ENV_BEFORE` は source される `lib/cli/config.sh` が読む。
+  コマンドのファイルは名前で source する）。20 節の `grep` は `*.sh` しか見ないのでこの 2 件は出ない。
+  ディレクティブは全部で 18 件になる。
+
+確認したこと: `tests/run.sh` 12/12、CI と同じファイル一覧で `shellcheck -s bash -S warning` 無指摘、規約の lint 無指摘、
+ワークフロー 2 本がパースできる、`mkdocs build --strict` 終了コード 0。
