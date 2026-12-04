@@ -32,3 +32,7 @@ bin/rec-tap.tmp
 # PM の作業ファイル
 .tmp/
 .codex-review.tmp.*
+
+# MkDocs（文書サイト）
+.venv-docs/
+site/

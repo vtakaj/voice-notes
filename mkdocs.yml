@@ -1,0 +1,97 @@
+site_name: voice-notes
+site_description: Record Mac meetings, transcribe them on-device, summarize with an LLM, and write notes into Obsidian.
+site_url: https://vtakaj.github.io/voice-notes/
+repo_url: https://github.com/vtakaj/voice-notes
+repo_name: vtakaj/voice-notes
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: en
+  icon:
+    repo: fontawesome/brands/github
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: ja
+          name: 日本語
+          build: true
+          site_name: voice-notes（日本語）
+          nav_translations:
+            Home: はじめに
+            Install: インストール
+            Usage: 使い方
+            Configuration: 設定
+            Architecture: 設計
+            Distribution design: 配布の設計
+            Reference: 詳細
+            Design: 設計と記録
+
+nav:
+  - Home: index.md
+  - Reference:
+      - Install: install.md
+      - Usage: usage.md
+      - Configuration: config.md
+  - Design:
+      - Architecture: architecture.md
+      - Distribution design: distribution-design.md
