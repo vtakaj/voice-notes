@@ -446,7 +446,12 @@ What was blank in this repository was static analysis and CI, so only those were
 - `Brewfile.dev` — for development. `install.sh` does not use it (users do not need shellcheck).
   shfmt is not included (it would rewrite all 66 files into one diff).
 
-Whether it actually passes on GitHub's macOS runner is **unverified** until it is pushed.
+Verified on 2026-12-04, once it was pushed: `lint`, `test` and `docs` all pass on GitHub, and the `test` job
+needs nothing from Homebrew on the macOS runner. Two things stayed open. `rec-tap-build.sh` is still excluded,
+so whether the runner can build the tap is **unverified**. And `shellcheck` measures 28 warnings and below
+across 19 files, 8 of them tests — the count the gate was waiting on, to be cleared before raising it
+to `-S warning`.
+
 The ideas not taken were parallel agents (overkill for one person and 10,600 lines), banning comments (this repository deliberately uses Japanese comments as its explanation — **reversed on 2026-12-04; see section 19**), and a plugin manifest hierarchy (this is not a place where third parties ship extensions).
 
 ## 18. English as the project's language (2026-12-04)
