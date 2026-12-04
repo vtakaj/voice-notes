@@ -9,8 +9,12 @@ VN_PROF_DIR="$ROOT/data/profiles"
 
 vn_profile_names() {
   local f
+  local f n
   for f in "$VN_PROF_DIR"/*.txt; do
-    [ -f "$f" ] && basename "$f" .txt
+    [ -f "$f" ] || continue
+    n="$(basename "$f" .txt)"
+    case "$n" in *.[a-z][a-z]) continue ;; esac
+    echo "$n"
   done
 }
 
@@ -39,20 +43,22 @@ case "$sub" in
     fi ;;
   show)
     [ $# -eq 1 ] || { echo "使い方: voice-notes profiles show NAME" >&2; exit 2; }
-    p="$VN_PROF_DIR/${1%.txt}.txt"
+    p="$(vn_localized "$VN_PROF_DIR/${1%.txt}.txt")"
     [ -f "$p" ] || { echo "プリセットが見つかりません: $1（voice-notes profiles list で一覧）" >&2; exit 1; }
     cat "$p" ;;
   use)
     [ $# -eq 1 ] || { echo "使い方: voice-notes profiles use NAME" >&2; exit 2; }
-    p="$VN_PROF_DIR/${1%.txt}.txt"
+    p="$(vn_localized "$VN_PROF_DIR/${1%.txt}.txt")"
     [ -f "$p" ] || { echo "プリセットが見つかりません: $1（voice-notes profiles list で一覧）" >&2; exit 1; }
-    mkdir -p "$(dirname "$PROFILE_FILE")" || exit 1
-    if [ -f "$PROFILE_FILE" ] && ! cmp -s "$p" "$PROFILE_FILE"; then
-      mv "$PROFILE_FILE" "$PROFILE_FILE.bak" && echo "今の内容は $PROFILE_FILE.bak に退避しました"
+    dst="$PROFILE_FILE"
+    if [ "$(vn_lang)" != ja ]; then dst="${PROFILE_FILE%.*}.$(vn_lang).${PROFILE_FILE##*.}"; fi
+    mkdir -p "$(dirname "$dst")" || exit 1
+    if [ -f "$dst" ] && ! cmp -s "$p" "$dst"; then
+      mv "$dst" "$dst.bak" && echo "今の内容は $dst.bak に退避しました"
     fi
-    cp "$p" "$PROFILE_FILE" || exit 1
-    echo "写しました: ${PROFILE_FILE}（元: ${p}）"
-    echo "自分の仕事に合わせて書き足すと、要約の言葉選びが良くなります: ${EDITOR:-vi} \"$PROFILE_FILE\"" ;;
+    cp "$p" "$dst" || exit 1
+    echo "写しました: ${dst}（元: ${p}）"
+    echo "自分の仕事に合わせて書き足すと、要約の言葉選びが良くなります: ${EDITOR:-vi} \"$dst\"" ;;
   -h|--help|help)
     sed -n '2,7p' "$LIB/cli/profiles.sh" | sed 's/^# \{0,1\}//' ;;
   *)

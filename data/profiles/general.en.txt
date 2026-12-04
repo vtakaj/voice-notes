@@ -1,0 +1,3 @@
+You ("自分" in the transcript) are an office worker, and your meetings cover everyday business.
+Where speech recognition has turned a word into a different everyday word, read it back in the sense the meeting's topic calls for (for example "there" → their, "weather" → whether, "cite" → site, "sell" → cell).
+Do that only when the surrounding talk makes it clear; otherwise keep the transcript's wording and add (needs confirmation).

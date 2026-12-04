@@ -186,7 +186,7 @@ voice-notes start --no-mic            # start without your microphone, recording
 voice-notes stop                      # stop, then transcribe → summarize → write the note (bin/rec-stop.sh)
 voice-notes process ~/recordings/20261021-130000   # reprocess an existing recording (bin/process-audio.sh)
 ASR_ENGINE=whisper voice-notes process ~/recordings/20261021-130000   # reprocess with whisper to compare (needs whisper-cli)
-ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # reprocess a mostly-English meeting in English
+ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # reprocess an English meeting: transcript and summary both in English (see "Meetings in English")
 SUM_TEMPLATE=oneonone voice-notes process ~/recordings/20261120-140034   # summarize again with another template
 
 cat transcript.txt | lib/fix-transcript.py --stats   # just the hallucination and repetition removal
@@ -260,6 +260,25 @@ voice-notes profiles show sales
 voice-notes profiles use sales         # copy it into profile.txt (the current contents move to profile.txt.bak)
 ${EDITOR:-vi} ~/.config/voice-notes/profile.txt   # add whatever fits your own work
 ```
+
+## Meetings in English
+
+`ASR_LANG=en` transcribes in English, and the summary follows: `SUM_LANG` (the language of the summary, its title, the tag prompt and the polished text) defaults to `ASR_LANG`, so one variable is enough for a one-off.
+
+```sh
+ASR_LANG=en voice-notes process ~/recordings/20261204-140023   # this one meeting, transcribed and summarized in English
+voice-notes config set ASR_LANG en                             # every meeting from now on
+voice-notes config set SUM_LANG en                             # keep Japanese transcription but write English summaries
+```
+
+What changes with `SUM_LANG=en`:
+
+- **Templates** — `data/templates/<name>.en.md` is used instead of `<name>.md`. All five shipped templates have an English twin with English section names (`Overview` / `Discussion by topic` / `Decisions` / `Tasks` / `Open questions` for `minutes`) and a `| Task | Owner | Due |` table. Lookup order: `~/.config/voice-notes/templates/<name>.en.md` → `data/templates/<name>.en.md` → `<name>.md` in the same two places, so a template of your own without an English twin is used as it is. `voice-notes templates list` does not show the twins as entries of their own; `templates show` and `templates new --from` pick the twin while `SUM_LANG=en`.
+- **Profile** — `profile.en.txt` beside `profile.txt`, if you have made one (`SUM_LANG=en voice-notes profiles use it-engineer` writes it). If `profile.txt` is an unchanged copy of a shipped preset, that preset's English twin is used. Otherwise the Japanese text goes into the English prompt, which the LLM copes with.
+- **Prompts** — the glossary block, the "how you are addressed" block, the title and tag prompts, the screenshot descriptions (`SHOT_DESCRIBE=1`) and the polishing instructions (`data/polish-prompt.en.txt`; with `POLISH=claude-cli`, a plain English instruction instead of `/yomiyasu`) are English. A title may run to 60 characters instead of 20.
+- **Validation** — the checks that make a summary regenerate (a missing section, a truncated last line, a task table that is not three columns, a vague owner such as "the team") understand both languages, and `None` / `TBD` take the place of なし / 未定.
+
+What does **not** change, which is the second half of [issue #6](https://github.com/vtakaj/voice-notes/issues/6): the speaker labels in the transcript (自分, 相手A, 話者A, 画面), the note's headings and the tags written to it, the CLI output and the menu. The English templates explain the labels to the LLM, so they do not leak into the summary. Your dictionaries (`terms.tsv`, `tags.tsv`, `me.txt`) are used as they are in either language.
 
 ## Polishing
 

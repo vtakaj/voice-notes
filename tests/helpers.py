@@ -15,7 +15,7 @@ if LIB not in sys.path:
 ENV_KEYS = ('VN_USER_DATA', 'VN_CONFIG_DIR', 'XDG_CONFIG_HOME', 'VN_API_KEY',
             'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'SUM_PROVIDER', 'SUM_MODEL', 'SUM_BASE_URL',
             'SUM_TEMPLATE', 'PROFILE_FILE', 'POLISH', 'POLISH_MODEL', 'YOMIYASU',
-            'SHOT_PROVIDER', 'SHOT_MODEL', 'LLM_TIMEOUT', 'SUM_CTX')
+            'SHOT_PROVIDER', 'SHOT_MODEL', 'LLM_TIMEOUT', 'SUM_CTX', 'SUM_LANG', 'ASR_LANG')
 
 def load_script(name):
     """lib/ のハイフン入りのスクリプト（polish-summary.py など）をモジュールとして読む。"""

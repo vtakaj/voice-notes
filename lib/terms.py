@@ -91,6 +91,27 @@ def build_prompt_block(terms=None):
     terms = load() if terms is None else terms
     if not terms:
         return ''
+    if vnpaths.lang() != 'ja':
+        lines = [
+            '',
+            '[Glossary]',
+            'The transcript comes from speech recognition, so proper nouns and technical terms are often',
+            'written wrongly. The correct spellings are listed below. Wherever the context shows that the',
+            'same thing is meant, write the correct spelling in the summary.',
+            'Do not guess at words that are not in the glossary. Where a note is given, follow it and make',
+            'sure the word is really used in that sense before correcting it.',
+        ]
+        for right, wrongs, ambiguous, note in terms:
+            s = f'- {right}'
+            ex = wrongs + ambiguous
+            if ex:
+                s += f' (misrecognized as: {", ".join(ex)})'
+            if note:
+                s += f' … {note}'
+            if ambiguous:
+                s += ' (the same spelling is sometimes used correctly; judge from the context)'
+            lines.append(s)
+        return '\n'.join(lines)
     lines = [
         '',
         '【用語集】',

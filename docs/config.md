@@ -90,6 +90,7 @@ Four output shapes (target × layout).
 | `VN_API_KEY` | (none) | The API key, whichever provider you use. **Pass it through the environment only** — never write it to a file. Lookup order: `VN_API_KEY` → `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` → the macOS keychain (service `voice-notes`, account = the provider name, as stored by `voice-notes setup`) |
 | `SUM_TEMPLATE` | `minutes` | The summary template: a name (looked up as `$VN_USER_DATA/templates/<name>.md`, then `data/templates/<name>.md`) or a path to a `.md`. List them with `voice-notes templates list` |
 | `PROFILE_FILE` | `$VN_USER_DATA/profile.txt` | Free text about your industry and role. It fills `{{PROFILE}}` in the template. Create one with `voice-notes profiles use <name>` |
+| `SUM_LANG` | `$ASR_LANG` | The language of the summary, its title, the tag prompt and the polished text: `ja` or `en`. Follows `ASR_LANG` unless set; anything else (whisper's `auto`, another language) reads as `ja`. With `en`, every lookup tries the English twin first: `<name>.en.md` for templates, `<name>.en.txt` for profile presets, `profile.en.txt` beside `PROFILE_FILE`, `data/polish-prompt.en.txt`. See [Meetings in English](usage.md#meetings-in-english) |
 | `SUM_RETRIES` | `3` | How many times the summary may be regenerated |
 | `SUM_CTX` | automatic | Context length (ollama only). By default it is derived from the transcript's length |
 | `LLM_TIMEOUT` | 600 s (3600 s for ollama summaries) | How long to wait for the LLM |
@@ -200,5 +201,5 @@ SUM_MODEL=qwen2.5:7b voice-notes stop
 POLISH=off voice-notes stop               # skip polishing
 BLEED_DEDUP=0 voice-notes stop            # do not remove bleed, even though you listened on speakers
 DIARIZE=0 voice-notes stop                # do not split the far side; label everyone 相手
-ASR_LANG=en voice-notes process ~/recordings/20261120-140034   # reprocess an English meeting
+ASR_LANG=en voice-notes process ~/recordings/20261120-140034   # reprocess an English meeting (SUM_LANG follows, so the summary is English too)
 ```

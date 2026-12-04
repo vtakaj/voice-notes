@@ -186,8 +186,31 @@ vn_user_file() {
   fi
 }
 
+vn_lang() {
+  local v="${SUM_LANG:-${ASR_LANG:-ja}}"
+  v="$(printf '%s' "$v" | tr '[:upper:]' '[:lower:]')"
+  v="${v%%[-_]*}"
+  case "$v" in
+    en) echo en ;;
+    *)  echo ja ;;
+  esac
+}
+
+vn_localized() {
+  local path="$1" code stem ext
+  [ -n "$path" ] || return 1
+  code="$(vn_lang)"
+  if [ "$code" != ja ]; then
+    stem="${path%.*}"; ext="${path##*.}"
+    if [ "$stem" != "$path" ] && [ -e "$stem.$code.$ext" ]; then
+      printf '%s\n' "$stem.$code.$ext"; return 0
+    fi
+  fi
+  printf '%s\n' "$path"
+}
+
 vn_template_path() {
-  local name="$1" ud="${VN_USER_DATA:-$VN_CONFIG_DIR}"
+  local name="$1" ud="${VN_USER_DATA:-$VN_CONFIG_DIR}" code n d
   [ -n "$name" ] || return 1
   case "$name" in
     */*)
@@ -195,13 +218,14 @@ vn_template_path() {
       [ -f "$name" ]; return ;;
   esac
   name="${name%.md}"
-  if [ -f "$ud/templates/$name.md" ]; then
-    printf '%s\n' "$ud/templates/$name.md"
-  elif [ -f "$ROOT/data/templates/$name.md" ]; then
-    printf '%s\n' "$ROOT/data/templates/$name.md"
-  else
-    return 1
-  fi
+  code="$(vn_lang)"
+  for n in "$name.$code.md" "$name.md"; do
+    [ "$code" = ja ] && [ "$n" != "$name.md" ] && continue
+    for d in "$ud/templates" "$ROOT/data/templates"; do
+      if [ -f "$d/$n" ]; then printf '%s\n' "$d/$n"; return 0; fi
+    done
+  done
+  return 1
 }
 
 vn_default_model() {

@@ -25,6 +25,7 @@
 
 環境変数:
   SUM_TEMPLATE  要約テンプレート（既定 minutes）
+  SUM_LANG      要約の言語（ja / en。既定は ASR_LANG）。en なら <名前>.en.md のテンプレートと英語の指示を使う
   PROFILE_FILE  業種・役割の文（既定 $VN_USER_DATA/profile.txt。{{PROFILE}} に入る）
   SUM_PROVIDER / SUM_MODEL / SUM_BASE_URL  使う LLM（lib/llm.py）
   SUM_CTX       コンテキスト長を固定したいとき（ollama のみ。既定は自動）
@@ -45,7 +46,16 @@ RETRIES = int(os.environ.get('SUM_RETRIES', '3'))
 NUM_PREDICT = 8192
 API_MAX_TOKENS = 16000
 STATS = '--stats' in sys.argv
-TITLE_MAX = 20
+TITLE_MAX = {'ja': 20, 'en': 60}
+
+def lang():
+    return vnpaths.lang()
+
+def title_max():
+    return TITLE_MAX.get(lang(), TITLE_MAX['ja'])
+
+def none_word():
+    return 'なし' if lang() == 'ja' else 'None'
 
 def _arg(name, default=None):
     """コマンドライン引数 name の次の値を返す。"""
@@ -169,8 +179,7 @@ def load_template(name_or_path=None):
         meta, body = parse_frontmatter(text)
     except TemplateError as e:
         raise TemplateError(f'{path}: {e}') from None
-    key = os.path.splitext(os.path.basename(path))[0]
-    return Template(key, path, meta, body)
+    return Template(vnpaths.template_key(path), path, meta, body)
 
 _TMPL = None
 SECTIONS = ['### ' + s for s in DEFAULT_SECTIONS]
@@ -221,11 +230,15 @@ def task_table(text, tmpl=None):
             continue
         cells = [c.strip() for c in ln.strip('|').split('|')]
         if all(re.fullmatch(r':?-+:?', c) for c in cells):
+            if rows:
+                rows.pop()
             continue
-        if cells and cells[0] == 'やること':
+        if cells and cells[0] in TASK_HEADERS:
             continue
         rows.append(cells)
     return rows
+
+TASK_HEADERS = ('やること', 'Task', 'Tasks', 'Action', 'Item', 'What')
 
 def load_me():
     """会議で自分がどう呼ばれるか（me.txt。ユーザー → data/ の順）を読む。"""
@@ -246,6 +259,13 @@ def me_block():
     """自分の呼ばれ方をプロンプトに伝える文面。"""
     if not ME:
         return ''
+    if lang() != 'ja':
+        names = ', '.join(f'"{n}"' for n in ME)
+        return (f'\n[How you are addressed]\n'
+                f'Lines marked [time 自分] in the transcript are your own words. '
+                f'In meetings you are called {names}.\n'
+                f'For tasks you took on, and tasks others asked of these names, '
+                f'write "{ME[0]}" as the owner.\n')
     names = '」「'.join(ME)
     return (f'\n【自分の呼ばれ方】\n'
             f'文字起こしの [時刻 自分] はあなた自身の発言です。'
@@ -259,13 +279,46 @@ def profile_path():
                               or os.path.join(vnpaths.user_data_dir(), 'profile.txt'))
 
 def profile_text():
-    """{{PROFILE}} に入れる文。# で始まる行はコメントとして除く。無ければ空。"""
+    """{{PROFILE}} に入れる文。# で始まる行はコメントとして除く。無ければ空。
+
+    SUM_LANG が ja 以外のとき: PROFILE_FILE の言語版（profile.en.txt）→ PROFILE_FILE が同梱プリセットの
+    写しならそのプリセットの言語版 → PROFILE_FILE の順。
+    """
     path = profile_path()
+    if lang() != 'ja':
+        path = vnpaths.localized(path)
+        if path == profile_path() and os.path.exists(path):
+            path = _shipped_profile_twin(path) or path
     if not os.path.exists(path):
         return ''
     with open(path, encoding='utf-8') as f:
         lines = [ln.rstrip() for ln in f if not ln.lstrip().startswith('#')]
     return '\n'.join(lines).strip('\n')
+
+def _shipped_profile_twin(path):
+    """path が data/profiles/<名前>.txt と同じ内容なら、その言語版のパス。無ければ None。"""
+    d = os.path.join(vnpaths.DATA, 'profiles')
+    if not os.path.isdir(d):
+        return None
+    try:
+        with open(path, 'rb') as f:
+            mine = f.read()
+    except OSError:
+        return None
+    for name in sorted(os.listdir(d)):
+        p = os.path.join(d, name)
+        if not name.endswith('.txt') or vnpaths._LANG_SUFFIX.search(name[:-4]):
+            continue
+        twin = vnpaths.localized(p)
+        if twin == p:
+            continue
+        try:
+            with open(p, 'rb') as f:
+                if f.read() == mine:
+                    return twin
+        except OSError:
+            continue
+    return None
 
 def build_prompt(tmpl, transcript):
     """テンプレートの本文にプレースホルダを差し込み、文字起こしを付けたプロンプトを返す。
@@ -287,7 +340,8 @@ def build_prompt(tmpl, transcript):
         tail += glossary
     if tail:
         body += '\n' + tail
-    return f'{body.rstrip()}\n\n文字起こし:\n{transcript}'
+    label = '文字起こし' if lang() == 'ja' else 'Transcript'
+    return f'{body.rstrip()}\n\n{label}:\n{transcript}'
 
 def log(msg):
     if STATS:
@@ -306,14 +360,14 @@ def pick_ctx(transcript):
             return size
     return 131072
 
-TITLE_RE = re.compile(r'^[#\s]*タイトル[:：]\s*(.+?)\s*$', re.M)
+TITLE_RE = re.compile(r'^[#\s]*(?:タイトル|Title)[:：]\s*(.+?)\s*$', re.M | re.I)
 
 def split_title(text):
     """先頭の「タイトル: ○○」を切り出し、(タイトル, 本文) を返す。"""
     m = TITLE_RE.search(text)
     if not m:
         return '', text
-    title = m.group(1).strip().strip('「」『』"\'“”').rstrip('。')
+    title = m.group(1).strip().strip('「」『』"\'“”').rstrip('。.')
     body = (text[:m.start()] + text[m.end():]).lstrip('\n')
     return title, body
 
@@ -331,8 +385,7 @@ def validate(text, tmpl=None):
     if missing:
         problems.append('欠落: ' + ', '.join(s.lstrip('# ') for s in missing))
     last = text.rstrip().split('\n')[-1].strip()
-    if (last and last not in ('なし', '- なし')
-            and not re.search(r'([。！？）\)】」\.|]|まで|未定|なし)$', last)):
+    if last and not NONE_LINE.match(last) and not LINE_END.search(last):
         problems.append(f'文末が途切れている: …{last[-30:]}')
     head = f'### {tmpl.task_table}' if tmpl.task_table else None
     task = _section(text, head) if head else None
@@ -344,19 +397,34 @@ def validate(text, tmpl=None):
             ng = [r for r in rows if len(r) != 3 or not all(r)]
             if ng:
                 problems.append(f'{label}の表が3列（やること/担当/期限）になっていない（{len(ng)}/{len(rows)}行）')
-            for w in ('関係者', '担当者', '他の参加者', '各担当'):
-                if any(len(r) > 1 and w in r[1] for r in rows):
-                    problems.append(f'担当が曖昧: 「{w}」ではなく人名か「未定」にする')
-                    break
+            w = next((w for r in rows if len(r) > 1 for w in [vague_owner(r[1])] if w), None)
+            if w:
+                problems.append(f'担当が曖昧: 「{w}」ではなく人名か「未定」にする')
         elif bullets:
             problems.append(f'{label}が表ではなく箇条書きで書かれている')
-        elif 'なし' not in task:
+        elif not NONE_WORD.search(task):
             problems.append(f'{label}が列挙されていない')
     left = terms.find_leftovers(text)
     if left:
         u = sorted({f'{w}→{r}' for w, r in left})[:4]
         problems.append('誤認識が残っている: ' + '、'.join(u))
     return problems
+
+LINE_END = re.compile(r'(?:[。！？）\)】」.|?!:"\'*]|まで|未定|なし|none|n/a|tbd)$', re.I)
+NONE_WORD = re.compile(r'なし|\bnone\b|\bn/a\b', re.I)
+VAGUE_OWNERS_JA = ('関係者', '担当者', '他の参加者', '各担当')
+VAGUE_OWNERS_EN = ('team', 'everyone', 'all', 'stakeholders', 'participants', 'members',
+                   'owners', 'someone', 'the team', 'others')
+
+def vague_owner(cell):
+    """担当のセルに曖昧な言い換えがあればその語、無ければ None。英語は単語単位で見る。"""
+    for w in VAGUE_OWNERS_JA:
+        if w in cell:
+            return w
+    for w in VAGUE_OWNERS_EN:
+        if re.search(r'(?<![A-Za-z])' + re.escape(w) + r'(?![A-Za-z])', cell, re.I):
+            return w
+    return None
 
 _DEEP_SECTIONS = set(DEFAULT_SECTIONS) | {'保留・次回確認事項'}
 OLD_SECTION = {'### 保留・次回確認事項': '### 未決・要確認事項'}
@@ -387,13 +455,14 @@ NONE_LINE = re.compile(
     r'(?:\[[ xX]?\][ \t]*)?'
     r'(?:[（(]?(?:自分|相手|未定)[）)]?[ \t]*)?'
     r'(?:[（(][^）)]*[）)][ \t]*)?'
-    r'なし[ \t]*$')
+    r'(?:なし|none|n/a)[ \t]*\.?[ \t]*$', re.I)
 
 ASPECT_LABEL = re.compile(
     r'^([ \t]*)-[ \t]+(?:\*\*)?'
     r'(?:背景・経緯|背景|経緯|議論された内容|議論内容|議論|'
     r'出た懸念や反対意見|懸念や反対意見|懸念|反対意見|'
-    r'結論または現時点の状態|結論・現時点の状態|現時点の状態|結論)'
+    r'結論または現時点の状態|結論・現時点の状態|現時点の状態|結論|'
+    r'Background|Context|Discussion|Concerns|Conclusion|Outcome|Status|Decision)'
     r'(?:\*\*)?[ \t]*[:：][ \t]*(?:\*\*[ \t]*)?')
 
 def sanitize(t):
@@ -412,7 +481,7 @@ def sanitize(t):
         if ln.lstrip().startswith('|'):
             ln = ln.strip().replace('担当未確定', '未定')
         if NONE_LINE.match(ln):
-            ln = 'なし'
+            ln = none_word()
         ln = re.sub(r'^([ \t]*)(\*[ \t]+|・[ \t]*)', r'\1- ', ln)
         ln = TASK_CHECKBOX.sub(r'\1', ln)
         ln = re.sub(r'^([ \t]*- )\[\d+:\d+[^\]]*\][ \t]*', r'\1', ln)
@@ -458,11 +527,18 @@ def make_title(body):
     それでも収まらなければ、末尾の助詞を落として整えたうえで切り詰める。
     """
     gist = _gist(body)
-    prompt = (f'次の会議要約に日本語のタイトルを1つ付けてください。\n'
-              f'条件: {TITLE_MAX}文字以内（厳守）。主題が分かる具体的な語を使う。'
-              f'「会議」「打ち合わせ」だけの一般語にしない。'
-              f'記号・鍵括弧・句点を付けない。タイトルだけを1行で出力する。\n\n'
-              f'{gist}')
+    if lang() == 'ja':
+        prompt = (f'次の会議要約に日本語のタイトルを1つ付けてください。\n'
+                  f'条件: {title_max()}文字以内（厳守）。主題が分かる具体的な語を使う。'
+                  f'「会議」「打ち合わせ」だけの一般語にしない。'
+                  f'記号・鍵括弧・句点を付けない。タイトルだけを1行で出力する。\n\n'
+                  f'{gist}')
+    else:
+        prompt = (f'Give the meeting summary below one title, in English.\n'
+                  f'Rules: at most {title_max()} characters (strict). Use concrete words that '
+                  f'name the subject; do not stop at generic words such as "meeting" or "sync". '
+                  f'No quotes, no symbols, no trailing period. Output the title alone, on one line.\n\n'
+                  f'{gist}')
     cands = []
     for i in range(3):
         try:
@@ -470,34 +546,46 @@ def make_title(body):
                                temperature=0.2 + 0.2 * i, timeout=300).text
         except Exception:
             break
-        t = t.strip().split('\n')[0].strip().strip('「」『』"\'“”#*- ').rstrip('。')
-        t = re.sub(r'^タイトル[:：]\s*', '', t)
+        t = t.strip().split('\n')[0].strip().strip('「」『』"\'“”#*- ').rstrip('。.')
+        t = re.sub(r'^(?:タイトル|Title)[:：]\s*', '', t, flags=re.I)
         if not t:
             continue
         cands.append(t)
         log(f'  タイトル再生成{i + 1}: {t} ({len(t)}文字)')
-        if len(t) <= TITLE_MAX:
+        if len(t) <= title_max():
             return t
     if not cands:
         return ''
     return shorten(min(cands, key=len))
 
+_EN_TAIL = re.compile(r'(?:\s+(?:and|or|of|for|the|a|an|with|on|in|to|at|by|about)|[\s,;:\-–—])+$', re.I)
+
 def shorten(t):
     """長すぎるタイトルを、語の途中ではなく区切りで切り詰める。"""
+    limit = title_max()
+    if lang() != 'ja':
+        t = re.sub(r'\s+(?:meeting|sync|call|session)$', '', t.strip(), flags=re.I)
+        if len(t) <= limit:
+            return t
+        for sep in (' - ', ' – ', ': ', ', ', ' and ', ' '):
+            i = t.rfind(sep, 0, limit + 1)
+            if i >= 12:
+                return _EN_TAIL.sub('', t[:i])
+        return _EN_TAIL.sub('', t[:limit])
     for _ in range(3):
-        if len(t) <= TITLE_MAX:
+        if len(t) <= limit:
             return t
         m = re.search(r'(会議|ミーティング|打ち合わせ|の件|について|に関する検討|の検討)$', t)
         if not m:
             break
         t = t[:m.start()].rstrip('のとに、')
-    if len(t) <= TITLE_MAX:
+    if len(t) <= limit:
         return t
     for sep in ('、', 'および', 'ならびに', 'と', 'に関する', 'の'):
-        i = t.rfind(sep, 0, TITLE_MAX + 1)
+        i = t.rfind(sep, 0, limit + 1)
         if i >= 6:
             return re.sub(r'[のとにでをはがへやも、]+$', '', t[:i])
-    return re.sub(r'[のとにでをはがへやも、]+$', '', t[:TITLE_MAX])
+    return re.sub(r'[のとにでをはがへやも、]+$', '', t[:limit])
 
 def emit(text):
     """タイトルを分離し、本文だけを標準出力へ。タイトルは --title-file へ。
@@ -508,7 +596,7 @@ def emit(text):
     title, body = split_title(text)
     if not template().title:
         title = ''
-    elif not title or len(title) > TITLE_MAX:
+    elif not title or len(title) > title_max():
         log(f'  タイトル要調整（{len(title)}文字）→ 作り直します')
         title = make_title(body) or shorten(title)
     if TITLE_FILE:
@@ -523,7 +611,7 @@ def list_templates():
     for key, path in vnpaths.template_names().items():
         where = 'user' if os.path.dirname(path) == user_dir else 'builtin'
         try:
-            t = load_template(path)
+            t = load_template(vnpaths.template_path(key))
             name, desc = t.name, t.description
         except TemplateError as e:
             name, desc = key, f'⚠ {e}'

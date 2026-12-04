@@ -225,7 +225,7 @@ voice-notes start --no-mic            # 自分のマイクを録らず、相手�
 voice-notes stop                      # 停止して文字起こし→要約→ノートへの書き出しまで（bin/rec-stop.sh）
 voice-notes process ~/recordings/20261021-130000   # 既存の録音を処理し直す（bin/process-audio.sh）
 ASR_ENGINE=whisper voice-notes process ~/recordings/20261021-130000   # whisper で処理し直して比べる（whisper-cli が要る）
-ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # 英語中心の会議を英語で処理し直す
+ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # 英語の会議を処理し直す。文字起こしも要約も英語（「英語の会議」を参照）
 SUM_TEMPLATE=oneonone voice-notes process ~/recordings/20261120-140034   # 別のテンプレートで要約し直す
 
 cat transcript.txt | lib/fix-transcript.py --stats   # 幻聴と反復の除去だけ
@@ -303,6 +303,25 @@ voice-notes profiles show sales
 voice-notes profiles use sales         # profile.txt に写す（今の内容は profile.txt.bak に退避）
 ${EDITOR:-vi} ~/.config/voice-notes/profile.txt   # 自分の仕事に合わせて書き足す
 ```
+
+## 英語の会議
+
+`ASR_LANG=en` で文字起こしが英語になり、要約もそれに従う。`SUM_LANG`（要約・タイトル・タグの指示・推敲の言語）の既定は `ASR_LANG` なので、1 回だけなら変数 1 つで足りる。
+
+```sh
+ASR_LANG=en voice-notes process ~/recordings/20261204-140023   # この録音だけ、文字起こしも要約も英語で
+voice-notes config set ASR_LANG en                             # これからの会議をすべて英語で
+voice-notes config set SUM_LANG en                             # 文字起こしは日本語のまま、要約だけ英語で書く
+```
+
+`SUM_LANG=en` で変わるもの:
+
+- **テンプレート** — `<名前>.md` の代わりに `data/templates/<名前>.en.md` を使う。同梱の 5 つにはすべて英語版があり、節の名前も英語（`minutes` なら `Overview` / `Discussion by topic` / `Decisions` / `Tasks` / `Open questions`）、表は `| Task | Owner | Due |`。探す順は `~/.config/voice-notes/templates/<名前>.en.md` → `data/templates/<名前>.en.md` → 同じ 2 か所の `<名前>.md`。自分で作ったテンプレートに英語版が無ければ、そのまま使う。`voice-notes templates list` に英語版は別項目として出ない。`templates show` と `templates new --from` は `SUM_LANG=en` の間は英語版を取る。
+- **プロファイル** — `profile.txt` の隣に `profile.en.txt` があればそれ（`SUM_LANG=en voice-notes profiles use it-engineer` が書く）。`profile.txt` が同梱プリセットの写しのままなら、そのプリセットの英語版を使う。どちらでもなければ日本語の文がそのまま英語の指示に入る（LLM は読める）。
+- **指示文** — 用語集のブロック、「自分の呼ばれ方」のブロック、タイトルとタグの指示、画面の説明（`SHOT_DESCRIBE=1`）、推敲の指示（`data/polish-prompt.en.txt`。`POLISH=claude-cli` では `/yomiyasu` ではなく英語の素の指示）が英語になる。タイトルは 20 文字ではなく 60 文字まで。
+- **検証** — 要約を作り直させる検査（節の欠落、文末の途切れ、3 列でないタスク表、「the team」のような曖昧な担当）は日英どちらも読み、なし／未定 の代わりに `None` / `TBD` を認める。
+
+変わらないもの（[issue #6](https://github.com/vtakaj/voice-notes/issues/6) の後半）: 文字起こしの話者ラベル（自分、相手A、話者A、画面）、ノートの見出しとタグ、CLI の出力、メニュー。英語テンプレートがラベルの意味を LLM に説明するので、要約には漏れない。辞書（`terms.tsv`、`tags.tsv`、`me.txt`）はどちらの言語でもそのまま使う。
 
 ## 推敲
 

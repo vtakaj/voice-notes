@@ -23,6 +23,7 @@ vn_template_names() {
     for f in "$d"/*.md; do
       [ -f "$f" ] || continue
       n="$(basename "$f" .md)"
+      case "$n" in *.[a-z][a-z]) continue ;; esac
       case "$seen" in *" $n "*) continue ;; esac
       seen="$seen$n "
       echo "$n"

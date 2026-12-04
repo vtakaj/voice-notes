@@ -47,6 +47,7 @@ MAX_PICK = int(os.environ.get('TAG_MAX', '3'))
 STATS = '--stats' in sys.argv
 
 _VALID = re.compile(r'^(?!\d+$)[\w/][\w/-]*$')
+_NONE = re.compile(r'なし|none|n/a', re.I)
 
 def log(msg):
     if STATS:
@@ -134,6 +135,11 @@ def gist(title, summary):
     parts = re.split(r'^###(?!#)[^\n]*\n?', summary, flags=re.M)
     overview = (parts[1] if len(parts) > 1 else parts[0]).strip()[:800]
     topics = re.findall(r'^#### *(.+)$', summary, re.M)
+    if vnpaths.lang() != 'ja':
+        lines = [f'Title: {title}', f'Overview: {overview}']
+        if topics:
+            lines.append('Topics: ' + ' / '.join(topics))
+        return '\n'.join(lines)
     lines = [f'タイトル: {title}', f'概要: {overview}']
     if topics:
         lines.append('話題: ' + ' / '.join(topics))
@@ -142,25 +148,40 @@ def gist(title, summary):
 def ask_llm(title, summary, vocab):
     """辞書から主題に合うタグを選ばせる。(選んだタグ, 一覧に無い候補) を返す。"""
     listing = []
+    en = vnpaths.lang() != 'ja'
     for tag, keys, hints, note in vocab:
         s = f'- {tag}'
         ex = [w for w in keys + hints if _key(w) != _key(tag)]
         if ex:
-            s += f'（関連語: {"、".join(ex)}）'
+            s += f' (related: {", ".join(ex)})' if en else f'（関連語: {"、".join(ex)}）'
         if note:
             s += f' … {note}'
         listing.append(s)
-    prompt = (
-        '次の会議要約に付けるタグを、下の【タグ一覧】から選んでください。\n'
-        '- 会議の主題になっているものだけを選ぶ。一度触れただけの話題や、'
-        '広く解釈すれば当てはまる程度のものは選ばない。迷ったら選ばない。\n'
-        f'- 最大{MAX_PICK}個。少なくてよい。当てはまるものが無ければ「なし」とだけ書く。\n'
-        '- タグ一覧の表記をそのまま、1行に1つ書く。説明・記号・番号は付けない。\n'
-        '- 一覧に無いが、今後の会議でも繰り返し主題になりそうな案件名・顧客名・'
-        '技術領域があれば、最後の行に「新規: ○○, ○○」の形で最大3個まで挙げる。'
-        '無ければこの行は書かない。\n\n'
-        '【タグ一覧】\n' + ('\n'.join(listing) or '（まだありません）') + '\n\n'
-        '【会議要約】\n' + gist(title, summary))
+    if en:
+        prompt = (
+            'Choose the tags for the meeting summary below from the [Tag list].\n'
+            '- Pick only tags that are a main subject of the meeting. Skip topics that were only '
+            'touched on, or that fit only under a broad reading. When in doubt, do not pick.\n'
+            f'- At most {MAX_PICK}; fewer is fine. If none fits, write just "none".\n'
+            '- Write each tag exactly as it appears in the list, one per line, with no explanation, '
+            'symbols or numbering.\n'
+            '- If a project, customer or technical area that is not in the list is likely to be a '
+            'recurring subject in later meetings, add one last line of the form "New: X, Y" with at most '
+            '3 items. Leave that line out if there is none.\n\n'
+            '[Tag list]\n' + ('\n'.join(listing) or '(none yet)') + '\n\n'
+            '[Meeting summary]\n' + gist(title, summary))
+    else:
+        prompt = (
+            '次の会議要約に付けるタグを、下の【タグ一覧】から選んでください。\n'
+            '- 会議の主題になっているものだけを選ぶ。一度触れただけの話題や、'
+            '広く解釈すれば当てはまる程度のものは選ばない。迷ったら選ばない。\n'
+            f'- 最大{MAX_PICK}個。少なくてよい。当てはまるものが無ければ「なし」とだけ書く。\n'
+            '- タグ一覧の表記をそのまま、1行に1つ書く。説明・記号・番号は付けない。\n'
+            '- 一覧に無いが、今後の会議でも繰り返し主題になりそうな案件名・顧客名・'
+            '技術領域があれば、最後の行に「新規: ○○, ○○」の形で最大3個まで挙げる。'
+            '無ければこの行は書かない。\n\n'
+            '【タグ一覧】\n' + ('\n'.join(listing) or '（まだありません）') + '\n\n'
+            '【会議要約】\n' + gist(title, summary))
     answer = LLM().generate(prompt, max_tokens=256, num_ctx=8192, temperature=0.1,
                             think=False, timeout=300).text
 
@@ -168,12 +189,12 @@ def ask_llm(title, summary, vocab):
     picked, fresh = [], []
     for ln in answer.split('\n'):
         ln = re.sub(r'^(?:[-*・#]+|\d+[.)、])\s*', '', ln.strip()).strip('「」『』"\'` ')
-        m = re.match(r'新規\s*[:：]\s*(.*)$', ln)
+        m = re.match(r'(?:新規|New)\s*[:：]\s*(.*)$', ln, re.I)
         if m:
             fresh += [c for c in re.split(r'[,、，/]', m.group(1)) if c.strip()]
             continue
         ln = re.split(r'[（(…]', ln)[0].strip()
-        if not ln or ln == 'なし':
+        if not ln or _NONE.fullmatch(ln):
             continue
         if _key(ln) in known:
             picked.append(known[_key(ln)])
@@ -185,7 +206,7 @@ def save_candidates(cands, vocab, title, source):
     """一覧に無かった主題を候補として貯める。同じノートの同じ候補は重ねない。"""
     used = {_key(w) for tag, keys, hints, _n in vocab for w in [tag] + keys + hints}
     cands = [c for c in dict.fromkeys(clean(c) for c in cands)
-             if c and c != 'なし' and _key(c) not in used][:3]
+             if c and not _NONE.fullmatch(c) and _key(c) not in used][:3]
     if not cands:
         return []
     seen = set()

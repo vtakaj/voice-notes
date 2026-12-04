@@ -36,6 +36,7 @@ REC_MIC="${REC_MIC:-1}"
 
 ASR_ENGINE="${ASR_ENGINE:-apple}"
 export ASR_LANG="${ASR_LANG:-ja}"
+export SUM_LANG="${SUM_LANG:-$ASR_LANG}"
 
 WHISPER_MODEL="${WHISPER_MODEL:-$HOME/whisper-models/ggml-large-v3-turbo.bin}"
 VAD_MODEL="${VAD_MODEL:-$HOME/whisper-models/ggml-silero-v5.1.2.bin}"
