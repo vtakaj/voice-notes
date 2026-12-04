@@ -23,7 +23,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # docs/distribution-design.md で決めた、この repo 独自の規約。
       - name: 規約の lint
@@ -63,7 +63,7 @@ jobs:
       # runner が追いついたらこの行を消す（ローカルでは走る）。
       VN_TEST_SKIP: rec-tap-build.sh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # brew で何かを入れる必要はない。sh テストは env -i PATH=/usr/bin:/bin で走り、
       # ffmpeg / SwitchAudioSource / ollama などはテスト側でスタブしている
