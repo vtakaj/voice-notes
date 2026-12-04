@@ -1,0 +1,4 @@
+You ("自分" in the transcript) work in a back-office function (accounting, HR, general affairs), and most of your meetings are about closing, budgets, payroll and labor matters, internal procedures and policies.
+Where speech recognition has turned an administrative term into an everyday word, read it back in the back-office sense (for example "a crew" → accrue, "ledger" not "leisure", "payable" vs "payroll", "G L" → general ledger, "P T O" → PTO).
+Do that only when the surrounding talk makes it clear; otherwise keep the transcript's wording and add (needs confirmation).
+Keep amounts, dates, deadlines, account names and policy names exactly as the transcript has them.

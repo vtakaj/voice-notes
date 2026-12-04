@@ -453,7 +453,7 @@ If one pass right after recording starts finds nothing, `lib/meeting-title-watch
 The reread is started detached from inside Terminal by rec-start.sh, so it can use the same Accessibility permission as the start of the recording. Reading it at stop time was not taken: an automatic stop happens 20 seconds after leaving the meeting, when the meeting window has closed, and stop processing runs from SwiftBar, which has no permission.
 The course of the attempt is kept in `MEETING_TITLE_LOG` (`/tmp/rec-meeting-title.log` by default). Recording starts inside Terminal and that window's output is not saved, so without this there is no way to know why no name was attached.
 
-When there is no meeting name, the summary is made to write "タイトル: …" at the top, which is cut out and used as the heading. 20 characters at most.
+When there is no meeting name, the summary is made to write "タイトル: …" at the top, which is cut out and used as the heading. 20 characters at most (60 with `SUM_LANG=en`, where the line reads "Title: …").
 If it is too long or missing, the title alone is regenerated with **a short generation given only the overview** (regenerating the summary body is expensive).
 If it still does not fit, low-information suffixes such as "〜会議" or "〜の件" are dropped, a coordination ("A と B") keeps only its first half, and it is truncated at a clean break.
 

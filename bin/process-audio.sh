@@ -119,6 +119,40 @@ if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$AS
     fi
   fi
 fi
+LANG_LOG="${TMPDIR:-/tmp}/rec-lang.log"
+detect_lang() {
+  local title f
+  DETECTED=""
+  title=$(head -1 "${ARG}_title.txt" 2>/dev/null | tr -d '\r\n' || true)
+  if DETECTED=$("$LIB/detect-lang.py" --stats --title "$title" 2>"$LANG_LOG"); then
+    cat "$LANG_LOG"; return 0
+  fi
+  cat "$LANG_LOG"
+  DETECTED=""
+  [ "$ASR_ENGINE" = apple ] || return 0
+  for f in "${ARG}_sys.wav" "${ARG}_mic.wav" "$ARG"; do
+    [ -f "$f" ] && ! is_silent "$f" && break
+    f=""
+  done
+  if [ -z "$f" ]; then DETECTED=ja; echo "言語: 判定できる音声が無いため ja"; return 0; fi
+  if preprocess "$f" "${TMPDIR:-/tmp}/rec-lang.wav" \
+     && ASR_LANG=ja "$ASR_BIN" "${TMPDIR:-/tmp}/rec-lang.wav" "${TMPDIR:-/tmp}/rec-lang.json" 2>/dev/null \
+     && DETECTED=$("$LIB/detect-lang.py" --stats --json "${TMPDIR:-/tmp}/rec-lang.json" 2>"$LANG_LOG"); then
+    cat "$LANG_LOG"
+  else
+    DETECTED=ja; echo "⚠ 言語の仮認識に失敗したため ja で進めます"
+  fi
+  return 0
+}
+if [ "$ASR_LANG" = auto ]; then
+  detect_lang
+  if [ -n "$DETECTED" ]; then
+    export ASR_LANG="$DETECTED"
+  else
+    echo "言語: whisper の自動判定に任せる（-l auto）"
+  fi
+fi
+if [ "${SUM_LANG:-}" = auto ] && [ "$ASR_LANG" != auto ]; then export SUM_LANG="$ASR_LANG"; fi
 case "$ASR_ENGINE" in
   apple) echo "文字起こし: Apple の音声認識（speech-ja）、言語 $ASR_LANG" ;;
   *)     ASR_ENGINE=whisper; echo "文字起こし: whisper.cpp、言語 $ASR_LANG"
@@ -162,6 +196,10 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
     local CLEAN="/tmp/rec-clean-$KEY.wav" PFX="/tmp/rec-tr-$KEY"
     preprocess "$F" "$CLEAN"
     transcribe_json "$CLEAN" "$PFX"
+    if [ "${SUM_LANG:-}" = auto ]; then
+      local L; L=$(jq -r '.result.language // empty' "$PFX.json" 2>/dev/null || true)
+      if [ -n "$L" ]; then export SUM_LANG="$L"; echo "  言語: whisper の判定は $L（要約もこの言語で）"; fi
+    fi
     jq -r --arg spk "$SPK" \
       '.transcription[] | "\(.offsets.from)\t\($spk)\t\(.text|gsub("^\\s+|\\s+$";""))\t\(.offsets.to)"' \
       "$PFX.json" \

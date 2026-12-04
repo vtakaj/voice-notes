@@ -64,6 +64,7 @@ contains "list に出どころ（ユーザー設定）" "ユーザー設定" "$o
 contains "list に出どころ（環境変数）" "openai  （環境変数）" "$out"
 contains "list に出どころ（既定）" "（既定）" "$out"
 contains "list にユーザー設定だけの変数" "TYPO_VAR" "$out"
+contains "list に SUM_LANG" "SUM_LANG" "$out"
 out="$(vn VN_API_KEY=sk-envSECRET -- config list)"
 case "$out" in *envSECRET*) ng "list は環境変数の API キーを出さない" ;; *) ok "list は環境変数の API キーを出さない" ;; esac
 
@@ -88,6 +89,19 @@ printf '%s\n' '---' 'name: 壊れ' '---' > "$C/templates/broken.md"
 out="$(vn -- templates check broken)"; eq "sections の無いテンプレートの check は 1" "1" "$?"
 out="$(vn -- templates list)"; contains "ユーザーのテンプレートに印" "（ユーザー）" "$out"
 
+echo "[templates（言語版 <名前>.en.md）]"
+printf '%s\n' '---' 'name: Minutes' 'sections:' '  - Overview' '---' 'English body' > "$R/data/templates/minutes.en.md"
+eq "--names に言語版は出ない" "broken mine minutes" "$(vn -- templates list --names | tr '\n' ' ' | sed 's/ $//')"
+out="$(vn -- templates show minutes 2>/dev/null)"; contains "SUM_LANG 無しは日本語版" "本文" "$out"
+out="$(vn SUM_LANG=en -- templates show minutes 2>/dev/null)"; contains "SUM_LANG=en は英語版" "English body" "$out"
+out="$(vn ASR_LANG=en -- templates show minutes 2>/dev/null)"; contains "ASR_LANG=en でも英語版" "English body" "$out"
+out="$(vn SUM_LANG=fr -- templates show minutes 2>/dev/null)"; contains "知らない言語は日本語版" "本文" "$out"
+out="$(vn SUM_LANG=en -- templates show mine 2>/dev/null)"; contains "英語版の無いテンプレートはそのまま" "本文" "$out"
+printf '%s\n' '---' 'name: My minutes' 'sections:' '  - Points' '---' 'User English body' > "$C/templates/minutes.en.md"
+out="$(vn SUM_LANG=en -- templates show minutes 2>/dev/null)"; contains "ユーザーの英語版が同梱の英語版に勝つ" "User English body" "$out"
+out="$(vn SUM_LANG=en -- templates list)"; contains "SUM_LANG=en の list は英語版の表示名" "minutes      My minutes" "$out"
+case "$out" in *minutes.en*) ng "list に言語版は別項目として出ない" ;; *) ok "list に言語版は別項目として出ない" ;; esac
+
 echo "[profiles（無いとき・あるとき）]"
 out="$(vn -- profiles list)"; eq "プリセットが無くても list は 0" "0" "$?"
 contains "無いことを知らせる" "プリセットがありません" "$out"
@@ -102,6 +116,13 @@ vn -- profiles use it-engineer >/dev/null
 eq "既にあれば .bak に退避" "自分で書き足した" "$(tail -1 "$C/profile.txt.bak")"
 eq "新しい内容" "「自分」はソフトウェアエンジニア。" "$(cat "$C/profile.txt")"
 vn -- profiles use nosuch >/dev/null 2>&1; eq "無いプリセットの use は 1" "1" "$?"
+printf '%s\n' 'You are in sales.' > "$R/data/profiles/sales.en.txt"
+eq "--names に言語版は出ない" "it-engineer sales" "$(vn -- profiles list --names | tr '\n' ' ' | sed 's/ $//')"
+eq "SUM_LANG=en の show は英語版" "You are in sales." "$(vn SUM_LANG=en -- profiles show sales)"
+eq "英語版の無いプリセットの show はそのまま" "「自分」はソフトウェアエンジニア。" "$(vn SUM_LANG=en -- profiles show it-engineer)"
+out="$(vn SUM_LANG=en -- profiles use sales)"; eq "SUM_LANG=en の use は 0" "0" "$?"
+eq "SUM_LANG=en は profile.en.txt に写す" "You are in sales." "$(cat "$C/profile.en.txt")"
+eq "profile.txt は触らない" "「自分」はソフトウェアエンジニア。" "$(cat "$C/profile.txt")"
 
 echo "[migrate]"
 command rm -f "$C/profile.txt" "$C/profile.txt.bak"

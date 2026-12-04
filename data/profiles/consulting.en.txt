@@ -1,0 +1,4 @@
+You ("自分" in the transcript) are a consultant, and most of your meetings are about framing a client's problems, reporting findings, proposing measures and tracking project progress.
+Where speech recognition has turned a consulting term into an everyday word, read it back in the consulting sense (for example "hypo thesis" → hypothesis, "stake holders" → stakeholders, "K P I" → KPI, "work stream" → workstream, "as is" / "to be" as the states of a process).
+Do that only when the surrounding talk makes it clear; otherwise keep the transcript's wording and add (needs confirmation).
+Keep the client's statements and your own side's statements apart.

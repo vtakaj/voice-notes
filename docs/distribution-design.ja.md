@@ -617,3 +617,27 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
   `automated-security-fixes` が enabled）ので、issue の 2 つ目の項目は変更なし。
 
 確認したこと: YAML がパースできる、`tools/docs-sync.sh --check` が通る、`mkdocs build --strict` 終了コード 0。
+
+## 20. 会議の言語で要約する（`SUM_LANG`、2026-12-04）
+
+18 節は「日本語の会議向けの道具だから」と指示文を日本語のままにした。issue #6 で英語の会議への要望が出たので、
+「会議の言語で」に規則を改めた。既定は日本語のまま。
+
+- **設定は `SUM_LANG` の 1 つ**で、既定は `ASR_LANG`。`ASR_LANG=en voice-notes process …` だけで 1 回の会議が済む。
+  `vnpaths.lang()`（Python）と `vn_lang`（bash）が `ja` か `en` に正規化する。whisper の `auto` は `ja` と読む。
+- **言語版は元のファイルの隣に置く**: `minutes.en.md`、`it-engineer.en.txt`、`polish-prompt.en.txt`、`profile.en.txt`。
+  文書と同じ `.<言語>.` の約束。探す順はユーザーの `en` → 同梱の `en` → ユーザー → 同梱。同梱の英語版が、ユーザーが
+  手を入れた日本語版より勝つ。出力の言語のほうが、手を入れた内容より大事だから。言語版は `templates list`、
+  `profiles list`、メニューには出さない。
+- **検証は言語で切り替えず、両方を同時に受け付ける**: `Title:` と `タイトル:`、`None` と `なし`、`TBD` と `未定`。
+  表のヘッダーは区切り行の直前の行とする。英語の曖昧な担当は単語単位で見て、「All」が「Allison」に当たらないようにする。
+  日本語の要約に英語の印は現れず、逆も同じなので、和集合にしても損は無く、既存のテストはそのまま走る。
+- **タイトル**: 英語は 60 文字、日本語は 20 文字。`shorten` は英語を区切りか空白で切る。
+- **`ASR_LANG=auto`** は `process-audio.sh` が文字起こしの前に録音ごとに言語を選ぶ。まず会議名
+  （`ASR_LANG_EN_TITLES` / `ASR_LANG_JA_TITLES`）、決まらなければ相手側の音声を `ja` で仮認識し、英字の割合で決める
+  （`lib/detect-lang.py`、閾値 `ASR_LANG_AUTO_LATIN`）。2026-12-04 の録音で測ると、英語の daily を日本語として
+  認識したものが 94%、英語の用語が混ざる日本語の会議が 16%。仮認識は 11 分の録音で 3〜4 秒なので、結果は使い回さない。
+  whisper では `-l auto` が whisper 自身の判定で、`SUM_LANG` はその JSON の `result.language` から取る。
+  発話単位の判定はやらなかった。どちらの認識器もロケールを 1 つ取る作りで、同じ区間の 2 つの認識結果を比べる基準が無い。
+- **やっていないこと（issue の後半）**: process-audio.sh と diarize.py が書く話者ラベル 自分/相手/話者/画面、
+  ノートの見出し、CLI の出力、メニュー。代わりに英語テンプレートがラベルの意味を説明する。

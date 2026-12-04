@@ -26,6 +26,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import vnpaths
 from llm import LLM
 
 MAX_PX = int(os.environ.get('SHOT_DESCRIBE_PX', '1280'))
@@ -48,6 +49,23 @@ PROMPT = (
     '箇条書きは「- 」で始め、行は \\n で区切る。要約や感想、前置きは書かない。'
     '読めない箇所は推測で埋めず（読めない）と書く。has_material が false なら空文字。参加者の名前は書かない。'
 )
+PROMPT_EN = (
+    'This is a screenshot of a computer screen taken during a meeting. Answer in JSON.\n'
+    'has_material: true if the screen shows "material" being presented in the meeting: slides, a document, '
+    'a table, a diagram, a chart, code, a browser page, the body of a chat. '
+    'false if it only shows the meeting app\'s participant video (faces or avatars, tiles with name labels), '
+    'a participant list, or toolbars and buttons.\n'
+    'content: when has_material is true, write out the content of the material in English. '
+    'Copy headings, bullet points, figures in tables and proper nouns exactly as shown, leaving nothing out. '
+    'Write a table as a bulleted list of "item: value". Describe a diagram or chart in one or two sentences. '
+    'Start each bullet with "- " and separate lines with \\n. No summary, no opinion, no preamble. '
+    'Where something is unreadable, write (unreadable) rather than guessing. '
+    'Empty string when has_material is false. Do not write participants\' names.'
+)
+
+def prompt():
+    return PROMPT if vnpaths.lang() == 'ja' else PROMPT_EN
+
 SCHEMA = {'type': 'object',
           'properties': {'has_material': {'type': 'boolean'}, 'content': {'type': 'string'}},
           'required': ['has_material', 'content']}
@@ -104,7 +122,7 @@ def describe(path):
     finally:
         if tmp:
             os.unlink(tmp)
-    r = llm().generate(PROMPT, images=[img], json_schema=SCHEMA, think=False,
+    r = llm().generate(prompt(), images=[img], json_schema=SCHEMA, think=False,
                        temperature=0.1, max_tokens=1200, num_ctx=8192)
     ans = parse_answer(r.text)
     if not ans.get('has_material'):

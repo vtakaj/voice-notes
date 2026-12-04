@@ -69,7 +69,10 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `ASR_ENGINE` | `apple` | `apple`（macOS 26 以降の音声認識。幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）/ `whisper`（whisper.cpp。**上級**。インストーラは入れない）。`apple` が失敗したとき、`whisper-cli` があれば whisper に切り替え、無ければ通知して止める（録音ファイルは残す） |
-| `ASR_LANG` | `ja` | 文字起こしの言語。`apple` はロケールに変換する（ja→ja-JP、en→en-US）。1 言語しか指定できず、日英混在だと指定しなかった側が崩れる。`whisper` は `-l` にそのまま渡す（`auto` も可） |
+| `ASR_LANG` | `ja` | 文字起こしの言語。`apple` はロケールに変換する（ja→ja-JP、en→en-US）。1 言語しか指定できず、日英混在だと指定しなかった側が崩れる。`auto` は録音ごとに `ja` か `en` を選ぶ: まず会議名（下の `*_TITLES` の 2 つ）、決まらなければ `apple` では `ja` で一度仮認識して英字の割合で決める（`lib/detect-lang.py`）。`whisper` には `auto` をそのまま `-l` に渡し、whisper 自身の判定に任せる。`SUM_LANG` は結果に追従する |
+| `ASR_LANG_EN_TITLES` | `English\|英語` | `ASR_LANG=auto` のとき、会議名がこの正規表現（大文字小文字を区別しない）に当たれば英語で文字起こしする。空にすると規則を切る |
+| `ASR_LANG_JA_TITLES` | `日本語\|Japanese` | 同じく日本語 |
+| `ASR_LANG_AUTO_LATIN` | `0.4` | `ASR_LANG=auto` かつ `apple` のとき、`ja` での仮認識の英字の割合がこれ以上なら英語の会議と見る。英語の会議は 0.9 前後、英語の用語が混ざる日本語の会議は 0.1〜0.2 |
 
 ### whisper を使う人向け（上級）
 
@@ -90,6 +93,7 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | `VN_API_KEY` | （なし） | どの provider にも使う API キー。**環境変数でだけ渡す**（ファイルに書かない）。探す順は `VN_API_KEY` → `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` → macOS のキーチェーン（service `voice-notes`、account = provider 名。`voice-notes setup` が保存する） |
 | `SUM_TEMPLATE` | `minutes` | 要約テンプレート。名前（`$VN_USER_DATA/templates/<名前>.md` → `data/templates/<名前>.md` の順に探す）か、`.md` へのパス。一覧は `voice-notes templates list` |
 | `PROFILE_FILE` | `$VN_USER_DATA/profile.txt` | 業種・役割の文（自由文）。テンプレートの `{{PROFILE}}` に入る。`voice-notes profiles use 名前` で作れる |
+| `SUM_LANG` | `$ASR_LANG` | 要約・タイトル・タグの指示・推敲の言語。`ja` か `en`。未設定なら `ASR_LANG` に従い、それ以外（whisper の `auto`、他の言語）は `ja` と読む。`en` のときは、探すものすべてで英語版を先に見る: テンプレートは `<名前>.en.md`、プロファイルのプリセットは `<名前>.en.txt`、`PROFILE_FILE` の隣の `profile.en.txt`、`data/polish-prompt.en.txt`。[英語の会議](usage.ja.md#英語の会議) を参照 |
 | `SUM_RETRIES` | `3` | 要約の作り直しの上限 |
 | `SUM_CTX` | 自動 | コンテキスト長（ollama のときだけ）。既定では文字起こしの長さから決める |
 | `LLM_TIMEOUT` | 600 秒（ollama の要約は 3600 秒） | LLM の応答を待つ秒数 |
@@ -200,5 +204,5 @@ SUM_MODEL=qwen2.5:7b voice-notes stop
 POLISH=off voice-notes stop               # 推敲を飛ばす
 BLEED_DEDUP=0 voice-notes stop            # スピーカーで聞いていても、漏れ込みの除去を掛けない
 DIARIZE=0 voice-notes stop                # 相手を分けず、全員「相手」にする
-ASR_LANG=en voice-notes process ~/recordings/20261120-140034   # 英語の会議を処理し直す
+ASR_LANG=en voice-notes process ~/recordings/20261120-140034   # 英語の会議を処理し直す（SUM_LANG も追従し、要約も英語になる）
 ```

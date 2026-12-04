@@ -81,7 +81,8 @@ bin/rec-start.sh --no-mic   # 相手の声だけを録る（REC_MIC=0 と同じ�
 ```sh
 bin/process-audio.sh ~/recordings/20261021-130000
 ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # whisper で取り直して比べる
-ASR_LANG=en        bin/process-audio.sh ~/recordings/20261120-140034   # 英語中心の会議
+ASR_LANG=en        bin/process-audio.sh ~/recordings/20261120-140034   # 英語中心の会議（要約も英語）
+ASR_LANG=auto      bin/process-audio.sh ~/recordings/20261120-140034   # 会議名、無ければ仮認識で ja / en を決める
 SUM_TEMPLATE=oneonone bin/process-audio.sh ~/recordings/20261120-140034
 SHOT_DESCRIBE=1    bin/process-audio.sh ~/recordings/20261021-130000   # 画面の中身も書き出す
 ```

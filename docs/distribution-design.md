@@ -592,3 +592,29 @@ release of an action or of MkDocs would never have been offered. The file now as
   `automated-security-fixes` enabled), so the issue's second item needed no change.
 
 Verified: the YAML parses, `tools/docs-sync.sh --check` passes, `mkdocs build --strict` exit 0.
+
+## 20. Summaries in the language of the meeting (`SUM_LANG`, 2026-12-04)
+
+Section 18 kept the prompts Japanese because "this is a tool for Japanese meetings". Issue #6 asked for English
+meetings, so the rule became "the language of the meeting", with Japanese still the default.
+
+- **One setting, `SUM_LANG`**, defaulting to `ASR_LANG`, so `ASR_LANG=en voice-notes process …` is enough for one
+  meeting. `vnpaths.lang()` (Python) and `vn_lang` (bash) normalize it to `ja` or `en`; whisper's `auto` reads as `ja`.
+- **Language twins beside the original**: `minutes.en.md`, `it-engineer.en.txt`, `polish-prompt.en.txt`,
+  `profile.en.txt` — the same `.<lang>.` convention as the documentation. Lookup is user `en` → shipped `en` → user →
+  shipped, so a shipped English template beats a Japanese template the user customized: the language of the output
+  matters more than the customization. Twins are hidden from `templates list`, `profiles list` and the menu.
+- **Validation accepts both languages at once** instead of switching on the language: `Title:` / `タイトル:`,
+  `None` / `なし`, `TBD` / `未定`; the table header is whatever row precedes the separator; vague owners are matched by
+  word in English so that "All" does not hit "Allison". A Japanese summary never contains the English markers and vice
+  versa, so the union costs nothing and the existing tests run unchanged.
+- **Titles**: 60 characters in English, 20 in Japanese; `shorten` cuts English at a separator or a space.
+- **`ASR_LANG=auto`** picks the language per recording in `process-audio.sh` before transcription: the meeting name
+  first (`ASR_LANG_EN_TITLES` / `ASR_LANG_JA_TITLES`), then a trial `ja` pass of the far side's audio whose share of
+  Latin letters decides (`lib/detect-lang.py`, threshold `ASR_LANG_AUTO_LATIN`). Measured on the 2026-12-04
+  recordings: 94% for the English daily read as Japanese, 16% for a Japanese meeting with English jargon. The trial
+  pass costs 3–4 seconds on an 11-minute recording, so it is not reused. With whisper, `-l auto` is whisper's own
+  detection and `SUM_LANG` is taken from the `result.language` field of its JSON. Per-utterance detection was not
+  attempted: both recognizers take one locale, and there is no basis for comparing two transcriptions of the same span.
+- **Not done (the second half of the issue)**: the speaker labels 自分/相手/話者/画面 that process-audio.sh and
+  diarize.py write, the note headings, the CLI output and the menu. The English templates explain the labels instead.
