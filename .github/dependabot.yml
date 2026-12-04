@@ -1,9 +1,3 @@
-# Dependabot の version updates。security updates と alerts はリポジトリ設定側で有効になっている。
-# 対象は 2 つ。ワークフローが使うアクション（test.yml / docs.yml）と、文書サイトの Python 依存
-# （requirements-docs.txt。pip は同じディレクトリの .txt をすべて読むので、ファイル名の指定は要らない）。
-# Brewfile / Brewfile.dev は Dependabot が対応するエコシステムに無いので対象外。
-# 更新は週 1 回まとめて、エコシステムごとに 1 本の PR にする（アクション 6 件、pip 4 件がばらばらに来ないように）。
-
 version: 2
 updates:
   - package-ecosystem: github-actions
