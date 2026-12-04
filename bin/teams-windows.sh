@@ -4,7 +4,7 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 LOG="${TEAMS_WINDOWS_LOG:-/tmp/teams-windows.log}"
 
 dump() {
-  # shellcheck disable=SC2086  # bundle id を 1 つずつ引数に渡すため、わざと分割させる
+  # shellcheck disable=SC2086  # split on purpose: each bundle id becomes its own argument
   /usr/bin/osascript - $AUTO_REC_APPS <<'APPLESCRIPT'
 on run argv
   set out to ""
@@ -101,7 +101,7 @@ snapshot() {
 
 mic_state() {
   local present="不明"
-  # shellcheck source=/dev/null  # bin/mic-watch.sh が実行時に書く状態ファイルなので静的には追えない
+  # shellcheck source=/dev/null  # a state file that bin/mic-watch.sh writes at run time; nothing to follow statically
   [ -f "$MIC_WATCH_STATE" ] && . "$MIC_WATCH_STATE" 2>/dev/null
   echo "マイク使用(present)=$present"
 }

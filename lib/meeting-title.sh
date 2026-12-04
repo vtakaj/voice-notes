@@ -7,7 +7,7 @@ dbg() { [ "$DEBUG" -eq 1 ] && echo "$*" >&2; return 0; }
 TRIES="${MEETING_TITLE_TRIES:-5}"
 
 read_windows() {
-  # shellcheck disable=SC2086  # bundle id を 1 つずつ引数に渡すため、わざと分割させる
+  # shellcheck disable=SC2086  # split on purpose: each bundle id becomes its own argument
   /usr/bin/osascript - $AUTO_REC_APPS <<'APPLESCRIPT'
 on run argv
   set out to ""

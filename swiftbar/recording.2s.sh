@@ -20,7 +20,7 @@ AUTO=0; [ -f "$AUTO_REC_FLAG" ] && AUTO=1
 WATCH=0; WPID="$(cat "$MIC_WATCH_PID" 2>/dev/null)"
 [ -n "$WPID" ] && kill -0 "$WPID" 2>/dev/null && WATCH=1
 present=0; since=0; updated=0; wpid=""
-# shellcheck source=/dev/null  # bin/mic-watch.sh が実行時に書く状態ファイルなので静的には追えない
+# shellcheck source=/dev/null  # a state file that bin/mic-watch.sh writes at run time; nothing to follow statically
 [ -f "$MIC_WATCH_STATE" ] && . "$MIC_WATCH_STATE"
 KNOWN=0; [ "$WATCH" -eq 1 ] && [ -n "$wpid" ] && [ "$wpid" = "$WPID" ] && KNOWN=1
 if [ "$WATCH" -eq 1 ] && [ -n "$wpid" ] && [ "$wpid" != "$WPID" ] && kill -0 "$wpid" 2>/dev/null \
@@ -29,7 +29,7 @@ if [ "$WATCH" -eq 1 ] && [ -n "$wpid" ] && [ "$wpid" != "$WPID" ] && kill -0 "$w
   kill "$wpid" 2>/dev/null
 fi
 call_since=""; started_at=0
-# shellcheck source=/dev/null  # 自動録音の開始時に書かれる印なので静的には追えない
+# shellcheck source=/dev/null  # a marker written when automatic recording starts; nothing to follow statically
 [ -f "$REC_AUTO_MARK" ] && . "$REC_AUTO_MARK"
 notify() { osascript -e "display notification \"$1\" with title \"$2\" sound name \"Glass\"" 2>/dev/null || true; }
 AUTO_LOG="${AUTO_REC_LOG:-/tmp/auto-rec.log}"

@@ -18,7 +18,7 @@ _vn_valid_key() {
 
 _vn_expand() {
   _VN_EXP="$1"
-  # shellcheck disable=SC2088  # 設定ファイルに literal で入っている ~ を展開する関数なので、照合する形は展開してはいけない
+  # shellcheck disable=SC2088  # this function expands a literal ~ stored in the config file, so the pattern it matches must stay unexpanded
   case "$_VN_EXP" in
     '~')   _VN_EXP="$HOME" ;;
     '~/'*) _VN_EXP="$HOME/${_VN_EXP#\~/}" ;;

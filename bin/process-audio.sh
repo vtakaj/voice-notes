@@ -151,7 +151,7 @@ if [ -f "$MICF" ] || [ -f "$SYSF" ]; then
   SEG=/tmp/rec-seg.tsv; : > "$SEG"
   : > /tmp/rec-seg-mic.tsv; : > /tmp/rec-seg-sys.tsv
   USED=0
-  # shellcheck disable=SC2034  # どちらも process_one の eval "SILENT_$KEY=1" が立てる。読むのは SILENT_sys だけ
+  # shellcheck disable=SC2034  # both are set by process_one's eval "SILENT_$KEY=1"; only SILENT_sys is read
   SILENT_mic=0; SILENT_sys=0
 
   process_one() {

@@ -185,7 +185,7 @@ case ":$PATH:" in
 esac
 
 PLUGIN_DIR="$("$VN_DEFAULTS" read "$SWIFTBAR_DOMAIN" PluginDirectory 2>/dev/null)"
-# shellcheck disable=SC2088  # SwiftBar が保存した literal な ~ を展開する側なので、照合する形は展開してはいけない
+# shellcheck disable=SC2088  # this side expands a literal ~ that SwiftBar stored, so the pattern it matches must stay unexpanded
 case "$PLUGIN_DIR" in '~') PLUGIN_DIR="$HOME" ;; '~/'*) PLUGIN_DIR="$HOME/${PLUGIN_DIR#\~/}" ;; esac
 if [ -z "$PLUGIN_DIR" ]; then
   PLUGIN_DIR="$SWIFTBAR_DEFAULT_PLUGINS"

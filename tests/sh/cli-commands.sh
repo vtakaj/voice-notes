@@ -40,7 +40,7 @@ eq "ウィザードがあれば引数ごと渡す" "wizard --defaults" "$(vn -- 
 command rm -rf "$R/lib/setup"
 
 echo "[config set / get / unset]"
-# shellcheck disable=SC2088  # literal な ~ を保存して get で展開されることを見る試験なので、ここで展開してはいけない
+# shellcheck disable=SC2088  # the test stores a literal ~ and checks that get expands it, so it must not expand here
 out="$(vn -- config set VAULT '~/notes')"; eq "set は 0" "0" "$?"
 eq "set でファイルを作る（0600）" "600" "$(stat -f %Lp "$C/config.sh" 2>/dev/null)"
 eq "get は展開した値" "$H/notes" "$(vn -- config get VAULT)"

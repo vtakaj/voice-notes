@@ -565,6 +565,11 @@ in a repository with a single contributor leaves every pull request unmergeable.
   directives to pass the `-S warning` gate (`VN_ENV_BEFORE` is read by the sourced `lib/cli/config.sh`; the
   command file is sourced by name). The `grep` in section 20 only looks at `*.sh`, so it does not list these two:
   there are 18 directives in all.
+- The reasons on all 18 directives were then **rewritten in English**. Developer-facing text in this repository is
+  English (the documentation's source of truth, commit messages) and only what the tool shows its user is Japanese,
+  so a reason beside a directive belongs on the English side. CLAUDE.md now says so, and also says what the reason
+  is for: why the finding does not apply on that line, not what the code does — the one human-readable text the
+  source keeps.
 
 Verified: `tests/run.sh` 12/12, the CI file list under `shellcheck -s bash -S warning` clean, the conventions
 lint clean, both workflow files parse, `mkdocs build --strict` exit 0.

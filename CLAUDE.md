@@ -50,11 +50,14 @@ What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=
 `# shellcheck source=…` directives, the two `# <bitbar.*>` metadata lines in `swiftbar/recording.2s.sh` that
 SwiftBar reads, and the header block that twelve scripts print as their own `--help`.
 
-A directive is the only way past the shellcheck gate, so each one states its reason on the same line and the
-set of them is worth reading before adding another:
+A directive is the only way past the shellcheck gate, so each one carries its reason on the same line, after a
+second `#`, **in English**. That reason is the one piece of human-readable text allowed in the source, and it is not
+an explanatory comment: it says why the finding does not apply on that line, never what the code does. English
+because every developer-facing text here is English (the documentation's source of truth, commit messages);
+only what the tool says to its user is Japanese. The set of them is worth reading before adding another:
 
 ```sh
-grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' .
+grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' . bin/voice-notes hooks/pre-commit
 ```
 
 Each of those twelve prints `sed -n '2,Np'` of its own source, so **lines 1 to N are frozen: inserting or

@@ -24,7 +24,7 @@ F="$T/cfg/config.sh"
 echo "[vn_config_path / set / get / unset]"
 eq "vn_config_path" "$F" "$(vn_config_path)"
 vn_config_get VAULT >/dev/null 2>&1; eq "ファイルが無ければ get は 1" "1" "$?"
-# shellcheck disable=SC2088  # literal な ~ を保存して get で展開されることを見る試験なので、ここで展開してはいけない
+# shellcheck disable=SC2088  # the test stores a literal ~ and checks that get expands it, so it must not expand here
 vn_config_set VAULT '~/notes'
 check "set でファイルを作る" [ -f "$F" ]
 eq "新しく作ったファイルは 0600" "600" "$(stat -f %Lp "$F")"
