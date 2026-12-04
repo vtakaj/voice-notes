@@ -573,3 +573,22 @@ in a repository with a single contributor leaves every pull request unmergeable.
 
 Verified: `tests/run.sh` 12/12, the CI file list under `shellcheck -s bash -S warning` clean, the conventions
 lint clean, both workflow files parse, `mkdocs build --strict` exit 0.
+
+## 22. Dependabot (2026-12-04, issue #8)
+
+The repository had Dependabot alerts and security updates switched on in its settings, but no
+`.github/dependabot.yml`, so a vulnerable dependency would have been reported and patched while an ordinary new
+release of an action or of MkDocs would never have been offered. The file now asks for version updates too.
+
+- Two ecosystems. `github-actions` for the six `uses:` in `test.yml` and `docs.yml`, and `pip` for
+  `requirements-docs.txt`. The pip updater reads every `.txt` file in the directory
+  ([supported ecosystems](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories)),
+  so the non-standard file name needs no extra configuration; `directory: /` is also what GitHub Actions requires.
+- Weekly, and **one grouped pull request per ecosystem** (`groups` with `patterns: ["*"]`), so that a Monday does
+  not bring ten pull requests that each run the three required checks.
+- `Brewfile` and `Brewfile.dev` are not a Dependabot ecosystem, so `shellcheck` and the other brew formulae stay
+  on `brew upgrade`.
+- Alerts and security updates were already enabled (checked through the API: `vulnerability-alerts` 204,
+  `automated-security-fixes` enabled), so the issue's second item needed no change.
+
+Verified: the YAML parses, `tools/docs-sync.sh --check` passes, `mkdocs build --strict` exit 0.

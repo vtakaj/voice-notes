@@ -598,3 +598,22 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
 
 確認したこと: `tests/run.sh` 12/12、CI と同じファイル一覧で `shellcheck -s bash -S warning` 無指摘、規約の lint 無指摘、
 ワークフロー 2 本がパースできる、`mkdocs build --strict` 終了コード 0。
+
+## 22. Dependabot（2026-12-04、issue #8）
+
+リポジトリ設定では Dependabot の alerts と security updates が有効だったが、`.github/dependabot.yml` が無かった。
+脆弱性のある依存は報告・修正される一方で、アクションや MkDocs の通常の新版は一度も提案されない状態だった。
+このファイルで version updates も求めるようにした。
+
+- エコシステムは 2 つ。`test.yml` と `docs.yml` の `uses:` 6 件を見る `github-actions` と、`requirements-docs.txt`
+  を見る `pip`。pip の更新はディレクトリ内の `.txt` をすべて読む
+  （[対応エコシステム](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories)）
+  ので、標準でないファイル名でも追加の設定は要らない。`directory: /` は GitHub Actions 側の要件でもある。
+- 週 1 回、**エコシステムごとに 1 本のまとめ PR**（`groups` に `patterns: ["*"]`）。月曜に PR が 10 本来て、
+  それぞれが必須チェック 3 つを回すことにならないようにした。
+- `Brewfile` / `Brewfile.dev` は Dependabot のエコシステムに無いので、`shellcheck` などの brew formula は
+  `brew upgrade` のまま。
+- alerts と security updates は既に有効だった（API で確認: `vulnerability-alerts` が 204、
+  `automated-security-fixes` が enabled）ので、issue の 2 つ目の項目は変更なし。
+
+確認したこと: YAML がパースできる、`tools/docs-sync.sh --check` が通る、`mkdocs build --strict` 終了コード 0。
