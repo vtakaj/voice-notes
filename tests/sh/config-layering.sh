@@ -1,10 +1,4 @@
 #!/bin/bash
-# config.sh の読み込み順のテスト。bash tests/sh/config-layering.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#   環境変数 ＞ ユーザー設定ファイル（$VN_CONFIG_DIR/config.sh）＞ config.sh の既定 の順になること、
-#   ~ / $HOME の展開、provider ごとの既定、旧 YOMIYASU の読み替え、export されること を確かめる。
-# 利用者の設定が混ざらないよう、config.sh と lib/config-lib.sh だけを一時ディレクトリの偽のリポジトリに写し、
-# env -i で HOME も一時ディレクトリに向けて走らせる（~/.config には触らない）。
-#   KEEP=1 bash tests/sh/config-layering.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-config-layering.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -22,8 +16,6 @@ cp "$SRC/lib/config-lib.sh" "$R/lib/config-lib.sh"
 CFG="$H/.config/voice-notes"
 mkdir -p "$CFG"
 
-# 使い方: val [VAR=値 …] -- 'シェルの式'
-#   まっさらな環境（env -i）で config.sh を読み、式の出力を返す。
 val() {
   local envs=()
   while [ "$1" != "--" ]; do envs[${#envs[@]}]="$1"; shift; done

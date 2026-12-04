@@ -34,11 +34,10 @@ for name in $FILES; do
   fi
   echo "  移動 $name"
   if [ "$DRY" -eq 0 ]; then
-    # コピー → 一致を確かめる → 元を消す（途中で失敗しても元は残る）
     if ! cp -p "$src" "$dst" || ! cmp -s "$src" "$dst"; then
       echo "  ❌ 写せませんでした（元は残しています）: $src" >&2; failed=$((failed + 1)); continue
     fi
-    chmod go-rwx "$dst" 2>/dev/null   # 顧客名・人名・声の特徴が入るので自分だけが読めるようにする
+    chmod go-rwx "$dst" 2>/dev/null
     if ! command rm -f "$src"; then
       echo "  ⚠ 写しましたが、元を消せませんでした: $src" >&2; failed=$((failed + 1)); continue
     fi
@@ -46,8 +45,6 @@ for name in $FILES; do
   moved=$((moved + 1))
 done
 
-# 業種・役割（profile.txt）が無ければ it-engineer を写す。以前の要約の指示に埋め込まれていた
-# 「自分はソフトウェアエンジニア…」の段落がテンプレートの {{PROFILE}} に移ったので、作者の環境で前提が消えないように。
 PROF_SRC="$ROOT/data/profiles/it-engineer.txt"
 if [ ! -e "$PROFILE_FILE" ] && [ -f "$PROF_SRC" ]; then
   echo "  作成 $(basename "$PROFILE_FILE")（data/profiles/it-engineer.txt から。voice-notes profiles list で選び直せます）"

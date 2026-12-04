@@ -1,6 +1,5 @@
 # 手順 4: 要約 AI（SUM_PROVIDER・SUM_MODEL・SUM_BASE_URL、API キーはキーチェーン）
 
-# llm.py --ping で接続を確かめる。引数: provider model base_url
 llm_ping() {
   local out rc
   note "接続を確かめています…"
@@ -15,12 +14,10 @@ llm_ping() {
   return "$rc"
 }
 
-# Ollama が入っているか
 ollama_installed() {
   have "$VN_OLLAMA" || [ -d "$VN_OLLAMA_APP" ]
 }
 
-# ollama のサーバが応答するまで待つ（最大 20 秒）。起動していなければ Ollama.app を開く
 ollama_ready() {
   local i=0
   "$VN_OLLAMA" list >/dev/null 2>&1 && return 0
@@ -38,7 +35,6 @@ setup_ollama() {
   if ! ollama_installed; then
     say "Ollama（この Mac で LLM を動かすアプリ）が入っていません。"
     if ask_yn "brew install --cask ollama で入れますか" Y; then
-      # cask は ollama コマンドを Homebrew の bin に置く（config.sh の PATH に入っている）
       run_shown "$VN_BREW" install --cask ollama || warn "Ollama を入れられませんでした"
     fi
     if ! ollama_installed; then
@@ -52,7 +48,6 @@ setup_ollama() {
   gb=$(( ${mem:-0} / 1073741824 ))
   if [ "$gb" -ge 16 ]; then def_model="gemma4:latest"; else def_model="qwen2.5:7b"; fi
   note "この Mac のメモリは ${gb}GB です。おすすめのモデル: $def_model$([ "$gb" -ge 16 ] && echo "（約 9.6GB）" || echo "（16GB 未満向けの軽いモデル）")"
-  # 前回 ollama を選んでいれば、そのときのモデルを既定にする
   if [ "$(vn_config_get SUM_PROVIDER 2>/dev/null)" = ollama ] && configured SUM_MODEL; then
     def_model="$(vn_config_get SUM_MODEL)"
   fi
@@ -81,7 +76,6 @@ setup_ollama() {
   return 0
 }
 
-# 送られるデータを示して同意を取る。同意しなければ 1
 api_consent() {
   local url="$1" agreed=N
   case "$url" in
@@ -97,12 +91,10 @@ api_consent() {
   if [ "${SHOT_DESCRIBE:-0}" = "1" ]; then note "・画面のスクショ（SHOT_DESCRIBE=1 のため）"; else note "・画面のスクショ（SHOT_DESCRIBE=1 にしたときだけ）"; fi
   note "・用語集（terms.tsv）とプロファイル（profile.txt）の文"
   note "録音の音声は送りません（文字起こしはこの Mac の中で行います）。"
-  # 前回このプロバイダで同意していれば、既定を y にする
   [ "$(vn_config_get SUM_PROVIDER 2>/dev/null)" = "$2" ] && agreed=Y
   ask_yn "会社の規程（社外の AI サービスに会議の内容を送ってよいか）を確認し、送ってよいことを確かめましたか" "$agreed"
 }
 
-# API キーを確かめ、無ければ聞いてキーチェーンへ（引数: account）。キーが無いまま進めたら 1
 api_key() {
   local acct="$1" optional="${2:-0}"
   if [ -n "${VN_API_KEY:-}" ]; then
@@ -132,7 +124,7 @@ api_key() {
   return 1
 }
 
-setup_api() { # provider(anthropic|openai|compat)
+setup_api() {
   local kind="$1" provider url model def_model acct optional=0 tries=0
   case "$kind" in
     compat)

@@ -22,18 +22,17 @@ SUMMARY = '''### 概要
 - 見積を依頼する（担当: 山田さん、期限: 金曜）
 '''
 
-
 class ModeTest(unittest.TestCase):
     def test_polish_and_yomiyasu(self):
         cases = [
-            ({}, 'off'),                                         # 新規利用者の既定
+            ({}, 'off'),
             ({'YOMIYASU': '1'}, 'claude-cli'),
             ({'YOMIYASU': '0'}, 'off'),
             ({'POLISH': 'api'}, 'api'),
-            ({'POLISH': 'off', 'YOMIYASU': '1'}, 'off'),         # POLISH が明示されていればそちらが勝つ
+            ({'POLISH': 'off', 'YOMIYASU': '1'}, 'off'),
             ({'POLISH': 'claude-cli', 'YOMIYASU': '0'}, 'claude-cli'),
             ({'POLISH': 'API'}, 'api'),
-            ({'POLISH': '', 'YOMIYASU': '1'}, 'claude-cli'),     # 空は未設定と同じ
+            ({'POLISH': '', 'YOMIYASU': '1'}, 'claude-cli'),
         ]
         for env, want in cases:
             self.assertEqual(polish.polish_mode(env), want, env)
@@ -60,7 +59,6 @@ class ModeTest(unittest.TestCase):
         cli.assert_called_once()
         self.assertEqual(out.getvalue(), '推敲済み\n')
 
-
 class PromptTest(EnvTestCase):
     def test_rules_follow_template(self):
         m = summarize.load_template('minutes')
@@ -78,14 +76,13 @@ class PromptTest(EnvTestCase):
 
     def test_api_prompt(self):
         p = polish.api_prompt(summarize.load_template('simple'), SUMMARY)
-        self.assertIn('意味を変えない', p)               # polish-prompt.txt
+        self.assertIn('意味を変えない', p)
         self.assertIn('【このテンプレートの構造】', p)
         self.assertTrue(p.rstrip().endswith(SUMMARY.strip()))
 
     def test_polish_prompt_is_short(self):
         with open(polish.POLISH_PROMPT_FILE, encoding='utf-8') as f:
             self.assertLessEqual(len(f.read().strip().split('\n')), 30)
-
 
 class ApiPolishTest(EnvTestCase):
     def setUp(self):
@@ -132,7 +129,6 @@ class ApiPolishTest(EnvTestCase):
         with mock.patch.object(polish, 'LLM', side_effect=llm.LLMError('API キーが見つかりません')):
             self.assertIsNone(polish.polish_api(SUMMARY))
 
-
 class PathMigrationTest(EnvTestCase):
     def test_tag_candidates_written_to_user_data(self):
         tags = load_script('tags.py')
@@ -167,7 +163,6 @@ class PathMigrationTest(EnvTestCase):
                           SHOT_PROVIDER='anthropic', SHOT_MODEL='gemma4:latest')
         m = d.llm()
         self.assertEqual((m.provider, m.model), ('anthropic', 'claude-sonnet-5-5'))
-
 
 if __name__ == '__main__':
     unittest.main()

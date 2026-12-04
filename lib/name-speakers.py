@@ -43,13 +43,10 @@ APPLY = '--apply' in sys.argv
 NO_VOICE = '--no-voice' in sys.argv
 VOICE_ONLY = '--voice-only' in sys.argv
 LABEL_BASE = '相手'
-# 話者ファイルごとの、1 人しか居なかったときにノートに書かれているラベル
 SINGLE_LABEL = {'.json': '相手', '.mic.json': '自分'}
-
 
 def die(msg):
     sys.exit(f'name-speakers: {msg}')
-
 
 def env(name, default=None):
     v = os.environ.get(name)
@@ -57,10 +54,7 @@ def env(name, default=None):
         die(f'環境変数 {name} が無い（bin/name-speakers.sh 経由で呼ぶ）')
     return v or default
 
-
-# リンク（[[…]]、![[…]]、[文字](パス) の ](パス) の部分）。要約を書き換えるときはここを避ける
 LINK_RE = re.compile(r'!?\[\[[^\]]*\]\]|\]\([^)]*\)')
-
 
 def rename_prose(text, note_renames):
     """要約の地の文のラベルを名前にする。リンクの中は変えない。(新しい本文, 変えた数) を返す"""
@@ -80,7 +74,6 @@ def rename_prose(text, note_renames):
     out.append(seg)
     return ''.join(out), n + k
 
-
 def split_front_matter(text):
     """先頭の YAML フロントマター（--- で囲んだ部分）と本文に分ける。無ければ ('', text)"""
     if text.startswith('---\n'):
@@ -88,7 +81,6 @@ def split_front_matter(text):
         if end >= 0:
             return text[:end + 5], text[end + 5:]
     return '', text
-
 
 def main():
     args = [a for a in sys.argv[1:] if a not in ('--apply', '--no-voice', '--voice-only')]
@@ -113,10 +105,8 @@ def main():
     speakers_dir = env('SPEAKERS_DIR', os.path.expanduser('~/.config/voice-notes/speakers'))
     voices_file = env('VOICES_FILE')
 
-    # 1. 声を覚える
-    #   sys 側（相手A…）は <録音ID>.json、mic 側（話者A…）は <録音ID>.mic.json。ある方を全部読む
-    files = {}      # 拡張子 → (パス, 中身)
-    speakers = {}   # ラベル → 声の特徴。どのファイル由来かは owner に
+    files = {}
+    speakers = {}
     owner = {}
     for ext in SINGLE_LABEL:
         sp_path = os.path.join(speakers_dir, rec_id + ext)
@@ -164,10 +154,6 @@ def main():
     else:
         print(f'声を覚える: {", ".join(added) if added else "（新しいものなし）"} → {voices_file}')
 
-    # 2. 3. ノートを直す
-    #   相手が 1 人だけの録音では diarize.py はラベルを「相手」のまま残す（話者ファイルの鍵は 相手A）。
-    #   その場合はノート側では「相手」を名前に置き換える。要約の「相手待ち」「相手側」は役割の語なので触らない。
-    #   mic 側も同じで、1 人なら「自分」のまま
     note_renames = dict(renames)
     for ext, (_, sp) in files.items():
         names_in = list(sp.get('speakers', {}))
@@ -185,7 +171,7 @@ def main():
     meeting_dir = os.path.join(vault, env('NOTES_MEETING_DIR', 'meetings'))
     meeting_files = notes_in(meeting_dir)
     daily = os.path.join(vault, env('NOTES_DAILY_DIR', 'daily_notes'), date + '.md')
-    edits = []  # (path, new_text, 変えた数)
+    edits = []
     if VOICE_ONLY:
         tr_files, meeting_files, daily = [], [], ''
         print('ノート: 直さない（--voice-only）')
@@ -199,7 +185,6 @@ def main():
             n += k
         edits.append((path, text, n))
 
-    # 会議ノート（OUTPUT_LAYOUT=meeting）は 1 会議 1 ファイルなので、フロントマター以外の全体が対象
     for fn in meeting_files:
         path = os.path.join(meeting_dir, fn)
         front, body = split_front_matter(open(path, encoding='utf-8').read())
@@ -208,7 +193,6 @@ def main():
     if layout == 'meeting' and not meeting_files and not VOICE_ONLY:
         print(f'⚠ 会議ノートが見つからない: {meeting_dir}/{prefix}*.md')
 
-    # 日付ノート（OUTPUT_LAYOUT=daily）は、その録音の節だけ
     if daily and os.path.exists(daily):
         text = open(daily, encoding='utf-8').read()
         m = re.search(r'^## 🎙️ .*' + re.escape(hhmm) + r'〜.*$', text, re.M)
@@ -237,7 +221,6 @@ def main():
     for path, new_text, n in edits:
         if n == 0:
             continue
-        # 会議ノートと文字起こしノートは同じファイル名なので、vault からのパスのまま退避する
         dst = os.path.join(backup, os.path.relpath(path, vault))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(path, dst)
@@ -254,7 +237,6 @@ def main():
             json.dump(data, f, ensure_ascii=False)
         os.replace(tmp, path)
     print(f'書き込み完了' + (f'（退避先: {backup}）' if os.path.isdir(backup) else ''))
-
 
 if __name__ == '__main__':
     main()

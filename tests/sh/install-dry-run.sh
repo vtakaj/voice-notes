@@ -1,11 +1,4 @@
 #!/bin/bash
-# install.sh と uninstall.sh のテスト。bash tests/sh/install-dry-run.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#   ・install.sh --dry-run が brew・defaults write・ln を実行せずに計画を出すこと（clone 済みの中から / ファイル単体から）
-#   ・macOS 26 未満、Xcode Command Line Tools なし、Homebrew なしで止まること
-#   ・偽の clone で本当に走らせると symlink を張り、2 回目は何もしない（冪等）こと
-#   ・uninstall.sh がこのリポジトリを指す symlink だけを外し、設定は（答えなければ）残すこと
-# brew / sw_vers / xcode-select / defaults / security はスタブ。HOME は一時ディレクトリ。
-#   KEEP=1 bash tests/sh/install-dry-run.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-install.XXXXXX")
 T="$(cd "$T" && pwd -P)"
@@ -28,7 +21,6 @@ mkstub xcode-select 'case "$1" in -p) [ "${STUB_NO_CLT:-0}" = 1 ] && exit 2; ech
 mkstub defaults 'f="'"$T"'/defaults.txt"; case "$1" in read) [ -f "$f" ] && cat "$f" || exit 1 ;; write) printf "%s\n" "$4" > "$f" ;; esac; exit 0'
 mkstub security 'exit 44'
 
-# 使い方: inst スクリプト [VAR=値 …] -- 引数…
 inst() {
   local script="$1"; shift
   local envs=()
@@ -80,7 +72,6 @@ has "clone の計画" "$T/dry2.txt" "[dry-run] git clone https://github.com/vtak
 has "clone の後に brew bundle" "$T/dry2.txt" "--file=$T/home/.local/share/voice-notes/Brewfile"
 [ -e "$T/home/.local/share/voice-notes" ] && ng "clone しない" || ok "clone しない"
 hasnt "brew を実行しない" "$CALLS" "brew "
-# パイプで実行（stdin が端末でない）
 cat "$SRC/install.sh" | inst /dev/stdin VN_HOME="$T/home/.local/share/voice-notes" -- --dry-run > "$T/dry3.txt" 2>&1; rc=$?
 eq "パイプで実行しても終了コード 0" "0" "$rc"
 has "パイプでも clone の計画" "$T/dry3.txt" "[dry-run] git clone"
@@ -118,12 +109,10 @@ inst "$C/install.sh" -- --no-setup > "$T/real2.txt" 2>&1; rc=$?
 eq "2 回目も終了コード 0" "0" "$rc"
 has "2 回目は symlink を張り直さない" "$T/real2.txt" "$T/home/.local/bin/voice-notes（済み）"
 eq "プラグインは 1 つだけ" "1" "$(ls "$T/home/.config/swiftbar/plugins" | grep -c .)"
-# 同じプラグインが別の名前で入っていれば、新しく張らない
 command rm -f "$T/home/.config/swiftbar/plugins/recording.2s.sh"
 ln -s "$C/swiftbar/recording.2s.sh" "$T/home/.config/swiftbar/plugins/voice.2s.sh"
 inst "$C/install.sh" -- --no-setup > "$T/real3.txt" 2>&1
 eq "別名のプラグインがあれば足さない" "voice.2s.sh" "$(ls "$T/home/.config/swiftbar/plugins")"
-# 普通のファイルは触らない
 command rm -f "$T/home/.local/bin/voice-notes"; echo "自作" > "$T/home/.local/bin/voice-notes"
 inst "$C/install.sh" -- --no-setup > "$T/real4.txt" 2>&1
 eq "symlink でないファイルは触らない" "自作" "$(cat "$T/home/.local/bin/voice-notes")"

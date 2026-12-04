@@ -1,28 +1,10 @@
 // 入力デバイス 1 つを WAV（16kHz mono 16bit）に録る。
-//
-//   使い方: rec-audio <デバイス名> <出力.wav>
-//           rec-audio --list            入力デバイスの名前を並べる
-//   停止:   SIGINT / SIGTERM（WAV のヘッダを書き直してから終わる）
-//   ビルド: bin/rec-start.sh が、無いか古いときに swiftc で bin/rec-audio を作る
-//
-// ffmpeg の avfoundation 入力の代わり。ffmpeg は届いた音声バッファを 1 つしか持てず、
-// 読み出し側が 10ms 強の間隔でポーリングするので、10.67ms ごとに届くバッファの
-// 約 1 割を黙って捨てる。実測で録音の 10〜12% が欠落し、mic と sys のずれも
-// 1 本の録音の中で数秒揺れた（docs/architecture.md の「録音」を参照）。
-// ここでは届いたバッファをコールバックで全部書く。
-//
-// それでも抜けたとき（システムが詰まった等）は、バッファの時刻から欠落を見つけて
-// 同じ長さの無音で埋める。mic と sys を時刻順に統合するので、音が抜けるより
-// 「時刻がずれる」ほうが害が大きいため。埋めた回数と長さは終了時に標準エラーへ出す。
 
 import AVFoundation
 import Foundation
 
 let RATE = 16000.0
-// これ以上ずれたら欠落とみなして無音で埋める（秒）。バッファ 1 個は約 10ms。
-// デバイスとホストの時計のずれ（数十 ppm）もここに溜まるので、小さくしすぎない。
 let GAP_MIN = 0.03
-// 1 回に埋める上限（秒）。録音中にスリープした場合などに、何十分もの無音を書かないため。
 let GAP_MAX = 5.0
 
 func log(_ msg: String) {
@@ -35,7 +17,6 @@ func die(_ msg: String, _ code: Int32 = 1) -> Never {
 }
 
 func inputDevices() -> [AVCaptureDevice] {
-    // BlackHole のような仮想デバイスは external 側に出る。
     let types: [AVCaptureDevice.DeviceType]
     if #available(macOS 14.0, *) {
         types = [.microphone, .external]
@@ -56,8 +37,6 @@ final class WavWriter {
               let fh = FileHandle(forWritingAtPath: path)
         else { die("出力ファイルを作れません: \(path)") }
         self.fh = fh
-        // 長さは終了時に書き直す。それまでは「不明」(0xFFFFFFFF) にしておく。
-        // 途中で kill されても、ffmpeg はこの印を見てファイル末尾まで読んでくれる。
         fh.write(header(dataBytes: UInt32.max))
     }
 
@@ -68,9 +47,9 @@ final class WavWriter {
         d.append(contentsOf: Array("RIFF".utf8))
         u32(dataBytes == UInt32.max ? UInt32.max : dataBytes + 36)
         d.append(contentsOf: Array("WAVEfmt ".utf8))
-        u32(16); u16(1); u16(1)                    // PCM, mono
-        u32(UInt32(RATE)); u32(UInt32(RATE) * 2)   // サンプルレート, バイトレート
-        u16(2); u16(16)                            // ブロック長, 16bit
+        u32(16); u16(1); u16(1)
+        u32(UInt32(RATE)); u32(UInt32(RATE) * 2)
+        u16(2); u16(16)
         d.append(contentsOf: Array("data".utf8))
         u32(dataBytes)
         return d
@@ -87,7 +66,6 @@ final class WavWriter {
     }
 
     func close() {
-        // 4GB（16kHz mono なら約 37 時間）を超えたら長さは「不明」のまま残す。
         let bytes = frames * 2
         if bytes < Int(UInt32.max) - 36 {
             fh.seek(toFileOffset: 0)
@@ -99,7 +77,7 @@ final class WavWriter {
 
 final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     let wav: WavWriter
-    private var t0: Double?          // 最初のバッファの時刻（秒）
+    private var t0: Double?
     private(set) var gapCount = 0
     private(set) var gapFrames = 0
 
@@ -112,8 +90,6 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         guard n > 0 else { return }
 
         if t0 == nil {
-            // 頼んだ形式（16kHz の float32）で届いているかは最初の 1 回だけ確かめる。
-            // 違っていたら黙って壊れた WAV を書くより、落ちて ffmpeg に代わってもらう。
             let isFloat32 = asbd.mFormatID == kAudioFormatLinearPCM
                 && asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
                 && asbd.mBitsPerChannel == 32
@@ -124,8 +100,6 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             log("録音中: \(asbd.mChannelsPerFrame)ch → 16kHz mono")
         }
 
-        // 欠落の検出。バッファの時刻から「いま何フレーム目のはずか」を出し、
-        // 書いた数がそれに届いていなければ、その分を無音で埋める。
         let expected = Int(((sb.presentationTimeStamp.seconds - t0!) * RATE).rounded())
         let gap = expected - wav.frames
         if gap > Int(GAP_MIN * RATE) {
@@ -133,11 +107,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             wav.writeSilence(pad)
             gapCount += 1
             gapFrames += pad
-            // 上限で切った分は時刻の基準をずらし、以後の判定に持ち越さない。
             t0! += Double(gap - pad) / RATE
         }
 
-        // 全チャンネルの平均を取って mono にする。
         let ch = Int(asbd.mChannelsPerFrame)
         let interleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
         var mono = [Float](repeating: 0, count: n)
@@ -158,15 +130,12 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
                 }
             }
         } catch {
-            // 読めなかったバッファは無音として書く（長さを保つため）。
             log("⚠ バッファを読めませんでした: \(error.localizedDescription)")
         }
         let scale = 32767.0 / Float(max(ch, 1))
         wav.write(mono.map { Int16(max(-32768, min(32767, ($0 * scale).rounded()))) })
     }
 }
-
-// --- ここから本体 ---
 
 let args = CommandLine.arguments
 if args.count == 2 && args[1] == "--list" {
@@ -179,7 +148,6 @@ guard args.count == 3 else {
 }
 let deviceName = args[1], outPath = args[2]
 
-// マイク権限。Terminal から起動されていれば、責任プロセスである Terminal の許可が使われる。
 switch AVCaptureDevice.authorizationStatus(for: .audio) {
 case .authorized:
     break
@@ -193,7 +161,6 @@ default:
     die("マイクの使用が許可されていません（システム設定 > プライバシーとセキュリティ > マイク）", 2)
 }
 
-// 名前は完全一致を優先し、無ければ部分一致（複数出力装置などで前後に空白が入る個体があるため）。
 let devices = inputDevices()
 guard let device = devices.first(where: { $0.localizedName == deviceName })
         ?? devices.first(where: { $0.localizedName.contains(deviceName) })
@@ -210,8 +177,6 @@ do { input = try AVCaptureDeviceInput(device: device) } catch {
 guard session.canAddInput(input) else { die("デバイスを録音に使えません: \(device.localizedName)") }
 session.addInput(input)
 
-// 16kHz への変換は AVFoundation に任せる。チャンネル数は指定せず（デバイスのまま）、
-// mono への畳み込みは自前でやる。任せると先頭チャンネルだけを取ることがあるため。
 let output = AVCaptureAudioDataOutput()
 output.audioSettings = [
     AVFormatIDKey: kAudioFormatLinearPCM,
@@ -239,7 +204,6 @@ func finish(_ code: Int32) -> Never {
     exit(code)
 }
 
-// デバイスが抜かれた等。書けた分までを WAV として閉じる。
 NotificationCenter.default.addObserver(
     forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main
 ) { note in
@@ -248,8 +212,6 @@ NotificationCenter.default.addObserver(
     finish(1)
 }
 
-// バックグラウンドで起動されると SIGINT が無視の設定で渡されるので、
-// シグナルハンドラではなく DispatchSource で受ける（こちらは無視の設定でも届く）。
 var signalSources: [DispatchSourceSignal] = []
 for sig in [SIGINT, SIGTERM, SIGHUP] {
     signal(sig, SIG_IGN)

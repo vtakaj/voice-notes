@@ -25,21 +25,17 @@ import os
 import re
 import sys
 
-# リポジトリの lib/ を自分の位置から割り出す（symlink 経由でも実体に解決する）
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import vnpaths  # noqa: E402
-
+import vnpaths
 
 def terms_file():
     """用語集のパス。ユーザー → data/ の順。どちらも無ければ None。"""
     return vnpaths.user_file('terms.tsv')
 
-# カタカナのゆれを吸収するための正規化テーブル
 _DAKUTEN = str.maketrans(
     'ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポヴ',
     'カキクケコサシスセソタチツテトハヒフヘホハヒフヘホウ')
 _DROP = 'ァィゥェォャュョヮヵヶーッ・ 　'
-
 
 def norm_kana(s):
     """カタカナを、長音・小書き・促音・濁点の違いを無視した形にそろえる。
@@ -51,7 +47,6 @@ def norm_kana(s):
     s = s.translate(_DAKUTEN)
     return ''.join(c for c in s if c not in _DROP)
 
-
 def near(a, b):
     """編集距離が1以内か。1文字だけ違う崩れ方（フ→ホ 等）を拾う。"""
     if a == b:
@@ -60,7 +55,6 @@ def near(a, b):
         return False
     if len(a) > len(b):
         a, b = b, a
-    # a は b より0〜1文字短い
     i = 0
     while i < len(a) and a[i] == b[i]:
         i += 1
@@ -68,10 +62,8 @@ def near(a, b):
         return a[i + 1:] == b[i + 1:]
     return a[i:] == b[i + 1:]
 
-
 def is_kana(s):
     return bool(s) and all('ァ' <= c <= 'ヶ' or c in 'ー・' for c in s)
-
 
 def load(path=None):
     """[(正表記, [確実な誤り...], [文脈依存の誤り...], 補足), ...] を返す。"""
@@ -87,14 +79,12 @@ def load(path=None):
         cols = (line.split('\t') + ['', ''])[:3]
         right = cols[0].strip()
         raw = [w.strip() for w in cols[1].split(',') if w.strip() and w.strip() != right]
-        # 先頭の ? は「文脈依存＝機械的に置換しない」印
         wrongs = [w for w in raw if not w.startswith('?')]
         ambiguous = [w[1:] for w in raw if w.startswith('?')]
         note = cols[2].strip()
         if right:
             out.append((right, wrongs, ambiguous, note))
     return out
-
 
 def build_prompt_block(terms=None):
     """要約プロンプトの末尾に添える用語集の文面を作る。"""
@@ -122,7 +112,6 @@ def build_prompt_block(terms=None):
         lines.append(s)
     return '\n'.join(lines)
 
-
 def find_leftovers(text, terms=None):
     """要約に残っている既知の誤表記を返す。
 
@@ -148,7 +137,6 @@ def find_leftovers(text, terms=None):
                     hit.append((w, right))
     return hit
 
-
 def apply(text, terms=None):
     """最後の保険。既知の誤表記を決定的に置換する。
 
@@ -156,20 +144,17 @@ def apply(text, terms=None):
     漢字は文脈判断ができないため、完全一致のときだけ置換する。
     """
     terms = load() if terms is None else terms
-    # 長い誤表記から先に当てる。文脈依存(? 印)はここでは触らない。
     rules = sorted(((w, r) for r, ws, _a, _n in terms for w in ws),
                    key=lambda x: -len(x[0]))
     for wrong, right in rules:
         if wrong in text:
             text = text.replace(wrong, right)
         if is_kana(wrong) and len(wrong) >= 4:
-            # 読みのゆれを吸収した一致を探して置き換える
             target = norm_kana(wrong)
             text = re.sub(r'[ァ-ヶー・]{2,}',
                           lambda m: right if near(norm_kana(m.group(0)), target)
                           else m.group(0), text)
     return text
-
 
 if __name__ == '__main__':
     if '--prompt' in sys.argv:

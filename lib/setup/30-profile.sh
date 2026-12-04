@@ -12,7 +12,6 @@ step_profile() {
     if [ -f "$PROFILE_FILE" ] && cmp -s "$ROOT/data/profiles/$n.txt" "$PROFILE_FILE"; then def=$i; fi
   done
   if [ -f "$PROFILE_FILE" ] && [ "$def" -eq 0 ]; then
-    # プリセットから直した profile.txt がある … 先頭に「そのまま使う」を出す
     keep=1
     items=("今の内容をそのまま使う（$(short_path "$PROFILE_FILE")）" "${items[@]}")
     def=1
@@ -40,7 +39,6 @@ step_profile() {
     note "業種・役割は決めずに進みます"
   fi
 
-  # --- 呼ばれ方 ---
   echo
   say "会議で、あなたはどう呼ばれますか（姓・あだ名）。相手の発言に出てきたこの名前を「自分」として扱います。"
   me_file="$VN_USER_DATA/me.txt"

@@ -28,7 +28,6 @@ case "$sub" in
     fi
     echo "業種・役割のプリセット（使うのは voice-notes profiles use 名前）"
     for n in $names; do
-      # 先頭の、空でなくコメントでもない 1 行を説明として出す
       first="$(grep -v -e '^[[:space:]]*$' -e '^#' "$VN_PROF_DIR/$n.txt" | head -1 | cut -c1-60)"
       printf '   %-16s %s\n' "$n" "$first"
     done

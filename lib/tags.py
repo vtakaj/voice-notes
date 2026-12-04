@@ -37,52 +37,43 @@ import re
 import sys
 import unicodedata
 
-# リポジトリの lib/ を自分の位置から割り出す（symlink 経由でも実体に解決する）
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import vnpaths  # noqa: E402
-from llm import LLM  # noqa: E402
+import vnpaths
+from llm import LLM
 
 BASE = os.environ.get('TAG_BASE', '文字起こし')
 USE_LLM = os.environ.get('TAG_LLM', '1') != '0'
 MAX_PICK = int(os.environ.get('TAG_MAX', '3'))
 STATS = '--stats' in sys.argv
 
-# Obsidian のタグに使える文字（英数字・かな漢字・_ - /）。数字だけのタグは無効。
 _VALID = re.compile(r'^(?!\d+$)[\w/][\w/-]*$')
-
 
 def log(msg):
     if STATS:
         print(msg, file=sys.stderr)
-
 
 def _lines(path):
     """ファイルの行（改行付き）を読み、すぐ閉じる。"""
     with open(path, encoding='utf-8') as f:
         return f.readlines()
 
-
 def tags_file():
     """タグ辞書のパス。ユーザー → data/ の順。どちらも無ければ None。"""
     return vnpaths.user_file('tags.tsv')
-
 
 def cand_file():
     """候補を貯めるファイル。書き込むので、常にユーザーデータの直下。"""
     return os.path.join(vnpaths.user_data_dir(), 'tag-candidates.tsv')
 
-
 def clean(name):
     """タグ名を Obsidian で使える形にする。使えなければ空文字。"""
     t = unicodedata.normalize('NFKC', name).strip().lstrip('#').strip()
-    t = re.sub(r'\s+', '_', t)          # 空白は使えないので _ にする
+    t = re.sub(r'\s+', '_', t)
     return t if _VALID.match(t) else ''
-
 
 def _key(s):
     """LLM の返答を辞書と突き合わせるための形。大文字小文字・空白・_ を無視する。"""
     return re.sub(r'[\s_]+', '', unicodedata.normalize('NFKC', s)).lower()
-
 
 def load(path=None):
     """[(タグ, [機械的に探す語...], [LLM向けのヒント...], 補足), ...] を返す。"""
@@ -96,7 +87,6 @@ def load(path=None):
             continue
         cols = (line.split('\t') + ['', ''])[:3]
         raw = cols[0].strip()
-        # 先頭の ? は「語が出てきただけでは付けない＝LLM の判断に任せる」印
         tag = clean(raw.lstrip('?'))
         if not tag:
             print(f'⚠ タグに使えない名前なので読み飛ばします: {raw}', file=sys.stderr)
@@ -110,7 +100,6 @@ def load(path=None):
             keys.insert(0, raw)
         out.append((tag, keys, hints, cols[2].strip()))
     return out
-
 
 def _pattern(word):
     """キーワードを探す正規表現。英数字の語は、別の単語の一部には当てない。
@@ -126,7 +115,6 @@ def _pattern(word):
         p += r'(?![A-Za-z0-9])'
     return re.compile(p, re.I)
 
-
 def match(text, vocab):
     """キーワードが出てくるタグを返す。{タグ: 当たった語}"""
     text = unicodedata.normalize('NFKC', text)
@@ -137,7 +125,6 @@ def match(text, vocab):
                 hit[tag] = w
                 break
     return hit
-
 
 def gist(title, summary):
     """LLM に見せる要点。タイトル・最初の節（概要など）・話題の見出しだけにして主題を絞らせる。
@@ -151,7 +138,6 @@ def gist(title, summary):
     if topics:
         lines.append('話題: ' + ' / '.join(topics))
     return '\n'.join(lines)
-
 
 def ask_llm(title, summary, vocab):
     """辞書から主題に合うタグを選ばせる。(選んだタグ, 一覧に無い候補) を返す。"""
@@ -175,32 +161,25 @@ def ask_llm(title, summary, vocab):
         '無ければこの行は書かない。\n\n'
         '【タグ一覧】\n' + ('\n'.join(listing) or '（まだありません）') + '\n\n'
         '【会議要約】\n' + gist(title, summary))
-    # think=False: gemma4 は既定だと答える前に長く考え、その分だけで num_predict を
-    # 使い切って応答が空になる（実測: 思考あり 28秒・920トークン、なし 5秒・24トークン）。
-    # 一覧から選ぶだけの作業なので考えさせない。
-    # （think は ollama にだけ渡る。API のモデルは自分で考える量を決める）
     answer = LLM().generate(prompt, max_tokens=256, num_ctx=8192, temperature=0.1,
                             think=False, timeout=300).text
 
     known = {_key(tag): tag for tag, _k, _h, _n in vocab}
     picked, fresh = [], []
     for ln in answer.split('\n'):
-        # 行頭の箇条書き記号と番号だけを落とす（「1on1」の 1 は落とさない）
         ln = re.sub(r'^(?:[-*・#]+|\d+[.)、])\s*', '', ln.strip()).strip('「」『』"\'` ')
         m = re.match(r'新規\s*[:：]\s*(.*)$', ln)
         if m:
             fresh += [c for c in re.split(r'[,、，/]', m.group(1)) if c.strip()]
             continue
-        # 一覧の「（関連語: …）」や補足ごと写してくることがあるので、タグ名だけにする
         ln = re.split(r'[（(…]', ln)[0].strip()
         if not ln or ln == 'なし':
             continue
         if _key(ln) in known:
             picked.append(known[_key(ln)])
         else:
-            fresh.append(ln)             # 一覧に無い語を書いてきたら候補に回す
+            fresh.append(ln)
     return picked[:MAX_PICK], fresh
-
 
 def save_candidates(cands, vocab, title, source):
     """一覧に無かった主題を候補として貯める。同じノートの同じ候補は重ねない。"""
@@ -225,12 +204,11 @@ def save_candidates(cands, vocab, title, source):
                 f.write(f'{today}\t{c}\t{source}\n')
     return cands
 
-
 def pick(title, summary, source='', use_llm=None):
     """ノートに付けるタグを返す。先頭は TAG_BASE、続きは辞書に書いた順。"""
     use_llm = USE_LLM if use_llm is None else use_llm
     if len(summary.strip()) < 50:
-        use_llm = False              # 要約が無い（生成に失敗した）ときは LLM に聞かない
+        use_llm = False
     vocab = load()
     hit = match(title + '\n' + summary, vocab)
     for tag, word in hit.items():
@@ -238,7 +216,7 @@ def pick(title, summary, source='', use_llm=None):
     if use_llm:
         try:
             picked, fresh = ask_llm(title, summary, vocab)
-        except Exception as e:  # タグは付加的な処理。LLM が落ちてもキーワード分は付ける
+        except Exception as e:
             log(f'  ⚠ LLM に選ばせられませんでした（キーワードの分だけ付けます）: {e}')
             picked, fresh = [], []
         for tag in picked:
@@ -252,11 +230,8 @@ def pick(title, summary, source='', use_llm=None):
     tags += [tag for tag, _k, _h, _n in vocab if tag in hit and tag not in tags]
     return tags
 
-
-# --- フロントマターの読み書き（既存ノートへの付け直しで使う） ---
 _FM = re.compile(r'\A---\n(.*?)^---[ \t]*\n', re.S | re.M)
 _TAGS_BLOCK = re.compile(r'^tags:[ \t]*(.*)\n((?:[ \t]+-[ \t]*.*\n)*)', re.M)
-
 
 def read_tags(text):
     """ノートのフロントマターにある tags を返す。"""
@@ -268,7 +243,6 @@ def read_tags(text):
     if not items and m.group(1).strip():
         items = re.split(r'[,\s]+', m.group(1).strip().strip('[]'))
     return [t.strip().strip('"\'').lstrip('#') for t in items if t.strip()]
-
 
 def write_tags(text, tags):
     """ノートのフロントマターの tags を差し替える。ほかの項目と本文は触らない。"""
@@ -283,18 +257,15 @@ def write_tags(text, tags):
         inner += block
     return f'---\n{inner}---\n{text[fm.end():]}'
 
-
 def merge(existing, new):
     """付け直すとき、人が手で足したタグ（辞書に無いもの）は残す。"""
     managed = {tag for tag, _k, _h, _n in load()} | {BASE}
     return new + [t for t in existing if t not in managed and t not in new]
 
-
 def _arg(name, default=''):
     if name in sys.argv:
         return sys.argv[sys.argv.index(name) + 1]
     return default
-
 
 if __name__ == '__main__':
     if '--pick' in sys.argv:

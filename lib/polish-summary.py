@@ -39,13 +39,12 @@ import subprocess
 import sys
 import time
 
-# リポジトリのルートを自分の位置から割り出す（symlink 経由でも実体に解決する）
 _LIB = os.path.dirname(os.path.realpath(__file__))
 _ROOT = os.path.dirname(_LIB)
 sys.path.insert(0, _LIB)
-import summarize  # noqa: E402  validate / sanitize / テンプレートを共有する
-import terms      # noqa: E402  検証前の機械置換（summarize.emit と同じ保険）
-from llm import LLM, LLMError  # noqa: E402
+import summarize
+import terms
+from llm import LLM, LLMError
 
 STATS = '--stats' in sys.argv
 MODES = ('off', 'api', 'claude-cli')
@@ -56,10 +55,7 @@ WORKDIR = os.environ.get('YOMIYASU_WORKDIR') or os.path.expanduser(
     '~/.cache/voice-notes/yomiyasu')
 SRC_NAME, DST_NAME = 'summary.md', 'summary.final.md'
 
-# ヘッドレスの claude に許すツール。推敲の最終稿を書く Write と、
-# yomiyasu が自前の検査スクリプト（python3）を回すための Bash だけ。
 ALLOWED_TOOLS = 'Read,Write,Edit,Bash(python3:*),Bash(python:*)'
-
 
 def polish_mode(env=None):
     """POLISH の値を決める。POLISH が明示されていればそれ、無ければ旧 YOMIYASU（1→claude-cli、0→off）。"""
@@ -76,7 +72,6 @@ def polish_mode(env=None):
         return 'off' if y == '0' else 'claude-cli'
     return 'off'
 
-
 def structure_rules(tmpl):
     """推敲で崩してはいけない構造の条件を、テンプレートの sections / task_table から組む。"""
     heads = '、'.join(f'「{h}」' for h in tmpl.headings)
@@ -90,7 +85,6 @@ def structure_rules(tmpl):
                      f'ヘッダー行・区切り行・行数・列数を変えず、セルの中の文だけを推敲してください。'
                      f'表の行は字下げしないでください。')
     return rules
-
 
 def claude_prompt(tmpl):
     """claude-cli（/yomiyasu）に渡す指示。summarize.py の検証を通る形のまま返してもらう。
@@ -107,7 +101,6 @@ def claude_prompt(tmpl):
                  f'「変えたところ」のような報告はファイルに入れず、返答に書いてください。')
     return '\n'.join(lines) + '\n'
 
-
 def api_prompt(tmpl, original):
     """POLISH=api の LLM に渡すプロンプト。polish-prompt.txt ＋ 構造の条件 ＋ 要約。"""
     with open(POLISH_PROMPT_FILE, encoding='utf-8') as f:
@@ -115,11 +108,9 @@ def api_prompt(tmpl, original):
     rules = '\n'.join('- ' + r for r in structure_rules(tmpl))
     return f'{base}\n\n【このテンプレートの構造】\n{rules}\n\n【推敲する要約】\n{original}\n'
 
-
 def log(msg):
     if STATS:
         print(msg, file=sys.stderr)
-
 
 def find_claude():
     """claude コマンドを探す。GUI 起動だと PATH が最小なので既定の置き場所も見る。"""
@@ -134,11 +125,9 @@ def find_claude():
         return cand
     return None
 
-
 def task_lines(text):
     """タスク表（テンプレートの task_table の節）の本体行。推敲でタスクが増減していないかを見る。"""
     return summarize.task_table(text)
-
 
 def check(original, polished):
     """推敲後の本文が要約として使える形かを調べ、問題のリストを返す（空なら合格）。"""
@@ -148,11 +137,10 @@ def check(original, polished):
     if len(task_lines(original)) != len(task_lines(polished)):
         problems.append(f'タスクの件数が変わった: '
                         f'{len(task_lines(original))}→{len(task_lines(polished))}')
-    heads = lambda t: len(re.findall(r'^#### ', t, re.M))  # noqa: E731
+    heads = lambda t: len(re.findall(r'^#### ', t, re.M))
     if heads(original) != heads(polished):
         problems.append(f'話題見出しの数が変わった: {heads(original)}→{heads(polished)}')
     return problems
-
 
 def report(stdout):
     """claude の返答から「変えたところ」以降を取り出してログに流す。"""
@@ -163,7 +151,6 @@ def report(stdout):
     for ln in body.strip().split('\n'):
         log('    ' + ln)
 
-
 def polish_claude(original):
     """claude-cli（/yomiyasu）で推敲した本文を返す。使えなければ None。"""
     claude = find_claude()
@@ -171,8 +158,6 @@ def polish_claude(original):
         log('推敲: claude コマンドが見つからないので省略します（CLAUDE_BIN で指定可）')
         return None
 
-    # 作業ディレクトリは固定。毎回作り直すと ~/.claude/projects にセッションの
-    # 置き場所が増え続けるため。前回の原稿と検査記録（.yomiyasu/）は消してから使う。
     os.makedirs(WORKDIR, exist_ok=True)
     for name in (SRC_NAME, DST_NAME):
         p = os.path.join(WORKDIR, name)
@@ -206,8 +191,6 @@ def polish_claude(original):
         log(f'  ⚠ {DST_NAME} が書かれませんでした ({sec:.0f}秒)。推敲前の要約を使います')
         report(r.stdout)
         return None
-    # summarize.py の emit() と同じく、既知の誤表記は機械置換で吸収してから検証する。
-    # 推敲で「セキュリティー」のような表記ゆれが入っただけで推敲全体を捨てないため。
     polished = terms.apply(summarize.sanitize(open(dst, encoding='utf-8').read()))
     problems = check(original, polished)
     if problems:
@@ -218,13 +201,11 @@ def polish_claude(original):
     report(r.stdout)
     return polished
 
-
 def _unfence(text):
     """モデルが ```markdown … ``` で囲んで返したときに外す。"""
     t = text.strip()
     m = re.match(r'^```[\w-]*\n(.*)\n```$', t, re.S)
     return m.group(1) if m else t
-
 
 def polish_api(original):
     """POLISH=api。要約と同じ LLM（POLISH_MODEL）で推敲した本文を返す。使えなければ None。"""
@@ -255,7 +236,6 @@ def polish_api(original):
     log(f'  OK: {len(original)}字→{len(polished)}字 ({sec:.0f}秒)')
     return polished
 
-
 def main():
     original = sys.stdin.read().strip()
     if not original:
@@ -269,11 +249,10 @@ def main():
     else:
         try:
             out = polish_api(original) if mode == 'api' else polish_claude(original)
-        except Exception as e:  # 推敲は付加的な処理。何があっても要約は失わない
+        except Exception as e:
             log(f'  ⚠ 推敲で予期しないエラー: {e!r}。推敲前の要約を使います')
             out = None
     sys.stdout.write((out or original).strip() + '\n')
-
 
 if __name__ == '__main__':
     main()

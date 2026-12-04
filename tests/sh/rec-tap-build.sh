@@ -1,10 +1,4 @@
 #!/bin/bash
-# lib/rec-tap.swift のビルドテスト。bash tests/sh/rec-tap-build.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#
-# 一時ディレクトリに swiftc でビルドし、使い方の表示（引数なしで 64 を返す）までを確かめる。
-# Core Audio の HAL には触らないので、サンドボックスの中でも動く。
-# 実際に録れるかは実機で確かめる（bin/rec-tap --probe、docs/architecture.md の 2 節「BlackHole を使わない録音」）。
-#   KEEP=1 bash tests/sh/rec-tap-build.sh   作業ディレクトリを消さずに残す
 set -u
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 SRC="$ROOT/lib/rec-tap.swift"
@@ -20,7 +14,6 @@ echo "rec-tap のビルド"
 if ! command -v swiftc >/dev/null 2>&1; then
   ng "swiftc がありません（xcode-select --install）"
 else
-  # モジュールキャッシュは作業ディレクトリに置く（サンドボックスの中では既定の場所に書けないため）
   if swiftc -O -module-cache-path "$T/mc" -o "$T/rec-tap" "$SRC" >"$T/build.log" 2>&1; then
     ok "swiftc でビルドできる"
     if grep -q 'warning:' "$T/build.log"; then ng "警告が出ない"; sed 's/^/      /' "$T/build.log"; else ok "警告が出ない"; fi

@@ -38,7 +38,6 @@ setup_swiftbar() {
   fi
 }
 
-# 残っている手作業（設計書 12.5）。TODO_LIST に溜めたものも出す
 print_remaining() {
   local i=0 line
   echo

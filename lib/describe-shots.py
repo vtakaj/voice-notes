@@ -26,18 +26,16 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from llm import LLM  # noqa: E402
+from llm import LLM
 
 MAX_PX = int(os.environ.get('SHOT_DESCRIBE_PX', '1280'))
 STATS = '--stats' in sys.argv
 FORCE = '--force' in sys.argv
-NO_LLM = '--no-llm' in sys.argv   # 一覧だけ（SHOT_DESCRIBE=0 のとき process-audio.sh が使う）
+NO_LLM = '--no-llm' in sys.argv
 NONE = '資料なし'
-NAME_RE = re.compile(r'^(\d{5,})([mu]?)\.(png|jpg)$')   # 5 桁以上（27 時間を超えても落とさない）
+NAME_RE = re.compile(r'^(\d{5,})([mu]?)\.(png|jpg)$')
 KIND = {'': 'auto', 'm': 'manual', 'u': 'user'}
 
-# 返事は JSON（Ollama の format、API の構造化出力で型を固定する）。「資料: あり／なし」を 1 行目に書かせる形では、
-# モデルが見出しを飛ばして本文から書き始めることがあり、判定が読めなかった。
 PROMPT = (
     'これは会議中にパソコンの画面を撮ったスクリーンショットです。JSON で答えてください。\n'
     'has_material: スライド、文書、表、図、グラフ、コード、ブラウザの画面、チャットの本文など、'
@@ -54,14 +52,11 @@ SCHEMA = {'type': 'object',
           'properties': {'has_material': {'type': 'boolean'}, 'content': {'type': 'string'}},
           'required': ['has_material', 'content']}
 
-
 def log(msg):
     if STATS:
         print(msg, file=sys.stderr)
 
-
 _LLM = None
-
 
 def llm():
     """画像説明に使う LLM。SHOT_PROVIDER が要約と違うとき、要約用の SUM_MODEL は持ち込まない。"""
@@ -71,13 +66,12 @@ def llm():
         provider = (os.environ.get('SHOT_PROVIDER') or sum_provider).strip().lower()
         model = os.environ.get('SHOT_MODEL') or None
         if provider != sum_provider and model == os.environ.get('SUM_MODEL'):
-            model = None                 # config.sh の既定 SHOT_MODEL=$SUM_MODEL は別プロバイダでは使えない
+            model = None
         base_url = os.environ.get('SHOT_BASE_URL') or None
         if provider != sum_provider and base_url == os.environ.get('SUM_BASE_URL'):
-            base_url = None              # 同じく、既定 SHOT_BASE_URL=$SUM_BASE_URL は別プロバイダでは使えない
+            base_url = None
         _LLM = LLM(provider=provider, model=model, base_url=base_url)
     return _LLM
-
 
 def parse_answer(raw):
     """返事の JSON を読む。コードブロックで囲まれていても読む。読めなければ本文を資料として扱う。"""
@@ -91,7 +85,6 @@ def parse_answer(raw):
         pass
     return {'has_material': True, 'content': raw or ''}
 
-
 def shrink(path):
     """長辺を MAX_PX に縮めた一時ファイルを返す（元が小さければそのまま）。sips は macOS 標準。"""
     tmp = tempfile.NamedTemporaryFile(suffix='.png', delete=False).name
@@ -101,7 +94,6 @@ def shrink(path):
         os.unlink(tmp)
         return path, None
     return tmp, tmp
-
 
 def describe(path):
     """1 枚の説明文を返す。失敗したら None。"""
@@ -118,18 +110,16 @@ def describe(path):
     if not ans.get('has_material'):
         return NONE
     text = str(ans.get('content', '')).strip()
-    text = re.sub(r'^#+\s*', '', text, flags=re.M)          # 見出し記号は使わせない
-    text = re.sub(r'^\s*[・*]\s*', '- ', text, flags=re.M)   # 箇条書きの記号を揃える
+    text = re.sub(r'^#+\s*', '', text, flags=re.M)
+    text = re.sub(r'^\s*[・*]\s*', '- ', text, flags=re.M)
     text = re.sub(r'\n{2,}', '\n', text)
     return text or NONE
-
 
 def flatten(text):
     """TSV と [mm:ss 画面] 行に入れるため 1 行にする。箇条書きは「／」でつなぐ。"""
     lines = [l.strip() for l in text.split('\n') if l.strip()]
     lines = [re.sub(r'^- ', '', l) for l in lines]
     return '／'.join(lines).replace('\t', ' ')
-
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -170,7 +160,6 @@ def main():
         m = NAME_RE.match(f)
         text = done.get(f, '')
         print('\t'.join([str(int(m.group(1))), KIND[m.group(2)], f, flatten(text)]))
-
 
 if __name__ == '__main__':
     main()

@@ -9,8 +9,7 @@
 VN_TPL_USER="$VN_USER_DATA/templates"
 VN_TPL_SHIP="$ROOT/data/templates"
 
-# フロントマター（先頭の --- 〜 ---）から key: value を 1 つ取り出す
-vn_fm_get() { # ファイル キー
+vn_fm_get() {
   awk -v k="$2" '
     NR == 1 { if ($0 != "---") exit; next }
     $0 == "---" { exit }
@@ -18,7 +17,6 @@ vn_fm_get() { # ファイル キー
   ' "$1" 2>/dev/null
 }
 
-# テンプレートの名前の一覧（ユーザー → 出荷の順、重複なし）
 vn_template_names() {
   local d f n seen=" "
   for d in "$VN_TPL_USER" "$VN_TPL_SHIP"; do
@@ -32,7 +30,6 @@ vn_template_names() {
   done | sort
 }
 
-# 簡単な検証（summarize.py に --check-template が無いときの代わり）。問題を 1 行ずつ出し、あれば 1 を返す
 vn_template_basic_check() {
   local f="$1" ng=0 secs
   if [ "$(head -1 "$f")" != "---" ]; then
@@ -51,7 +48,6 @@ vn_template_basic_check() {
   return "$ng"
 }
 
-# 検証。summarize.py が --check-template に対応していればそれを使う
 vn_template_check() {
   local f="$1"
   if grep -q -- '--check-template' "$LIB/summarize.py" 2>/dev/null; then
@@ -68,7 +64,6 @@ case "$sub" in
     if [ "${1:-}" = "--names" ]; then
       vn_template_names; exit 0
     fi
-    # 名前<TAB>表示名<TAB>説明<TAB>user|builtin の行を作る。summarize.py --list-templates があればそれを使う
     if grep -q -- '--list-templates' "$LIB/summarize.py" 2>/dev/null; then
       rows="$(python3 "$LIB/summarize.py" --list-templates 2>/dev/null)"
     else
@@ -85,7 +80,6 @@ case "$sub" in
       exit 0
     fi
     echo "要約テンプレート（* が今の SUM_TEMPLATE=${SUM_TEMPLATE}）"
-    # 空の欄があってもずれないよう awk で分ける（IFS にタブを使う read は連続したタブを 1 つに潰す）
     printf '%s\n' "$rows" | awk -F'\t' -v cur="${SUM_TEMPLATE%.md}" '$1 != "" {
       title = ($2 != "") ? $2 : $1
       printf " %s %-12s %s%s%s\n", ($1 == cur ? "*" : " "), $1, title, ($3 != "" ? " … " $3 : ""), ($4 == "user" ? "（ユーザー）" : "")

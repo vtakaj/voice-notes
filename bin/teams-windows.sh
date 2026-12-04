@@ -1,32 +1,8 @@
 #!/bin/bash
-# 【検証用】通話アプリ（Teams）のウィンドウ名を全部表示する。録音には何も影響しない。
-#   会議名を実際に読むのは lib/meeting-title.sh。ここは、それが外したときに
-#   「Teams が何という名前のウィンドウを出していたか」を調べるための道具。
-#
-# 【目的】録音開始のときに会議名を取りたい。Teams は会議ごとに専用のウィンドウを作り、
-#   そこにタイトルを付ける（Teams のログで確認済み。ただしログにタイトルの中身は残らない）。
-#   実際の会議中にタイトルがどういう書式で、どのウィンドウが会議のものかをこれで確かめる。
-#
-# 【読み方】2 通りで読んで並べて出す。どちらが使えるかも検証の対象。
-#   1) ウィンドウ一覧 … System Events が返す AX のウィンドウ。別のデスクトップ（Space）や
-#      フルスクリーンにあるウィンドウは載らないことがある。
-#   2) 「ウインドウ」メニューの項目 … Teams はタイトルの付いたウィンドウをここに並べる。
-#      Space をまたいでも載るはずなので、1) で漏れるときの代わりになる。
-#
-# 【権限】Terminal から実行する（rec-start.sh と同じ責任プロセスで確かめるため）。
-#   ・システム設定 > プライバシーとセキュリティ > アクセシビリティ で Terminal を ON
-#   ・初回は「Terminal が System Events を制御することを許可」のダイアログが出るので許可する
-#
-# 【使い方】
-#   bin/teams-windows.sh           いまの状態を 1 回表示する
-#   bin/teams-windows.sh --watch   2 秒ごとに読み、変わったときだけ表示する（Ctrl-C で止める）
-#                                  参加前画面 → 入室 → 退出 でタイトルがどう変わるかを見る
-#   表示した内容は TEAMS_WINDOWS_LOG（既定 /tmp/teams-windows.log）にも追記する。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 LOG="${TEAMS_WINDOWS_LOG:-/tmp/teams-windows.log}"
 
-# 対象アプリ（AUTO_REC_APPS の bundle id）のウィンドウ名と「ウインドウ」メニューの項目を返す
 dump() {
   # shellcheck disable=SC2086  # bundle id を 1 つずつ引数に渡すため、わざと分割させる
   /usr/bin/osascript - $AUTO_REC_APPS <<'APPLESCRIPT'
@@ -105,13 +81,10 @@ end run
 APPLESCRIPT
 }
 
-# 1 回読んで表示する。読めなければ理由と権限の付け方を出して 1 を返す
 snapshot() {
   local out
   if ! out=$(dump 2>&1); then
     echo "読めませんでした: $out"
-    # 権限は「実行したアプリ」に付く。Terminal.app 以外（エディタや Claude アプリの入力欄など）から
-    # 走らせると、Terminal に権限があっても通らない。どこから走ったかを出して切り分ける。
     if [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
       echo "→ いま macOS の「ターミナル」アプリの外から実行されています（TERM_PROGRAM=${TERM_PROGRAM:-なし}）。"
       echo "  「ターミナル」アプリを開き、そのウィンドウで実行してください。"
@@ -126,8 +99,6 @@ snapshot() {
   printf '%s\n' "$out"
 }
 
-# 自動録音の引き金（対象アプリがマイクを使っているか）も添える。録音開始の瞬間に
-# タイトルがもう付いているかを突き合わせるため。監視が動いていなければ「不明」。
 mic_state() {
   local present="不明"
   # shellcheck disable=SC1090

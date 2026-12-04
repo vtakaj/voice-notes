@@ -19,27 +19,19 @@ mic（自分）の両方で文字起こしされる。mic 側の各セグメン�
 import re
 import sys
 
-# 区間の前後に持たせる余裕（ミリ秒）。whisper のセグメント時刻は 1〜2 秒ずれることがある。
-# 広げすぎると、相手の言葉を少し後で復唱した自分の発言まで落とす。
 SLACK_MS = 2000
-# mic 側の「2 文字の並び」のうち、相手側にもある割合がこれ以上なら漏れ込みとみなす。
-# 漏れた音は音質が悪く、同じ発言でも数文字は違う文字起こしになるので 1.0 にはしない。
 THRESHOLD = 0.6
-# 句読点と空白を除いてこの文字数に満たない文は判定しない（残す）。
 MIN_CHARS = 6
 
 STATS = '--stats' in sys.argv
-
 
 def norm(text):
     """比較用に句読点と空白を落とす（process-audio.sh の重複除去と同じ文字）。"""
     return re.sub(r'[ 　、。,.!?！？]', '', text)
 
-
 def bigrams(text):
     t = norm(text)
     return {t[i:i + 2] for i in range(len(t) - 1)}
-
 
 def load(path):
     """TSV を (開始ms, 終了ms, 本文, 元の行) の一覧にする。読めない行は捨てずに素通しする。"""
@@ -58,7 +50,6 @@ def load(path):
             rows.append((start, end, cols[2] if len(cols) > 2 else '', line))
     return rows
 
-
 def is_bleed(start, end, text, others):
     if start is None or len(norm(text)) < MIN_CHARS:
         return False
@@ -70,7 +61,6 @@ def is_bleed(start, end, text, others):
         if o_start - SLACK_MS <= end and o_end + SLACK_MS >= start:
             theirs |= bigrams(o_text)
     return len(mine & theirs) / len(mine) >= THRESHOLD
-
 
 def main():
     paths = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -88,7 +78,6 @@ def main():
     if STATS:
         print(f'漏れ込みの除去: 自分 {len(mic)}セグメント → {len(mic) - dropped} '
               f'(相手と同じ文 {dropped}件を除去)', file=sys.stderr)
-
 
 if __name__ == '__main__':
     main()

@@ -1,27 +1,4 @@
 // Mac が鳴らす音（相手の声）を WAV（16kHz mono 16bit）に録る。BlackHole も複数出力装置も使わない。
-//
-//   使い方: rec-tap <出力.wav>     録音する。停止は SIGINT / SIGTERM（WAV のヘッダを書き直してから終わる）
-//           rec-tap --probe        「システムオーディオの録音」の権限を確かめる（初回はここで許可のダイアログが出る）
-//                                  終了コード 0: 録れた / 2: 権限なし / 3: タップを作れない
-//           rec-tap --list         出力デバイスと、音を出しているプロセスを並べる（調べもの用）
-//   環境変数: REC_TAP_APPS         空白区切りの bundle id。指定があればそのアプリの音だけを録る
-//                                  （com.microsoft.teams2 なら com.microsoft.teams2.helper なども含める）
-//             REC_TAP_ENGINE       tap（既定。Core Audio のプロセスタップ）/ sck（ScreenCaptureKit の音声キャプチャ）
-//   ビルド: bin/rec-start.sh が、無いか古いときに swiftc で bin/rec-tap を作る
-//
-// REC_TAP_ENGINE=sck は、タップの権限が取れないときの第 2 候補。権限は「画面収録」（同じ設定画面）で、
-// 映像は 2x2 ピクセル・1 秒 1 枚に絞って捨てる。--probe の 2 は「画面収録の権限なし」の意味になる。
-//
-// Core Audio のプロセスタップ（macOS 14.2 以降）を使う。
-//   CATapDescription → AudioHardwareCreateProcessTap → タップだけを持つ非公開の集約デバイス
-//   → IOProc で入力バッファを受け取り、mono に畳んで 16kHz に変換して書く。
-// 出力デバイスの手前で音を取るので、出力デバイスを切り替えなくてよい（音量スライダーも効いたまま）。
-// 権限はマイクとは別の「システムオーディオの録音」（システム設定 > プライバシーとセキュリティ >
-// 画面収録とシステムオーディオ録音）。Terminal から起動されていれば、責任プロセスの Terminal に付く。
-//
-// rec-audio.swift と同じく、抜けたとき（システムが詰まった等）はバッファの時刻から欠落を見つけて
-// 同じ長さの無音で埋める。mic と sys を時刻順に統合するので、音が抜けるより
-// 「時刻がずれる」ほうが害が大きいため。埋めた回数と長さは終了時に標準エラーへ出す。
 
 import AVFoundation
 import CoreAudio
@@ -30,11 +7,8 @@ import Foundation
 import ScreenCaptureKit
 
 let RATE = 16000.0
-// これ以上ずれたら欠落とみなして無音で埋める（秒）。rec-audio と同じ値。
 let GAP_MIN = 0.03
-// 1 回に埋める上限（秒）。録音中にスリープした場合などに、何十分もの無音を書かないため。
 let GAP_MAX = 5.0
-// --probe で録る長さ（秒）
 let PROBE_SEC = 2.0
 
 func log(_ msg: String) {
@@ -45,8 +19,6 @@ func die(_ msg: String, _ code: Int32 = 1) -> Never {
     log("エラー: " + msg)
     exit(code)
 }
-
-// --- Core Audio のプロパティを読む小道具 ---
 
 let SYSTEM = AudioObjectID(kAudioObjectSystemObject)
 
@@ -82,7 +54,6 @@ func readIDs(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector,
     return ids
 }
 
-// PID → Core Audio のプロセスオブジェクト。音を扱ったことの無いプロセスは kAudioObjectUnknown になる。
 func processObject(pid: pid_t) -> AudioObjectID {
     var a = addr(kAudioHardwarePropertyTranslatePIDToProcessObject)
     var p = pid
@@ -93,15 +64,12 @@ func processObject(pid: pid_t) -> AudioObjectID {
 }
 
 func status(_ st: OSStatus) -> String {
-    // OSStatus は 4 文字コードのことが多い（'!dev' など）。読めればそれも出す。
     let b = withUnsafeBytes(of: UInt32(bitPattern: st).bigEndian) { Array($0) }
     if b.allSatisfy({ $0 >= 0x20 && $0 < 0x7f }) {
         return "\(st) '\(String(decoding: b, as: UTF8.self))'"
     }
     return "\(st)"
 }
-
-// --- --list ---
 
 func listAll() {
     let defOut = readValue(SYSTEM, kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0)) ?? 0
@@ -122,8 +90,6 @@ func listAll() {
     }
 }
 
-// --- タップと集約デバイス ---
-
 final class Tap {
     private(set) var tapID = AudioObjectID(kAudioObjectUnknown)
     private(set) var aggID = AudioObjectID(kAudioObjectUnknown)
@@ -131,13 +97,10 @@ final class Tap {
     let format: AudioStreamBasicDescription
     let label: String
 
-    // 失敗したら理由を返す（呼び出し側が終了コード 3 で落ちる）。
-    // mute: タップした音をスピーカーやイヤホンに鳴らさない（--probe の確認音だけに使う）。
     init(description: CATapDescription, label: String, mute: Bool = false) throws {
         self.label = label
         description.name = "voice-notes rec-tap"
-        description.isPrivate = true          // 自分のプロセスにだけ見えるタップ
-        // 録音では、録りながらスピーカーやイヤホンにもそのまま鳴らす（.unmuted）
+        description.isPrivate = true
         description.muteBehavior = mute ? .muted : .unmuted
         var tid = AudioObjectID(kAudioObjectUnknown)
         let st = AudioHardwareCreateProcessTap(description, &tid)
@@ -155,10 +118,6 @@ final class Tap {
         }
         format = fmt
 
-        // タップだけを持つ集約デバイス。実デバイスを入れないので、出力デバイスが途中で
-        // 替わっても（イヤホンをつないだ等）組み直さなくてよい。
-        // TapAutoStart は使わない。使うと「最初に音が届くまで」録音が始まらず、
-        // mic の録音と頭がずれる（mic と sys はファイルの先頭をそろえて統合する）。
         let agg: [String: Any] = [
             kAudioAggregateDeviceNameKey: "voice-notes rec-tap",
             kAudioAggregateDeviceUIDKey: "voice-notes-rec-tap-" + UUID().uuidString,
@@ -184,7 +143,6 @@ final class Tap {
         readValue(aggID, kAudioDevicePropertyNominalSampleRate, Float64(0)) ?? format.mSampleRate
     }
 
-    // IOProc は Core Audio の IO スレッドで呼ばれる。ここでは軽い処理だけをする。
     func start(_ handler: @escaping (UnsafePointer<AudioBufferList>, UnsafePointer<AudioTimeStamp>) -> Void) throws {
         var pid: AudioDeviceIOProcID?
         var st = AudioDeviceCreateIOProcIDWithBlock(&pid, aggID, nil) { _, inData, inTime, _, _ in
@@ -218,8 +176,6 @@ final class Tap {
     }
 }
 
-// 入力バッファを mono の float に畳む（全チャンネルの平均）。
-// AudioBuffer ごとにチャンネル数を持っているので、インターリーブでも非インターリーブでも読める。
 func mixToMono(_ abl: UnsafePointer<AudioBufferList>) -> [Float] {
     let bufs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: abl))
     var mono: [Float] = []
@@ -244,7 +200,6 @@ func mixToMono(_ abl: UnsafePointer<AudioBufferList>) -> [Float] {
 }
 
 func checkFloat32(_ f: AudioStreamBasicDescription) {
-    // タップの形式は float32 のはず。違っていたら壊れた WAV を書くより落ちる。
     let ok = f.mFormatID == kAudioFormatLinearPCM
         && f.mFormatFlags & kAudioFormatFlagIsFloat != 0 && f.mBitsPerChannel == 32
     guard ok else {
@@ -252,23 +207,15 @@ func checkFloat32(_ f: AudioStreamBasicDescription) {
     }
 }
 
-// --- --probe ---
-//   無音（何も鳴っていない）と「権限が無くて無音が届く」を見分けるため、自分で -80dBFS の
-//   ごく小さな音を鳴らし、自分のプロセスだけのタップで録れるかを見る。タップは mute にするので、
-//   この音はスピーカーにも、録音中の BlackHole にも流れない（タップを作るまでは無音を流しておく。
-//   音を出し始めないと、自分のプロセスオブジェクトができないため）。
-//   権限が無いと、タップは止まらずに無音（すべて 0）を返す。
-//   音が届いたらすぐ 0 で終わる（録音開始を待たせない）。PROBE_SEC 待っても無音なら 2 で終わる。
-
 func probe() -> Never {
     let engine = AVAudioEngine()
     let outFmt = engine.outputNode.inputFormat(forBus: 0)
     let sr = outFmt.sampleRate > 0 ? outFmt.sampleRate : 48000
     var phase = 0.0
-    let toneOn = NSLock(); var on = false       // タップを作ってから音を出す
+    let toneOn = NSLock(); var on = false
     let tone = AVAudioSourceNode { _, _, frames, abl -> OSStatus in
         let bufs = UnsafeMutableAudioBufferListPointer(abl)
-        toneOn.lock(); let amp = on ? 0.0001 : 0; toneOn.unlock()   // -80dBFS
+        toneOn.lock(); let amp = on ? 0.0001 : 0; toneOn.unlock()
         for i in 0..<Int(frames) {
             let v = Float(sin(phase) * amp)
             phase += 2 * .pi * 440 / sr
@@ -286,7 +233,6 @@ func probe() -> Never {
     do { try engine.start() } catch {
         die("確認用の音を鳴らせません: \(error.localizedDescription)", 3)
     }
-    // 音を出し始めてから、自分のプロセスオブジェクトができるまで少し待つ。
     var me = AudioObjectID(kAudioObjectUnknown)
     for _ in 0..<20 {
         me = processObject(pid: getpid())
@@ -333,8 +279,6 @@ func probe() -> Never {
     exit(0)
 }
 
-// --- 録音 ---
-
 final class WavWriter {
     private let fh: FileHandle
     private(set) var frames = 0
@@ -344,8 +288,6 @@ final class WavWriter {
               let fh = FileHandle(forWritingAtPath: path)
         else { die("出力ファイルを作れません: \(path)") }
         self.fh = fh
-        // 長さは終了時に書き直す。それまでは「不明」(0xFFFFFFFF) にしておく。
-        // 途中で kill されても、ffmpeg はこの印を見てファイル末尾まで読んでくれる。
         fh.write(header(dataBytes: UInt32.max))
     }
 
@@ -356,9 +298,9 @@ final class WavWriter {
         d.append(contentsOf: Array("RIFF".utf8))
         u32(dataBytes == UInt32.max ? UInt32.max : dataBytes + 36)
         d.append(contentsOf: Array("WAVEfmt ".utf8))
-        u32(16); u16(1); u16(1)                    // PCM, mono
-        u32(UInt32(RATE)); u32(UInt32(RATE) * 2)   // サンプルレート, バイトレート
-        u16(2); u16(16)                            // ブロック長, 16bit
+        u32(16); u16(1); u16(1)
+        u32(UInt32(RATE)); u32(UInt32(RATE) * 2)
+        u16(2); u16(16)
         d.append(contentsOf: Array("data".utf8))
         u32(dataBytes)
         return d
@@ -372,7 +314,6 @@ final class WavWriter {
     }
 
     func close() {
-        // 4GB（16kHz mono なら約 37 時間）を超えたら長さは「不明」のまま残す。
         let bytes = frames * 2
         if bytes < Int(UInt32.max) - 36 {
             fh.seek(toFileOffset: 0)
@@ -382,13 +323,12 @@ final class WavWriter {
     }
 }
 
-// タップの音（mono の float、タップのサンプルレート）を 16kHz に変換して書く。書き込み用のキューで使う。
 final class Recorder {
     let wav: WavWriter
     private var srcRate: Double
     private var conv: AVAudioConverter
     private let dstFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: RATE, channels: 1, interleaved: false)!
-    private var nextTime: Double?    // 次のバッファが来るはずの時刻（タップ側のサンプル番号）
+    private var nextTime: Double?
     private(set) var gapCount = 0
     private(set) var gapSec = 0.0
 
@@ -404,7 +344,6 @@ final class Recorder {
         return c
     }
 
-    // 出力デバイスが替わってタップのサンプルレートが変わったとき。
     func setRate(_ rate: Double) {
         guard rate > 0, rate != srcRate else { return }
         flush()
@@ -416,12 +355,10 @@ final class Recorder {
 
     func push(_ mono: [Float], sampleTime: Double) {
         guard !mono.isEmpty else { return }
-        // 欠落の検出。前のバッファの終わりと、このバッファの時刻（サンプル番号）が離れていたら、
-        // その分を無音で埋める。サンプル番号はデバイスの時計で数えるので、ホストの時計とのずれは溜まらない。
         if let t = nextTime {
             let gap = sampleTime - t
             if gap > GAP_MIN * srcRate {
-                let pad = min(gap, GAP_MAX * srcRate)   // 上限で切った分は持ち越さない
+                let pad = min(gap, GAP_MAX * srcRate)
                 feedSilence(Int(pad.rounded()))
                 gapCount += 1
                 gapSec += pad / srcRate
@@ -454,7 +391,6 @@ final class Recorder {
         }
     }
 
-    // 変換器の中に残っている分を出し切る（終了時とレート変更時）。
     func flush() {
         run { _, status in status.pointee = .endOfStream; return nil }
         conv.reset()
@@ -480,14 +416,10 @@ func tapDescription() -> (CATapDescription, String) {
     let apps = (ProcessInfo.processInfo.environment["REC_TAP_APPS"] ?? "")
         .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init)
     if apps.isEmpty {
-        // 全部の音。自分（音は出さないが念のため）を除く。
         let me = processObject(pid: getpid())
         let ex = me == kAudioObjectUnknown ? [] : [me]
         return (CATapDescription(stereoGlobalTapButExcludeProcesses: ex), "システムの音（全部）")
     }
-    // 指定のアプリだけ。いま音を扱っているプロセスのうち、bundle id が一致するか
-    // 「指定.」で始まるもの（Teams の音は helper プロセスから出る）を含める。
-    // bundleIDs も指定し、processRestoreEnabled で、録音中に起動・再起動したアプリも拾わせる。
     var ids: [AudioObjectID] = []
     var bids = Set(apps)
     for p in readIDs(SYSTEM, kAudioHardwarePropertyProcessObjectList) {
@@ -503,14 +435,11 @@ func tapDescription() -> (CATapDescription, String) {
     return (d, "アプリの音（\(d.bundleIDs.joined(separator: " "))）")
 }
 
-// --- ScreenCaptureKit の音声キャプチャ（REC_TAP_ENGINE=sck）---
-
 func bundleIDsFromEnv() -> [String] {
     (ProcessInfo.processInfo.environment["REC_TAP_APPS"] ?? "")
         .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init)
 }
 
-// CMSampleBuffer（float32）を mono の float に畳む（全チャンネルの平均）。
 func monoFrom(_ sb: CMSampleBuffer) -> [Float]? {
     guard let asbd = sb.formatDescription?.audioStreamBasicDescription else { return nil }
     let ok = asbd.mFormatID == kAudioFormatLinearPCM
@@ -537,7 +466,6 @@ final class SCKCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         self.onStop = onStop
     }
 
-    // 録り始める。録る対象の説明を返す。権限が無いときは SCStreamError.userDeclined などが投げられる。
     func start() throws -> String {
         let sem = DispatchSemaphore(value: 0)
         var content: SCShareableContent?
@@ -568,8 +496,8 @@ final class SCKCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         cfg.capturesAudio = true
         cfg.excludesCurrentProcessAudio = true
         cfg.sampleRate = SCKCapture.SRC_RATE
-        cfg.channelCount = 2                  // mono への畳み込みは自前でやる（rec-audio と同じ）
-        cfg.width = 2; cfg.height = 2         // 映像は使わない。最小にして捨てる
+        cfg.channelCount = 2
+        cfg.width = 2; cfg.height = 2
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         let s = SCStream(filter: filter, configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)
@@ -607,10 +535,9 @@ func isDeclined(_ e: Error) -> Bool {
     return ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.userDeclined.rawValue
 }
 
-// 画面収録の権限を確かめ、0.5 秒だけ録ってみる。
 func sckProbe() -> Never {
     if !CGPreflightScreenCaptureAccess() {
-        _ = CGRequestScreenCaptureAccess()   // 初回はここで許可のダイアログが出る
+        _ = CGRequestScreenCaptureAccess()
         log("権限なし: 画面収録が許可されていません"
             + "（システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音）")
         exit(2)
@@ -626,8 +553,6 @@ func sckProbe() -> Never {
     log("確認できました: ScreenCaptureKit でシステムの音を録れます")
     exit(0)
 }
-
-// --- ここから本体 ---
 
 let args = CommandLine.arguments
 let engine = ProcessInfo.processInfo.environment["REC_TAP_ENGINE"].flatMap { $0.isEmpty ? nil : $0 } ?? "tap"
@@ -661,7 +586,6 @@ func runSCK() -> Never {
         }
         exit(code)
     }
-    // 音声のコールバックは書き込み用のキューで呼ばれる。
     cap = SCKCapture(queue: writeQueue, onAudio: { sb in
         guard let mono = monoFrom(sb) else { return }
         let ch = sb.formatDescription?.audioStreamBasicDescription?.mChannelsPerFrame ?? 0
@@ -669,7 +593,6 @@ func runSCK() -> Never {
             firstBuffer = false
             log("録音中: \(ch)ch \(SCKCapture.SRC_RATE)Hz → 16kHz mono")
         }
-        // 時刻はホストの時計（秒）。サンプル番号に直して、タップと同じ欠落の判定に通す。
         recorder.push(mono, sampleTime: sb.presentationTimeStamp.seconds * Double(SCKCapture.SRC_RATE))
     }, onStop: { err in
         DispatchQueue.main.async {
@@ -713,7 +636,6 @@ func finish(_ code: Int32) -> Never {
     exit(code)
 }
 
-// 出力デバイスが替わるとタップのサンプルレートが変わることがある。変換器を作り直す。
 var rateAddr = addr(kAudioDevicePropertyNominalSampleRate)
 AudioObjectAddPropertyListenerBlock(tap.aggID, &rateAddr, writeQueue) { _, _ in
     recorder.setRate(tap.sampleRate)
@@ -721,7 +643,6 @@ AudioObjectAddPropertyListenerBlock(tap.aggID, &rateAddr, writeQueue) { _, _ in
 
 do {
     try tap.start { abl, time in
-        // IO スレッドでは mono に畳むだけにして、変換と書き込みは書き込み用のキューで行う。
         let mono = mixToMono(abl)
         let t = time.pointee.mSampleTime
         writeQueue.async {
@@ -737,8 +658,6 @@ do {
     die(error.localizedDescription, 3)
 }
 
-// バックグラウンドで起動されると SIGINT が無視の設定で渡されるので、
-// シグナルハンドラではなく DispatchSource で受ける（こちらは無視の設定でも届く）。
 var signalSources: [DispatchSourceSignal] = []
 for sig in [SIGINT, SIGTERM, SIGHUP] {
     signal(sig, SIG_IGN)

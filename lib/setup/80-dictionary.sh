@@ -1,8 +1,4 @@
 # 手順 8: 辞書の初期化（terms.tsv・tags.tsv・vocab.txt・vocab-ignore.txt）
-#   ユーザーデータ（${VN_USER_DATA}）にもリポジトリの data/ にも無いものだけ、data/*.example から作る。
-#   ある辞書には触らない。.example には架空の社名・人名が入っているので、terms / tags / vocab は
-#   例の行を「# 」でコメントにして写す（書き方の見本として残す。要約や文字起こしには効かない）。
-#   vocab-ignore.txt は一般語（クラウド・サーバー…）の一覧なので、そのまま写す。
 
 step_dictionary() {
   step_header "辞書"

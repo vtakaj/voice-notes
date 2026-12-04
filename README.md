@@ -31,6 +31,7 @@ English is the source of truth; every page has a Japanese twin, and the site has
 | [Install](https://vtakaj.github.io/voice-notes/install/) | From a brand-new Mac to your first note, and what to do when a step fails |
 | [Usage](https://vtakaj.github.io/voice-notes/usage/) | Speaker names, meeting titles, screenshots, dictionaries, running things by hand |
 | [Configuration](https://vtakaj.github.io/voice-notes/config/) | Every variable |
+| [Scripts](https://vtakaj.github.io/voice-notes/scripts/) | Every script, what it does, and its options |
 | [Architecture](https://vtakaj.github.io/voice-notes/architecture/) | The design, and why it is the way it is |
 | [Distribution design](https://vtakaj.github.io/voice-notes/distribution-design/) | Distribution, settings, templates, LLM switching, output shapes |
 

@@ -1,33 +1,12 @@
 #!/bin/bash
-# $NOTES_TRANSCRIPT_DIR/ の全文文字起こしを走査し、辞書に未登録の語を頻度順に提示する。
-# ここに出た語のうち「幻聴の定型句」を noise.tsv に、
-# 「誤認識する用語」を terms.tsv に、「誤認識ではない」と判断した語を
-# vocab-ignore.txt に足していくのがフィードバックの回し方。
-# 辞書はユーザーデータ（$VN_USER_DATA、既定 ~/.config/voice-notes/）に置く。
-# migrate 前でリポジトリの data/ にしか無いものはそちらを読む（vn_user_file）。
-#
-# 文字起こし本文は書き換えない（生の記録として残す）。用語の正規化は
-# 要約を作るときに terms.tsv で行う（lib/terms.py）。このスクリプトは
-# その terms.tsv を育てるための候補探しで、ファイルには何も書かない。
-#
-# 使い方:
-#   bin/suggest-corrections.sh              # 直近30日分
-#   bin/suggest-corrections.sh 7            # 直近7日分
-#   bin/suggest-corrections.sh 0            # 全期間
-#
-# 対象は $VAULT/$NOTES_TRANSCRIPT_DIR/*.md（ファイル名が YYYY-MM-DD_HHMM_会議名.md、
-# 本文は ``` で囲まれている）。日付はファイル名の先頭 10 文字で見る。
-# ファイル名が日付で始まらないときは、本文の [[YYYY-MM-DD]] リンクで補う。
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 vn_require_vault
-# 辞書のパス。読むのは見つかったもの、追記の案内に出すのは見つかったもの（無ければユーザーデータ側）。
 dict_path() { vn_user_file "$1" || echo "$VN_USER_DATA/$1"; }
 export SC_VOCAB="$(dict_path vocab.txt)"
 export SC_IGNORE="$(dict_path vocab-ignore.txt)"
 export SC_TERMS="$(dict_path terms.tsv)"
-# noise.tsv は出荷物（data/noise.tsv）とユーザー版の両方を読む。足すのはユーザー版（出荷物は直さない）
 export SC_NOISE_USER="$VN_USER_DATA/noise.tsv"
 export SC_NOISE_ALL="$DATA/noise.tsv"
 [ -f "$VN_USER_DATA/noise.tsv" ] && SC_NOISE_ALL="$SC_NOISE_ALL:$VN_USER_DATA/noise.tsv"

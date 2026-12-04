@@ -11,7 +11,6 @@
 #   obsidian … Obsidian の URI（obsidian://open?path=…）で開く。path= は絶対パスから vault を自動で
 #              割り出すので、vault 名を設定に持たなくてよい。ノートがまだ無い日は Obsidian が空のノートを作る。
 #   folder   … open で既定のアプリに開かせる。ノートがまだ無ければ、そのフォルダを Finder で開く。
-# 旧名の bin/open-daily-note.sh は、これを --today 付きで呼ぶだけのラッパとして残してある。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 
@@ -39,7 +38,6 @@ if [ -z "$VAULT" ] && [ -z "$FILE" ]; then
 fi
 
 daily_note() { printf '%s\n' "$VAULT/$NOTES_DAILY_DIR/${DAY:-$(date +%F)}.md"; }
-# last-note の中身が、実在する通常ファイルで、（symlink を解決した後も）$VAULT の下にあるか
 in_vault_file() {
   python3 -c '
 import os, sys
@@ -54,7 +52,6 @@ elif [ "$TODAY" = "1" ] && [ "$OUTPUT_LAYOUT" != "meeting" ]; then
 else
   NOTE=$(head -1 "$VN_CONFIG_DIR/last-note" 2>/dev/null || true)
   if [ -z "$NOTE" ] || ! in_vault_file "$NOTE"; then
-    # まだ何も書いていない・消えた・保存先を変えた、のどれか。見当違いのファイルは開かない
     osascript -e 'display notification "最後のノートが見つかりません" with title "🎙 録音メモ"' 2>/dev/null || true
     echo "最後のノートが見つかりません（${NOTE:-$VN_CONFIG_DIR/last-note が空か、ありません}）" >&2
     exit 1
@@ -62,11 +59,9 @@ else
 fi
 
 if [ "$OUTPUT_TARGET" = "folder" ]; then
-  # ノートがまだ無ければ、あるところまでフォルダを遡って開く
   WHAT="$NOTE"
   while [ ! -e "$WHAT" ] && [ "$WHAT" != "/" ] && [ "$WHAT" != "." ]; do WHAT=$(dirname "$WHAT"); done
 else
-  # URI に入れるのでパス中の空白や日本語をパーセントエンコードする
   ENC="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$NOTE")"
   WHAT="obsidian://open?path=$ENC"
 fi

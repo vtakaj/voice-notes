@@ -1,20 +1,4 @@
 #!/bin/bash
-# 過去の文字起こしノート（$VAULT/$NOTES_TRANSCRIPT_DIR/*.md）にタグを付け直す。
-# タグの辞書（tags.tsv）を育てたあと、遡って効かせるために使う。
-#
-#   bin/retag-notes.sh                    # プレビューのみ（ファイルは変更しない）
-#   bin/retag-notes.sh --apply            # 実際に書き換える（事前にバックアップを取る）
-#   bin/retag-notes.sh --no-llm           # キーワードだけで付ける（速い・毎回同じ結果）
-#   bin/retag-notes.sh 2026-11 efTIP      # ファイル名にこの文字列をすべて含むノートだけ
-#
-# タグは録音時と同じく要約から決める（lib/tags.py）。要約は日付ノート（$NOTES_DAILY_DIR/）にあるので、
-# ノート名へのリンク（[[名前]] か、OUTPUT_TARGET=folder の相対リンク）を手がかりに該当の節を探す。
-# OUTPUT_LAYOUT=meeting の会議ノート（$NOTES_MEETING_DIR/ の同じ名前のファイル）があれば、その本文を要約として使う。
-# 見つからなければタイトルだけで決める。
-# 書き換えるのはフロントマターの tags だけ。本文と、辞書に無い手書きのタグは残す。
-#
-# ※ LLM を使うと 1 件あたり数秒〜十数秒かかり、結果も実行のたびに少し変わる。
-#   プレビューと同じ結果で書き込みたいときは --no-llm を使う。
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"

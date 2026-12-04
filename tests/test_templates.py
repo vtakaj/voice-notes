@@ -41,7 +41,6 @@ SIMPLE_OK = '''タイトル: 備品の発注
 - 見積を依頼する（担当: 山田さん、期限: 金曜）
 '''
 
-
 class FrontmatterTest(EnvTestCase):
     def test_parse_lists_scalars_comments(self):
         meta, body = summarize.parse_frontmatter(
@@ -100,7 +99,7 @@ class FrontmatterTest(EnvTestCase):
     def test_missing_template(self):
         with self.assertRaises(summarize.TemplateError) as cm:
             summarize.load_template('nope')
-        self.assertIn('minutes', str(cm.exception))   # 使えるものを示す
+        self.assertIn('minutes', str(cm.exception))
 
     def test_check_problems(self):
         p = self.write('templates/bad.md', '---\nsections:\n  - A\ntask_table: Z\ntitle: maybe\n'
@@ -132,11 +131,9 @@ class FrontmatterTest(EnvTestCase):
         self.assertIn('minutes', [r[0] for r in rows])
         self.assertTrue(all(len(r) == 4 for r in rows))
 
-
 class ValidateTest(EnvTestCase):
     def setUp(self):
         super().setUp()
-        # 用語集（data/terms.tsv）の中身に左右されないようにする
         p = mock.patch.object(summarize.terms, 'find_leftovers', return_value=[])
         p.start()
         self.addCleanup(p.stop)
@@ -168,13 +165,11 @@ class ValidateTest(EnvTestCase):
 
     def test_simple_ok_and_follows_its_sections(self):
         self.assertEqual(summarize.validate(SIMPLE_OK, self.simple), [])
-        # minutes の節は simple では要求しない。逆に minutes の要約は simple の節が欠ける
         self.assertTrue(any('要点' in p for p in summarize.validate(MINUTES_OK, self.simple)))
         self.assertTrue(any('議題ごとの詳細' in p
                             for p in summarize.validate(SIMPLE_OK, self.minutes)))
 
     def test_simple_has_no_table_checks(self):
-        # task_table の無いテンプレートでは、箇条書きのやることや曖昧な担当を咎めない
         text = SIMPLE_OK.replace('山田さん', '関係者')
         self.assertEqual(summarize.validate(text, self.simple), [])
         self.assertEqual(summarize.task_table(text, self.simple), [])
@@ -199,7 +194,6 @@ class ValidateTest(EnvTestCase):
         self.addCleanup(summarize.use_template, self.minutes)
         out = summarize.sanitize('## 要点\n* 合意した。\n#### 要点の補足\nToDo\n- [ ] 見積を依頼する')
         self.assertEqual(out, '### 要点\n- 合意した。\n#### 要点の補足\n### ToDo\n- 見積を依頼する')
-
 
 class PromptTest(EnvTestCase):
     def setUp(self):
@@ -237,13 +231,11 @@ class PromptTest(EnvTestCase):
         self.assertIn('【用語集】\n- X\n\n文字起こし:\nx', p)
 
     def test_minutes_matches_old_prompt_layout(self):
-        # minutes.md は旧 data/summary-prompt.txt の本文 ＋ 末尾に ME と用語集（従来と同じ並び）
         self.write('profile.txt', read(os.path.join(summarize._ROOT, 'data', 'profiles',
                                                     'it-engineer.txt')))
         p = summarize.build_prompt(summarize.load_template('minutes'), 'x')
         self.assertIn('「自分」はソフトウェアエンジニアで', p)
         self.assertIn('行頭に「なし」とだけ書く。\n\n【自分の呼ばれ方】', p)
-
 
 class MainTest(EnvTestCase):
     """標準入出力の契約: stdin に文字起こし、stdout に本文、--title-file にタイトル。"""
@@ -271,7 +263,7 @@ class MainTest(EnvTestCase):
         self.assertNotIn('タイトル:', out)
         self.assertEqual(read(tf), '中継サーバー移行の段取り\n')
         kw = fake.generate.call_args.kwargs
-        self.assertIsNone(kw['num_ctx'])          # num_ctx の自動決定は ollama のときだけ
+        self.assertIsNone(kw['num_ctx'])
         self.assertEqual(kw['max_tokens'], summarize.API_MAX_TOKENS)
         self.assertEqual(fake.generate.call_count, 1)
 
@@ -300,8 +292,7 @@ class MainTest(EnvTestCase):
         out, fake = self.run_main(path, 'タイトル: 余計\n### 概要\n内容です。', tf)
         self.assertEqual(read(tf), '')
         self.assertEqual(out, '### 概要\n内容です。\n')
-        self.assertEqual(fake.generate.call_count, 1)   # タイトルの作り直しをしない
-
+        self.assertEqual(fake.generate.call_count, 1)
 
 if __name__ == '__main__':
     unittest.main()

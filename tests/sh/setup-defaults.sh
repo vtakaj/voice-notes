@@ -1,14 +1,4 @@
 #!/bin/bash
-# 初期設定ウィザード（lib/setup/main.sh）のテスト。bash tests/sh/setup-defaults.sh 単体で合否を出す（失敗があれば終了コード 1）。
-#   ・--defaults が対話なしで通り、ユーザー設定ファイルに VAULT OUTPUT_TARGET SYS_CAPTURE SUM_PROVIDER SUM_TEMPLATE が書かれること
-#   ・既存の値を既定にすること（2 回目の --defaults で値が変わらない）
-#   ・RAM に合わせたモデルの提案、Ollama が無ければ brew install --cask ollama、ollama pull
-#   ・試し録り（rec-tap --probe）が権限なしを返したときに、手作業の一覧へ載せること
-#   ・標準入力で答えたとき（anthropic を選び、API キーをキーチェーンへ。キーはファイルにも引数にも出さない）
-#   ・規程の確認に n と答えたら ollama に戻ること
-# brew / ollama / security / open / osascript / ffmpeg / SwitchAudioSource / rec-tap / llm.py / doctor は
-# すべてスタブ（呼ばれた引数を calls.log に書くだけ）。HOME と VN_CONFIG_DIR は一時ディレクトリ。
-#   KEEP=1 bash tests/sh/setup-defaults.sh   作業ディレクトリを消さずに残す
 SRC="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/../.." && pwd)"
 T=$(mktemp -d "${TMPDIR:-/tmp}/vn-setup.XXXXXX")
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "作業ディレクトリ: $T"; else command rm -rf "$T"; fi; }
@@ -21,10 +11,9 @@ eq() { if [ "$2" = "$3" ]; then ok "$1"; else ng "$1（期待 [$2] / 実際 [$3]
 has()   { if grep -qF -- "$3" "$2"; then ok "$1"; else ng "$1（「$3」が無い）"; fi; }
 hasnt() { if grep -qF -- "$3" "$2"; then ng "$1（「$3」がある）"; else ok "$1"; fi; }
 
-# --- スタブ ---
 S="$T/stubs"; mkdir -p "$S" "$T/keychain"
 CALLS="$T/calls.log"
-mkstub() { # 名前 本体
+mkstub() {
   printf '#!/bin/bash\necho "%s $*" >> "%s"\n%s\n' "$1" "$CALLS" "$2" > "$S/$1"
   chmod +x "$S/$1"
 }
@@ -45,7 +34,6 @@ mkstub ffmpeg 'cat >&2 <<EOT
 [AVFoundation indev @ 0x1] [2] USB マイク
 EOT
 exit 1'
-# キーチェーン: security -i（標準入力のコマンド）と find-generic-password を、$T/keychain/<account> で真似る
 cat > "$S/security" <<EOF
 #!/bin/bash
 echo "security \$1" >> "$CALLS"
@@ -66,7 +54,6 @@ esac
 exit 0
 EOF
 chmod +x "$S/security"
-# llm.py --ping のスタブ（引数を記録し、STUB_PING_RC で終わる）
 cat > "$S/llm.py" <<EOF
 import sys, os
 with open("$CALLS", "a") as f:
@@ -77,7 +64,6 @@ sys.exit(rc)
 EOF
 mkdir -p "$T/SwiftBar.app" "$T/home"
 
-# 使い方: wiz 設定ディレクトリ [VAR=値 …] -- ウィザードの引数…（標準入力はそのまま渡す）
 wiz() {
   local cfg="$1"; shift
   local envs=()
@@ -91,7 +77,6 @@ wiz() {
     VN_OBSIDIAN_JSON="$T/obsidian.json" VN_MEMSIZE=34359738368 VN_BH_WAIT=0 \
     ${envs[@]+"${envs[@]}"} /bin/bash "$SRC/lib/setup/main.sh" "$@"
 }
-# ユーザー設定ファイルの値（config-lib.sh の vn_config_get で読む）
 cget() { env -i HOME="$T/home" VN_CONFIG_DIR="$1" ROOT="$SRC" /bin/bash -c '. "$ROOT/lib/config-lib.sh"; vn_config_get "$1"' _ "$2"; }
 
 echo "[--defaults（初回）]"
@@ -169,12 +154,6 @@ wiz "$C3" -- --only nosuch < /dev/null > "$T/out3b.txt" 2>&1; eq "不明な手�
 echo "[標準入力で答える（vault を番号で選び、anthropic と API キー）]"
 C4="$T/cfg4"; : > "$CALLS"
 KEY="sk-ant-test-SECRET-1234567890"
-# 1 保存先: 1（vault）/ レイアウト: 2（meeting）/ フォルダ名: n
-# 2 マイク: 3（USB マイク）/ 相手の声: Enter（tap）
-# 3 業種: 1（一覧の先頭）/ 一文: Enter / 呼ばれ方: 山本、やまもん
-# 4 要約 AI: 2（anthropic）/ 規程: y / モデル: Enter / キー
-# 5 推敲: Enter / 6 テンプレート: Enter / 7 自動録音 n, Zoom y, 会議名 n, 話者分離 n
-# 9 SwiftBar 起動 n / ログイン項目 n
 printf '%s\n' 1 2 n  3 ''  1 '' '山本、やまもん'  2 y '' "$KEY"  '' ''  n y n n  n n \
   | wiz "$C4" VN_CLAUDE_SKILLS="$T/none" -- > "$T/out4.txt" 2>&1; rc=$?
 eq "終了コード 0" "0" "$rc"

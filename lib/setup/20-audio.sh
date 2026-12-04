@@ -1,6 +1,5 @@
 # 手順 2: マイク（MIC_NAME）と、相手の声（Mac が鳴らす音）の録り方（SYS_CAPTURE）
 
-# bin/rec-tap --probe を走らせ、終了コードを返す（0 録れた / 2 権限なし / 3 作れない / 4 プログラムが無い / 142 時間切れ）
 tap_probe() {
   local bin="$VN_REC_TAP"
   if [ ! -x "$bin" ] && [ "$bin" = "$ROOT/bin/rec-tap" ] && [ -f "$LIB/rec-tap.swift" ] && have swiftc; then
@@ -17,14 +16,12 @@ tap_probe() {
   return "${PIPESTATUS[0]}"
 }
 
-# BlackHole 入りの複数出力装置の名前（無ければ空）
 multi_output_name() {
   have "$VN_SWITCH_AUDIO" || return 1
   "$VN_SWITCH_AUDIO" -a -t output 2>/dev/null | grep -F BlackHole \
     | grep -vE '^[[:space:]]*BlackHole [0-9]+ch[[:space:]]*$' | head -1 | sed 's/^[[:space:]]*//'
 }
 
-# Audio MIDI 設定で複数出力装置を作る手順
 show_multi_output_steps() {
   note "Audio MIDI 設定で「複数出力装置」を作ってください:"
   note "  1. Finder > アプリケーション > ユーティリティ > Audio MIDI 設定 を開く"
@@ -34,7 +31,6 @@ show_multi_output_steps() {
   note "  5. 名前を「Mac と BlackHole」にする（録音中だけ、この装置に自動で切り替えます）"
 }
 
-# SYS_CAPTURE=blackhole の準備。100 を返したらウィザードを止める（再起動が要る）
 setup_blackhole() {
   local i multi
   if ! audio_inputs | grep -qF "$SYS_NAME"; then
@@ -94,7 +90,6 @@ step_audio() {
   step_header "マイクと、相手の声の録り方"
   local devs mics=() items=() def=1 i=1 d rc
   devs="$(audio_inputs)"
-  # --- マイク ---
   if [ -z "$devs" ]; then
     warn "入力デバイスの一覧を取れませんでした（ffmpeg が無いか、マイクの一覧を読めません）"
     note "マイクは「自動（内蔵マイク）」のままにします。変えるときは voice-notes config set MIC_NAME \"名前\""
@@ -120,7 +115,6 @@ EOF
     fi
   fi
 
-  # --- 相手の声 ---
   echo
   say "相手の声（Teams などで Mac が鳴らす音）の録り方:"
   case "$SYS_CAPTURE" in blackhole) def=2 ;; off) def=3 ;; *) def=1 ;; esac
