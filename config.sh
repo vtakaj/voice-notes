@@ -1,4 +1,3 @@
-# 置き場所・使う機器・使うモデルをまとめて決める。
 
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 

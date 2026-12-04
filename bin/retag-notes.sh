@@ -25,13 +25,13 @@ def find_summary(name):
     if os.path.exists(mt):
         s = open(mt, encoding='utf-8').read()
         if s.startswith('---\n') and '\n---\n' in s[4:]:
-            s = s[4:].split('\n---\n', 1)[1]          # フロントマターを外す
+            s = s[4:].split('\n---\n', 1)[1]
         return s
     path = os.path.join(NOTES, name[:10] + '.md')
     if not os.path.exists(path):
         return ''
-    enc = name.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29')  # lib/write-notes.sh と同じ
-    links = (f'[[{name}]]', f'{TR_NAME}/{enc}.md)', f'{TR_NAME}/{name}.md)')   # obsidian / folder のリンク
+    enc = name.replace('%', '%25').replace(' ', '%20').replace('(', '%28').replace(')', '%29')
+    links = (f'[[{name}]]', f'{TR_NAME}/{enc}.md)', f'{TR_NAME}/{name}.md)')
     for sec in re.split(r'^(?=## )', open(path, encoding='utf-8').read(), flags=re.M):
         if any(l in sec for l in links):
             return sec.split('\n', 1)[1] if '\n' in sec else ''
@@ -39,7 +39,6 @@ def find_summary(name):
 
 
 stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-# ドット始まりにして Obsidian の一覧に出さない
 bk = os.path.join(VAULT, f'.transcripts_backup_{stamp}')
 
 changed = total = no_summary = 0

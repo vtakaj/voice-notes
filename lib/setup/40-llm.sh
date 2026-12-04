@@ -1,4 +1,3 @@
-# 手順 4: 要約 AI（SUM_PROVIDER・SUM_MODEL・SUM_BASE_URL、API キーはキーチェーン）
 
 llm_ping() {
   local out rc

@@ -1,4 +1,3 @@
-# voice-notes migrate [--dry-run] … リポジトリの data/ に置いていたユーザー辞書を $VN_USER_DATA へ移す。
 #   作者の環境（data/ に辞書を置いていた頃）を新しい置き場所に合わせるためのもの。
 #   移した後は data/ に残さない（data/ は出荷物だけにする）。コピーして cmp で一致を確かめてから元を消す。
 #   移し先に同じ名前のファイルが既にあれば、それを <名前>.bak に退避してから移す（.bak も既にあれば日時を付ける）。
@@ -8,7 +7,7 @@ DRY=0
 case "${1:-}" in
   '') ;;
   -n|--dry-run) DRY=1 ;;
-  -h|--help) sed -n '2,7p' "$LIB/cli/migrate.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '1,5p' "$LIB/cli/migrate.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "使い方: voice-notes migrate [--dry-run]" >&2; exit 2 ;;
 esac
 

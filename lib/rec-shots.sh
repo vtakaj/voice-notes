@@ -20,7 +20,7 @@ if [ ! -x "$WIN_BIN" ] || [ "$WIN_SRC" -nt "$WIN_BIN" ]; then
   if swiftc -O -o "$WIN_BIN.tmp" "$WIN_SRC" >/tmp/rec-winlist-build.log 2>&1 && mv "$WIN_BIN.tmp" "$WIN_BIN"; then
     log "  完了: $WIN_BIN"
   else
-    rm -f "$WIN_BIN.tmp"
+    command rm -f "$WIN_BIN.tmp"
     log "⚠ ビルドに失敗（/tmp/rec-winlist-build.log）。ウィンドウは探せないので SHOT_TARGET=screen として動く"
     case "$SHOT_TARGET" in meeting|front) SHOT_TARGET=screen ;; esac
   fi
@@ -34,8 +34,8 @@ fi
 mkdir -p "$SHOTS_DIR"
 echo $$ > "$SHOTS_PID"
 cleanup() {
-  [ "$(cat "$SHOTS_PID" 2>/dev/null)" = "$$" ] && rm -f "$SHOTS_PID"
-  rm -f "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png" "/tmp/rec-shots-started-$REC_ID"
+  [ "$(cat "$SHOTS_PID" 2>/dev/null)" = "$$" ] && command rm -f "$SHOTS_PID"
+  command rm -f "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png" "/tmp/rec-shots-started-$REC_ID"
 }
 trap cleanup EXIT
 
@@ -96,7 +96,7 @@ crop_menubar() {
      && [ -s "$1.crop.png" ]; then
     mv -f "$1.crop.png" "$1"
   else
-    rm -f "$1.crop.png"
+    command rm -f "$1.crop.png"
   fi
 }
 
@@ -163,7 +163,7 @@ if [ "$TEST" != "0" ]; then
 else
   log "===== 監視開始 $REC_ID 対象=$SHOT_TARGET 間隔=${INTERVAL}s 類似度=$SHOT_SIMILAR 上限=$SHOT_MAX ====="
 fi
-rm -f "$SHOT_NOW_FLAG"
+command rm -f "$SHOT_NOW_FLAG"
 LAST=""
 N_AUTO=0; MAX_WARNED=0; NO_WIN_LOGGED=0
 tick=0
@@ -174,12 +174,12 @@ while recording; do
   else
     sleep 1; tick=$((tick + 1))
     manual=0; auto=0
-    if [ -f "$SHOT_NOW_FLAG" ]; then rm -f "$SHOT_NOW_FLAG"; manual=1; fi
+    if [ -f "$SHOT_NOW_FLAG" ]; then command rm -f "$SHOT_NOW_FLAG"; manual=1; fi
     if [ "$INTERVAL" -gt 0 ] 2>/dev/null && { [ "$tick" -eq 10 ] || [ $((tick % INTERVAL)) -eq 0 ]; }; then auto=1; fi
     [ "$manual" -eq 1 ] || [ "$auto" -eq 1 ] || continue
   fi
   now=$(date +%s); el=$((now - START_EPOCH)); [ "$el" -lt 0 ] && el=0
-  CAP="$SHOTS_DIR/cap-tmp.png"; rm -f "$CAP"
+  CAP="$SHOTS_DIR/cap-tmp.png"; command rm -f "$CAP"
 
   if [ "$manual" -eq 1 ]; then
     if capture "$CAP" screen; then
@@ -208,7 +208,7 @@ while recording; do
   if [ -n "$LAST" ] && [ -f "$LAST" ]; then
     sim=$(similarity "$LAST" "$CAP")
     if [ -n "$sim" ] && awk "BEGIN{exit !($sim >= $SHOT_SIMILAR)}"; then
-      rm -f "$CAP"; continue
+      command rm -f "$CAP"; continue
     fi
   else
     sim="-"

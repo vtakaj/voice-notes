@@ -344,7 +344,7 @@ temporary directory, so they run in a sandbox and never touch `~/.config` or the
 | `sh/docs-i18n-sync.sh` | every document has its Japanese twin and the pair is recorded |
 | `sh/install-dry-run.sh` | `install.sh --dry-run` plans without acting; the version/CLT/Homebrew gates; symlinks are idempotent; `uninstall.sh` removes only this repository's links |
 | `sh/install-swiftbar-menu.sh` | the plugin's output keeps SwiftBar's line format and starts no Python every 2 seconds |
-| `sh/lint-conventions.sh` | this repository's own four conventions (see section 17 of the distribution design) |
+| `sh/lint-conventions.sh` | this repository's own conventions: BSD `sed -i`, `NOTES_*_DIR`, no author-specific values, the `/tmp` baseline, no comments in the source, the `--help` header ranges, `command rm`, and ruff when it is installed (sections 17 and 24 of the distribution design) |
 | `sh/rec-tap-build.sh` | `lib/rec-tap.swift` builds and prints its usage. It never touches the Core Audio HAL, so it runs in a sandbox |
 | `sh/setup-defaults.sh` | the wizard with `--defaults` and with answers on stdin; every external command is stubbed |
 | `sh/write-notes.sh` | all four `OUTPUT_TARGET` × `OUTPUT_LAYOUT` combinations, compared byte for byte against the output from before the code was split out |

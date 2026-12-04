@@ -1,4 +1,3 @@
-# voice-notes profiles … 業種・役割のプリセット（data/profiles/*.txt）
 #   voice-notes profiles list [--names]   一覧（--names は名前だけを 1 行ずつ）
 #   voice-notes profiles show NAME        中身を出す
 #   voice-notes profiles use NAME         PROFILE_FILE（既定 ~/.config/voice-notes/profile.txt）に写す。
@@ -60,7 +59,7 @@ case "$sub" in
     echo "写しました: ${dst}（元: ${p}）"
     echo "自分の仕事に合わせて書き足すと、要約の言葉選びが良くなります: ${EDITOR:-vi} \"$dst\"" ;;
   -h|--help|help)
-    sed -n '2,7p' "$LIB/cli/profiles.sh" | sed 's/^# \{0,1\}//' ;;
+    sed -n '1,5p' "$LIB/cli/profiles.sh" | sed 's/^# \{0,1\}//' ;;
   *)
     echo "不明なサブコマンド: profiles ${sub}（list / show / use）" >&2; exit 2 ;;
 esac

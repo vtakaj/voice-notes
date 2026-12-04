@@ -1,4 +1,3 @@
-# 手順 1: ノートの保存先（VAULT・OUTPUT_TARGET・OUTPUT_LAYOUT・NOTES_*_DIR）
 
 obsidian_vaults() {
   [ -f "$VN_OBSIDIAN_JSON" ] || return 0

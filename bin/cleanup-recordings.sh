@@ -76,10 +76,10 @@ for f in "$REC_DIR"/*.wav; do
   [ "$rec" -lt "$limit" ] || continue
   size=$(stat -f %z "$f" 2>/dev/null || echo 0)
   if [ "$DRY" -eq 0 ]; then
-    rm -f "$f" || { log "失敗 $name を消せませんでした"; continue; }
-    rm -f "$REC_DIR/${id}_out.txt"
-    rm -f "$REC_DIR/${id}_title.txt"
-    [ -d "$REC_DIR/${id}_shots" ] && rm -rf "$REC_DIR/${id}_shots"
+    command rm -f "$f" || { log "失敗 $name を消せませんでした"; continue; }
+    command rm -f "$REC_DIR/${id}_out.txt"
+    command rm -f "$REC_DIR/${id}_title.txt"
+    [ -d "$REC_DIR/${id}_shots" ] && command rm -rf "$REC_DIR/${id}_shots"
   fi
   log "削除 $name $(mb "$size")（${why}）"
   n_del=$((n_del + 1)); b_del=$((b_del + size))

@@ -13,12 +13,12 @@ SINCE = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--since=
 VAULT = os.environ['VAULT']
 TR_DIR = os.path.join(VAULT, os.environ['NOTES_TRANSCRIPT_DIR'])
 
-BACK = 35        # whisper の 1 セグメントは最長 30 秒。相手の長い文の後半が漏れた場合に届くように
+BACK = 35
 FWD = 10
-THRESHOLD = 0.6  # 「自分」の行の 2 文字の並びのうち、相手側にもある割合がこれ以上なら漏れ込み
-MIN_CHARS = 6    # これより短い行は判定しない（相づちと区別できない）
-KEEP = 8         # 漏れ込みと判定した行でも、相手側に無い部分がこの文字数以上続けば残す
-LEAK_MIN = 0.3   # 漏れ込みと判定した行がこの割合に満たないノートは、スピーカーの会議ではないとみて触らない
+THRESHOLD = 0.6
+MIN_CHARS = 6
+KEEP = 8
+LEAK_MIN = 0.3
 
 LINE = re.compile(r'^\[(\d+):(\d\d) (自分|相手)\] (.*)$')
 PUNCT = ' 　、。,.!?！？'
@@ -31,7 +31,7 @@ def bigrams(t):
 
 def judge(text, theirs):
     """(残す本文 or None, 一致率) を返す。本文が元と同じなら手を付けない。"""
-    idx = [i for i, c in enumerate(text) if c not in PUNCT]   # 句読点を除いた各文字の、元の位置
+    idx = [i for i, c in enumerate(text) if c not in PUNCT]
     t = ''.join(text[i] for i in idx)
     if len(t) < MIN_CHARS:
         return text, 0.0
@@ -39,7 +39,6 @@ def judge(text, theirs):
     rate = sum(hit) / len(hit)
     if rate < THRESHOLD:
         return text, rate
-    # 相手側に無い文字の連なりを拾う（前後どちらの 2 文字組も相手側に無い文字）
     free = [not (hit[i] if i < len(hit) else False) and not (hit[i - 1] if i > 0 else False)
             for i in range(len(t))]
     pieces, i = [], 0
@@ -59,7 +58,7 @@ def judge(text, theirs):
 def fix(s):
     """ノート全文を受け取り、(直した全文, 統計, 表示用の記録) を返す。"""
     lines = s.split('\n')
-    rows = []                                 # (行番号, 秒, 話者, 本文)
+    rows = []
     for n, ln in enumerate(lines):
         m = LINE.match(ln)
         if m:
@@ -93,7 +92,6 @@ def fix(s):
 
 
 stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-# ドット始まりにして Obsidian の一覧に出さない
 bk = os.path.join(VAULT, f'.transcripts_backup_{stamp}')
 
 total = changed = few = 0
@@ -110,7 +108,7 @@ for f in sorted(glob.glob(os.path.join(TR_DIR, '*.md'))):
         few += 1
         continue
     changed += 1
-    label = name if SHOW else name[:15]      # 既定では題名を出さない（一覧が長くなるため）
+    label = name if SHOW else name[:15]
     print(f'  {label}: 自分 {st["me"]}行 → 削除 {st["drop"]} / 一部 {st["trim"]} / '
           f'そのまま {st["me"] - st["drop"] - st["trim"]}  （自分の文字数 {st["before"]} → {st["after"]}）')
     if SHOW:

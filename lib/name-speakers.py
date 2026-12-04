@@ -236,7 +236,7 @@ def main():
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False)
         os.replace(tmp, path)
-    print(f'書き込み完了' + (f'（退避先: {backup}）' if os.path.isdir(backup) else ''))
+    print('書き込み完了' + (f'（退避先: {backup}）' if os.path.isdir(backup) else ''))
 
 if __name__ == '__main__':
     main()
