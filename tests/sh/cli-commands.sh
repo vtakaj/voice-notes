@@ -40,6 +40,7 @@ eq "ウィザードがあれば引数ごと渡す" "wizard --defaults" "$(vn -- 
 command rm -rf "$R/lib/setup"
 
 echo "[config set / get / unset]"
+# shellcheck disable=SC2088  # literal な ~ を保存して get で展開されることを見る試験なので、ここで展開してはいけない
 out="$(vn -- config set VAULT '~/notes')"; eq "set は 0" "0" "$?"
 eq "set でファイルを作る（0600）" "600" "$(stat -f %Lp "$C/config.sh" 2>/dev/null)"
 eq "get は展開した値" "$H/notes" "$(vn -- config get VAULT)"
@@ -127,7 +128,7 @@ eq "migrate 後: VOICES_FILE はユーザーデータ側" "$C/voices.json" \
    "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VOICES_FILE"')"
 echo "2 回目の terms" > "$R/data/terms.tsv"
 vn -- migrate >/dev/null
-[ -n "$(ls "$C" | grep '^terms\.tsv\.bak\.')" ] && ok ".bak が既にあれば日時を付けて退避" || ng ".bak が既にあれば日時を付けて退避"
+[ -n "$(find "$C" -mindepth 1 -maxdepth 1 -name 'terms.tsv.bak.*' -print -quit)" ] && ok ".bak が既にあれば日時を付けて退避" || ng ".bak が既にあれば日時を付けて退避"
 eq "既にある profile.txt は上書きしない" "「自分」はソフトウェアエンジニア。" "$(cat "$C/profile.txt")"
 out="$(vn -- migrate)"; contains "移すものが無ければそう言う" "移すものはありません" "$out"
 

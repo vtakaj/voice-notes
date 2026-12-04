@@ -76,6 +76,7 @@ ask_yn() {
   done
 }
 
+# shellcheck disable=SC2034  # CHOICE はこの関数の返り値。読むのは source される lib/setup/[0-9][0-9]-*.sh の側
 choose() {
   local def="$1" i n tries=0; shift
   n=$#
@@ -153,6 +154,7 @@ audio_inputs() {
     | sed -n '/audio devices/,$p' | grep -E '\] \[[0-9]+\] ' | sed -E 's/.*\] \[[0-9]+\] //'
 }
 
+# shellcheck disable=SC2088  # 入力に literal で入っている ~ を展開する関数なので、照合する形は展開してはいけない
 expand_path() {
   case "$1" in
     '~') printf '%s\n' "$HOME" ;;
@@ -161,6 +163,7 @@ expand_path() {
   esac
 }
 
+# shellcheck disable=SC2088  # 画面に出すために $HOME を literal な ~ に縮める関数なので、展開してはいけない
 short_path() {
   case "$1" in
     "$HOME") printf '~\n' ;;

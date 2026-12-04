@@ -18,6 +18,7 @@ _vn_valid_key() {
 
 _vn_expand() {
   _VN_EXP="$1"
+  # shellcheck disable=SC2088  # 設定ファイルに literal で入っている ~ を展開する関数なので、照合する形は展開してはいけない
   case "$_VN_EXP" in
     '~')   _VN_EXP="$HOME" ;;
     '~/'*) _VN_EXP="$HOME/${_VN_EXP#\~/}" ;;
@@ -87,12 +88,14 @@ vn_config_load() {
 
 VN_ENV_KEEP="${VN_ENV_KEEP:-PATH HOME ROOT DATA LIB VN_CONFIG_DIR VN_USER_DATA}"
 vn_env_strip_names() {
-  local f k keys
+  local f k keys files
   _VN_STRIP=""
   [ -f "$ROOT/config.sh" ] || return 0
   f="$(vn_config_path)"
+  files=("$ROOT/config.sh")
+  [ -f "$f" ] && files+=("$f")
   keys="$(/usr/bin/sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p' \
-            "$ROOT/config.sh" $([ -f "$f" ] && printf '%s' "$f") 2>/dev/null | /usr/bin/sort -u)"
+            "${files[@]}" 2>/dev/null | /usr/bin/sort -u)"
   for k in $keys; do
     case " $VN_ENV_KEEP " in *" $k "*) continue ;; esac
     [ -n "${!k+x}" ] || continue

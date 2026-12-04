@@ -4,9 +4,9 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
 vn_require_vault
 dict_path() { vn_user_file "$1" || echo "$VN_USER_DATA/$1"; }
-export SC_VOCAB="$(dict_path vocab.txt)"
-export SC_IGNORE="$(dict_path vocab-ignore.txt)"
-export SC_TERMS="$(dict_path terms.tsv)"
+SC_VOCAB="$(dict_path vocab.txt)"; export SC_VOCAB
+SC_IGNORE="$(dict_path vocab-ignore.txt)"; export SC_IGNORE
+SC_TERMS="$(dict_path terms.tsv)"; export SC_TERMS
 export SC_NOISE_USER="$VN_USER_DATA/noise.tsv"
 export SC_NOISE_ALL="$DATA/noise.tsv"
 [ -f "$VN_USER_DATA/noise.tsv" ] && SC_NOISE_ALL="$SC_NOISE_ALL:$VN_USER_DATA/noise.tsv"

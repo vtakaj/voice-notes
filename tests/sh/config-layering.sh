@@ -77,6 +77,7 @@ user_cfg 'VAULT=~/notes' 'REC_DIR="$HOME/rec"' 'SHOT_NATIVE_DIR=${HOME}/shots' "
 eq "先頭の ~ を展開" "$H/notes" "$(val -- 'echo "$VAULT"')"
 eq "\"…\" の中の \$HOME を展開" "$H/rec" "$(val -- 'echo "$REC_DIR"')"
 eq "\${HOME} を展開" "$H/shots" "$(val -- 'echo "$SHOT_NATIVE_DIR"')"
+# shellcheck disable=SC2088  # '…' の中は展開されないことを見る試験なので、期待値の ~ は literal のまま
 eq "'…' はそのまま" "~/lit \$HOME" "$(val -- 'echo "$SYS_NAME"')"
 eq "途中の ~ は展開しない" "a~b" "$(val -- 'echo "$NOTES_DAILY_DIR"')"
 eq "\$HOME 以外の変数は展開しない" "\$OTHER/x" "$(val OTHER=zzz -- 'echo "$SUM_TEMPLATE"')"

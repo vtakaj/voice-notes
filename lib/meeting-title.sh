@@ -61,7 +61,7 @@ strip_prefix() {
 }
 
 pick() {
-  local mark title name first n=0 best="" best_mark=""
+  local mark title name first n=0
   local names=() marks=()
   while IFS=$'\t' read -r mark title; do
     [ -n "$title" ] || continue

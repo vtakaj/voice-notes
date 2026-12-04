@@ -101,7 +101,7 @@ snapshot() {
 
 mic_state() {
   local present="不明"
-  # shellcheck disable=SC1090
+  # shellcheck source=/dev/null  # bin/mic-watch.sh が実行時に書く状態ファイルなので静的には追えない
   [ -f "$MIC_WATCH_STATE" ] && . "$MIC_WATCH_STATE" 2>/dev/null
   echo "マイク使用(present)=$present"
 }

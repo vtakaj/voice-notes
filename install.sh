@@ -93,15 +93,14 @@ if [ -z "$BREW" ] || ! command -v "$BREW" >/dev/null 2>&1; then
   exit 1
 fi
 note "✅ $BREW"
-case ":$PATH:" in *":$(dirname "$BREW"):"*) ;; *) export PATH="$(dirname "$BREW"):$PATH" ;; esac
+BREW_DIR="$(dirname "$BREW")"
+case ":$PATH:" in *":$BREW_DIR:"*) ;; *) export PATH="$BREW_DIR:$PATH" ;; esac
 
 step "4/9 リポジトリ"
 SELF="${BASH_SOURCE[0]:-}"
 SELF_DIR=""
 [ -n "$SELF" ] && [ -f "$SELF" ] && SELF_DIR="$(cd "$(dirname "$SELF")" && pwd -P)"
-IN_PLACE=0
 if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/bin/voice-notes" ] && [ -e "$SELF_DIR/.git" ]; then
-  IN_PLACE=1
   VN_HOME="$SELF_DIR"
   note "✅ この clone を使います: ${VN_HOME}（更新は voice-notes update）"
 else
@@ -186,6 +185,7 @@ case ":$PATH:" in
 esac
 
 PLUGIN_DIR="$("$VN_DEFAULTS" read "$SWIFTBAR_DOMAIN" PluginDirectory 2>/dev/null)"
+# shellcheck disable=SC2088  # SwiftBar が保存した literal な ~ を展開する側なので、照合する形は展開してはいけない
 case "$PLUGIN_DIR" in '~') PLUGIN_DIR="$HOME" ;; '~/'*) PLUGIN_DIR="$HOME/${PLUGIN_DIR#\~/}" ;; esac
 if [ -z "$PLUGIN_DIR" ]; then
   PLUGIN_DIR="$SWIFTBAR_DEFAULT_PLUGINS"

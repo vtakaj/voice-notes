@@ -435,7 +435,7 @@ What was blank in this repository was static analysis and CI, so only those were
   A change to `docs/**` or `README.md` alone does not trigger them.
   For shellcheck **only errors are a gate**; warnings and below are shown for reference with `continue-on-error`
   (it had never been run against this repository and the count was unknown, so making it a gate would have started CI off red).
-  Raise it to `-S warning` once the count is cleared.
+  Raise it to `-S warning` once the count is cleared — **done on 2026-12-04; see section 20**.
 - `tests/sh/lint-conventions.sh` — four rules of this repository's own that shellcheck does not look at.
   The BSD form of `sed -i` (section 9), building note folder names from `NOTES_*_DIR` (section 4),
   keeping author-specific values out of what is distributed (section 1.2), and not adding more hardcoded `/tmp`.
@@ -448,9 +448,8 @@ What was blank in this repository was static analysis and CI, so only those were
 
 Verified on 2026-12-04, once it was pushed: `lint`, `test` and `docs` all pass on GitHub, and the `test` job
 needs nothing from Homebrew on the macOS runner. Two things stayed open. `rec-tap-build.sh` is still excluded,
-so whether the runner can build the tap is **unverified**. And `shellcheck` measures 28 warnings and below
-across 19 files, 8 of them tests — the count the gate was waiting on, to be cleared before raising it
-to `-S warning`.
+so whether the runner can build the tap is **unverified**. And `shellcheck` measured 28 warnings and below
+across 19 files, 8 of them tests — the count the gate was waiting on, cleared the same day in section 20.
 
 The ideas not taken were parallel agents (overkill for one person and 10,600 lines), banning comments (this repository deliberately uses Japanese comments as its explanation — **reversed on 2026-12-04; see section 19**), and a plugin manifest hierarchy (this is not a place where third parties ship extensions).
 
@@ -509,3 +508,38 @@ Verified afterwards: `bash -n` on every shell file, `py_compile` on every Python
 files, `tests/run.sh` 12/12 green (the byte-for-byte note comparison included), and `shellcheck -S error` clean.
 
 Files that are configuration rather than source — `.gitignore` and the `Brewfile`s — kept their comments.
+
+## 20. Raising the shellcheck gate to `-S warning` (2026-12-04)
+
+Section 17 gated CI on `shellcheck -S error` only, because the warning count had never been measured and a
+red CI from the first run would have taught everyone to ignore it. The count turned out to be 28 across 19
+files. All 28 are gone and the gate is now `-S warning`, so a new one fails the `lint` job.
+
+**What the 28 were, and what each became.** Two thirds were the same two false positives; the rest were real.
+
+| Finding | Count | What was done |
+|---|---|---|
+| SC2088 tilde does not expand in quotes | 8 | Directive. Every one is code that stores, matches or prints a *literal* `~` — `expand_path`, `short_path`, `_vn_expand`, the SwiftBar plugin directory, and the tests that check a `~` survives a round trip. Expanding them would break the feature |
+| SC2034 variable appears unused | 7 | Three were dead and deleted (`IN_PLACE` in `install.sh`, `best`/`best_mark` in `meeting-title.sh`, `i` in `10-output.sh`, `apps` in the SwiftBar plugin). Two needed a directive: `CHOICE` is `choose`'s return value, read by the sourced `lib/setup/[0-9][0-9]-*.sh`, and `SILENT_mic` is set through `eval "SILENT_$KEY=1"` |
+| SC2155 declare and assign separately | 5 | Split, so `set -e` can see the command's exit status. In `install.sh` the fix also removed a duplicate `dirname "$BREW"` |
+| SC2010 `ls \| grep` | 3 | Replaced with `find -mindepth 1 -maxdepth 1`, in the three test assertions that counted or looked for files |
+| SC1090 cannot follow non-constant source | 3 | `# shellcheck source=/dev/null`. All three source a state file that only exists at run time |
+| SC2046 quote to prevent word splitting | 1 | **A real bug.** See below |
+| SC2209 use `var=$(command)` | 1 | `PRESET=env` quoted to `PRESET='env'`; it is the string, not the `env` command |
+
+**The one real bug.** `vn_env_strip_names` in `lib/config-lib.sh` built `sed`'s argument list as
+`"$ROOT/config.sh" $([ -f "$f" ] && printf '%s' "$f")`, relying on word splitting to add the user's config
+file only when it exists. With a space anywhere in `VN_CONFIG_DIR` the filename split into two arguments,
+`sed` failed, and `2>/dev/null` swallowed the error, so the user's own keys were silently missed. It now
+builds an array. Measured both ways with a directory named `space dir`: the old code reported the key as
+absent, the new code finds it. The default `~/.config/voice-notes` has no space, so this only ever bit a
+user whose home or config path had one.
+
+**`info` and below is not a gate** and is unlikely to become one: 118 findings, of which 72 are SC2016
+(`'…'` does not expand — correct in the summarizing prompts and in tests that compare literal text) and 31
+are SC2015 (`A && B || C` is not if-then-else — the shape every test assertion in this repository uses).
+The `lint` job still prints them with `continue-on-error`.
+
+**A directive is now the only way past the gate**, which makes the suppressions worth keeping honest. There
+are 16, each with its reason on the same line; `grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' .`
+lists them. One pre-existing bare `disable=SC1090` in `bin/teams-windows.sh` was given a reason while here.

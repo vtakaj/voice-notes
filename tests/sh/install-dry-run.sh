@@ -108,7 +108,7 @@ has "残っている手作業を出す（ウィザードを飛ばしたとき）
 inst "$C/install.sh" -- --no-setup > "$T/real2.txt" 2>&1; rc=$?
 eq "2 回目も終了コード 0" "0" "$rc"
 has "2 回目は symlink を張り直さない" "$T/real2.txt" "$T/home/.local/bin/voice-notes（済み）"
-eq "プラグインは 1 つだけ" "1" "$(ls "$T/home/.config/swiftbar/plugins" | grep -c .)"
+eq "プラグインは 1 つだけ" "1" "$(find "$T/home/.config/swiftbar/plugins" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 command rm -f "$T/home/.config/swiftbar/plugins/recording.2s.sh"
 ln -s "$C/swiftbar/recording.2s.sh" "$T/home/.config/swiftbar/plugins/voice.2s.sh"
 inst "$C/install.sh" -- --no-setup > "$T/real3.txt" 2>&1

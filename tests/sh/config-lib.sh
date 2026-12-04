@@ -24,6 +24,7 @@ F="$T/cfg/config.sh"
 echo "[vn_config_path / set / get / unset]"
 eq "vn_config_path" "$F" "$(vn_config_path)"
 vn_config_get VAULT >/dev/null 2>&1; eq "ファイルが無ければ get は 1" "1" "$?"
+# shellcheck disable=SC2088  # literal な ~ を保存して get で展開されることを見る試験なので、ここで展開してはいけない
 vn_config_set VAULT '~/notes'
 check "set でファイルを作る" [ -f "$F" ]
 eq "新しく作ったファイルは 0600" "600" "$(stat -f %Lp "$F")"
@@ -54,11 +55,11 @@ vn_config_get TAG_MAX >/dev/null; eq "消した KEY の get は 1" "1" "$?"
 vn_config_unset NOT_THERE; eq "無い KEY の unset は 0" "0" "$?"
 vn_config_set 'BAD-KEY' x 2>/dev/null; eq "変数名でない KEY は 2" "2" "$?"
 vn_config_set '1ABC' x 2>/dev/null; eq "数字で始まる KEY は 2" "2" "$?"
-check "一時ファイルを残さない" [ -z "$(ls -A "$T/cfg" | grep '^\.config\.sh\.')" ]
+check "一時ファイルを残さない" [ -z "$(find "$T/cfg" -mindepth 1 -maxdepth 1 -name '.config.sh.*' -print -quit)" ]
 
 echo "[vn_config_load]"
 printf '%s\n' 'LOADED_A=1' 'LOADED_B=~/b' 'PRESET=file' > "$F"
-unset LOADED_A LOADED_B; PRESET=env
+unset LOADED_A LOADED_B; PRESET='env'
 vn_config_load
 eq "未設定の変数に入る" "1" "$LOADED_A"
 eq "~ を展開する" "$HOME/b" "$LOADED_B"

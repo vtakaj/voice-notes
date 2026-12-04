@@ -2,7 +2,7 @@
 set -e
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 . "$ROOT/config.sh"
-export WP_VOCAB="$(vn_user_file vocab.txt || echo "$VN_USER_DATA/vocab.txt")"
+WP_VOCAB="$(vn_user_file vocab.txt || echo "$VN_USER_DATA/vocab.txt")"; export WP_VOCAB
 export WP_OUT="$VN_USER_DATA/whisper-prompt.txt"
 mkdir -p "$VN_USER_DATA"
 exec python3 - "$@" <<'PY'

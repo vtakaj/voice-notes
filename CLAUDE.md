@@ -26,7 +26,7 @@ git config core.hooksPath hooks          # once per clone, to enable the pre-com
 |---|---|
 | `tests/run.sh` | `.github/workflows/test.yml`, the `test` job (macOS) |
 | `tests/sh/lint-conventions.sh` | the same workflow, the `lint` job (ubuntu) |
-| `shellcheck -s bash -S error` | the same job. Warnings and below are shown but do not fail |
+| `shellcheck -s bash -S warning` | the same job. `info` and below are shown but do not fail |
 | `mkdocs build --strict` | `.github/workflows/docs.yml`. A dead link or a missing anchor fails it |
 | `tools/docs-sync.sh` | `hooks/pre-commit`, and `tests/sh/docs-i18n-sync.sh` inside `tests/run.sh` |
 
@@ -45,10 +45,16 @@ copy that drifts. Adding explanatory comments back is a regression, however help
 This applies to `*.sh`, `*.py` and `*.swift` (plus `bin/voice-notes` and `hooks/pre-commit`). Files that are
 configuration rather than source — the workflows, the `Brewfile`s, `.gitignore` — kept their Japanese comments.
 
-What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=…` directives
-(`bin/teams-windows.sh` ×2 and `lib/meeting-title.sh`), the two `# <bitbar.*>` metadata lines in
-`swiftbar/recording.2s.sh` that SwiftBar reads, and the header block that twelve scripts print as their own
-`--help`.
+What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=…` and
+`# shellcheck source=…` directives, the two `# <bitbar.*>` metadata lines in `swiftbar/recording.2s.sh` that
+SwiftBar reads, and the header block that twelve scripts print as their own `--help`.
+
+A directive is the only way past the shellcheck gate, so each one states its reason on the same line and the
+set of them is worth reading before adding another:
+
+```sh
+grep -rn 'shellcheck \(disable\|source\)' --include='*.sh' .
+```
 
 Each of those twelve prints `sed -n '2,Np'` of its own source, so **lines 1 to N are frozen: inserting or
 deleting a line there silently prints the wrong text**, and no test catches it. To see each N:

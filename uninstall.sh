@@ -86,6 +86,7 @@ else
   note "（$VN_BIN_DIR/voice-notes はありません）"
 fi
 PLUGIN_DIR="$("$VN_DEFAULTS" read com.ameba.SwiftBar PluginDirectory 2>/dev/null)"
+# shellcheck disable=SC2088  # SwiftBar が保存した literal な ~ を展開する側なので、照合する形は展開してはいけない
 case "$PLUGIN_DIR" in '~') PLUGIN_DIR="$HOME" ;; '~/'*) PLUGIN_DIR="$HOME/${PLUGIN_DIR#\~/}" ;; esac
 [ -n "$PLUGIN_DIR" ] || PLUGIN_DIR="$HOME/.config/swiftbar/plugins"
 n=0
