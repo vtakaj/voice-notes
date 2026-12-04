@@ -1,4 +1,3 @@
-# 手順 6: 要約テンプレート（SUM_TEMPLATE）
 
 step_template() {
   step_header "要約テンプレート"

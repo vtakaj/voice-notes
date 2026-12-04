@@ -1,4 +1,3 @@
-# 手順 8: 辞書の初期化（terms.tsv・tags.tsv・vocab.txt・vocab-ignore.txt）
 
 step_dictionary() {
   step_header "辞書"

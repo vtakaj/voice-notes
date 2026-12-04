@@ -436,7 +436,8 @@ What was blank in this repository was static analysis and CI, so only those were
   For shellcheck **only errors are a gate**; warnings and below are shown for reference with `continue-on-error`
   (it had never been run against this repository and the count was unknown, so making it a gate would have started CI off red).
   Raise it to `-S warning` once the count is cleared — **done on 2026-12-04; see section 20**.
-- `tests/sh/lint-conventions.sh` — four rules of this repository's own that shellcheck does not look at.
+- `tests/sh/lint-conventions.sh` — rules of this repository's own that shellcheck does not look at: four at first,
+  and from section 24 on also the no-comment rule, the `--help` header ranges, `command rm` and ruff.
   The BSD form of `sed -i` (section 9), building note folder names from `NOTES_*_DIR` (section 4),
   keeping author-specific values out of what is distributed (section 1.2), and not adding more hardcoded `/tmp`.
   The last one is existing debt, so what it checks is "no more than the baseline of 116 (measured 2026-12-03)".
@@ -593,7 +594,7 @@ release of an action or of MkDocs would never have been offered. The file now as
 
 Verified: the YAML parses, `tools/docs-sync.sh --check` passes, `mkdocs build --strict` exit 0.
 
-## 20. Summaries in the language of the meeting (`SUM_LANG`, 2026-12-04)
+## 23. Summaries in the language of the meeting (`SUM_LANG`, 2026-12-04)
 
 Section 18 kept the prompts Japanese because "this is a tool for Japanese meetings". Issue #6 asked for English
 meetings, so the rule became "the language of the meeting", with Japanese still the default.
@@ -618,3 +619,41 @@ meetings, so the rule became "the language of the meeting", with Japanese still 
   attempted: both recognizers take one locale, and there is no basis for comparing two transcriptions of the same span.
 - **Not done (the second half of the issue)**: the speaker labels 自分/相手/話者/画面 that process-audio.sh and
   diarize.py write, the note headings, the CLI output and the menu. The English templates explain the labels instead.
+
+## 24. Turning the honour-system rules into lint gates (2026-12-04)
+
+Section 19 kept four kinds of comment and left the rest to discipline, and the shell conventions had two rules "the
+lint does not check". A coding agent follows prose until it does not, so the rules that were only written down became
+checks in `tests/sh/lint-conventions.sh`, which runs in the `lint` job and again inside `tests/run.sh`:
+
+- **No comments in the source**: every `*.sh` (plus `bin/voice-notes` and `hooks/pre-commit`), `*.py` and `*.swift`.
+  Allowed: the shebang, `# shellcheck disable=…` / `source=…`, the two `# <bitbar.*>` lines, and the `--help` header
+  block of the twelve scripts, whose range the check reads out of the file's own `sed -n 'a,bp'`. The shell scanner
+  tracks here-documents, multi-line quotes and `$( )` inside quotes, so the `###` lines in the test fixtures and the
+  `#!/bin/bash` stubs are not false positives; the `.py` files and the Python inside the `exec python3 - <<'PY'`
+  wrappers go through Python's `tokenize`, so a `#` inside a string is not one either. If the scanner loses track of a
+  quote it reports that as a failure rather than silently checking less.
+- **The `--help` header ranges**: for each `sed -n 'a,bp'` that points at the script itself, lines a..b are all `#`
+  lines, line b+1 is not, and when a is 2 line 1 is a shebang. This is the hole section 19 called "no test catches it".
+- **`command rm`, never bare `rm`.**
+- **ruff** (`ruff.toml`: `E9` syntax errors and `F` pyflakes, target Python 3.9, the version macOS ships) when it is
+  installed. The CI job installs it and sets `VN_REQUIRE_RUFF=1`, so a missing ruff fails there instead of being skipped;
+  locally the lint says it skipped. `Brewfile.dev` installs it.
+
+What the first run found, and what was done about it:
+
+- `voice-notes migrate --help` printed `DRY=0`: its range `2,7p` was one line too long, and `config`, `profiles` and
+  `templates` ended on a blank line. Section 19 had deleted header lines without moving the ranges.
+- 60 comments had survived section 19: a one-line title on line 1 of the 25 sourced shell files (`lib/cli/`, `lib/setup/`,
+  `lib/config-lib.sh`, `config.sh`) and of the five Swift sources, which the tool had skipped as a possible shebang;
+  13 full-line and 16 inline comments in the Python embedded in `bin/dedup-notes.sh`, `bin/retag-notes.sh`,
+  `bin/suggest-corrections.sh` and `lib/build-whisper-prompt.sh`, whose here-document bodies it had skipped; and one in
+  `swiftbar/recording.2s.sh`. All deleted. Removing line 1 of the six `lib/cli/` scripts with a header moved their ranges
+  to start at line 1: `config` 1–7, `doctor` 1–7, `migrate` 1–5, `profiles` 1–5, `templates` 1–6, `update` 1–5.
+- 36 bare `rm` in `bin/`, `lib/` and `swiftbar/` became `command rm`.
+- ruff found one f-string without placeholders (`lib/name-speakers.py`). The wider rule sets were looked at and not
+  adopted: `E4`/`E7` flag the `sys.path` edits before the imports and one-letter names, which is style, not defects.
+
+Not done, on purpose: a baseline counter like `TMP_BASELINE` for the comments. Deleting a comment is free, unlike
+moving a state file, so the gate starts at zero. The pre-commit hook still checks only the documentation pair; running
+the lint there would also need shellcheck installed, and CI reports the same result within a minute.

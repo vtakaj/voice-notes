@@ -54,7 +54,7 @@ if [ "$AUTO" -eq 1 ]; then
   elif [ -f "$REC_AUTO_MARK" ]; then
     if [ "$REC" -eq 1 ]; then
       if [ $((NOW - since)) -ge "$AUTO_REC_STOP_GRACE" ]; then
-        rm -f "$REC_AUTO_MARK"
+        command rm -f "$REC_AUTO_MARK"
         alog "停止: マイクを手放して${AUTO_REC_STOP_GRACE}秒経過"
         "$BIN/rec-stop-bg.sh"
         notify "通話が終わったので録音を停止し、文字起こしを始めます" "⏹ 自動録音"
@@ -63,7 +63,7 @@ if [ "$AUTO" -eq 1 ]; then
         AUTO_NOTE="通話終了を検知。$((AUTO_REC_STOP_GRACE - (NOW - since)))秒後に停止"
       fi
     elif [ $((NOW - started_at)) -ge 30 ]; then
-      rm -f "$REC_AUTO_MARK"
+      command rm -f "$REC_AUTO_MARK"
       alog "印を片付け: 録音は既に終わっていた"
     fi
   fi
@@ -172,7 +172,7 @@ if [ "$REC" -eq 1 ]; then
     echo "📸  画面のスクショ: OFF（この録音で撮った ${N_SHOT} 枚は停止時にノートへ入る） | size=11 color=gray"
   fi
 else
-  rm -f /tmp/rec-warned-* 2>/dev/null
+  command rm -f /tmp/rec-warned-* 2>/dev/null
   echo "🎙️ | color=gray"
   echo "---"
   echo "停止中 | color=gray"
@@ -257,7 +257,6 @@ if [ "${REC_KEEP_DAYS:-0}" -gt 0 ] 2>/dev/null; then
   else echo "--まだ走っていない | size=11 color=gray"; fi
   echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$REC_CLEANUP_LOG\" terminal=false"
 fi
-# 最後に書いたノート（lib/write-notes.sh が $VN_CONFIG_DIR/last-note に残す）と、今日の日付ノート（daily のときだけ）
 [ -s "$VN_CONFIG_DIR/last-note" ] && echo "📝 最後のノートを開く | bash=\"$BIN/open-note.sh\" terminal=false"
 [ "$OUTPUT_LAYOUT" = daily ] && [ -n "$VAULT" ] && echo "📝 今日のノートを開く | bash=\"$BIN/open-note.sh\" param1=--today terminal=false"
 echo "🔄 表示を更新 | refresh=true"

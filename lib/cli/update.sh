@@ -1,4 +1,3 @@
-# voice-notes update … 最新版に更新し、swift の補助プログラムを作り直す。
 #   1. 手で直した変更（git status --porcelain が空でない）があれば、何もせずに止まる
 #   2. git pull --ff-only
 #   3. bin/rec-audio（録音）、bin/rec-tap（Mac が鳴らす音の録音）、bin/speech-ja（音声認識）、
@@ -6,7 +5,7 @@
 #   失敗したら、更新前の版（SHA）と戻し方を表示する。
 case "${1:-}" in
   '') ;;
-  -h|--help) sed -n '2,6p' "$LIB/cli/update.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '1,5p' "$LIB/cli/update.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "使い方: voice-notes update" >&2; exit 2 ;;
 esac
 

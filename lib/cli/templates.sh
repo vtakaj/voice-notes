@@ -1,4 +1,3 @@
-# voice-notes templates … 要約テンプレート
 #   voice-notes templates list [--names]      一覧（* が今の SUM_TEMPLATE。--names は名前だけを 1 行ずつ）
 #   voice-notes templates show NAME           中身を出す
 #   voice-notes templates new NAME [--from BASE]
@@ -120,7 +119,7 @@ case "$sub" in
       exit 1
     fi ;;
   -h|--help|help)
-    sed -n '2,8p' "$LIB/cli/templates.sh" | sed 's/^# \{0,1\}//' ;;
+    sed -n '1,6p' "$LIB/cli/templates.sh" | sed 's/^# \{0,1\}//' ;;
   *)
     echo "不明なサブコマンド: templates ${sub}（list / show / new / check）" >&2; exit 2 ;;
 esac

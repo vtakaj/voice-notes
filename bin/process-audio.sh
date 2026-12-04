@@ -25,7 +25,7 @@ while ! mkdir "$LOCK" 2>/dev/null; do
   owner=$(cat "$LOCK/pid" 2>/dev/null)
   if [ -z "$owner" ] || ! kill -0 "$owner" 2>/dev/null; then
     echo "前の処理の印が残っていた（pid ${owner:-不明}、終了済み）。引き取ります"
-    rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; continue
+    command rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; continue
   fi
   if [ "$waited" -eq 0 ]; then echo "⏳ 前の処理（pid ${owner}）が終わるのを待ちます…"; fi
   sleep 5; waited=$((waited + 5))
@@ -110,7 +110,7 @@ if [ "$ASR_ENGINE" = "apple" ] && { [ ! -x "$ASR_BIN" ] || [ "$ASR_SRC" -nt "$AS
   if swiftc -O -parse-as-library -o "$ASR_BIN.tmp" "$ASR_SRC" >/tmp/rec-asr-build.log 2>&1 && mv "$ASR_BIN.tmp" "$ASR_BIN"; then
     echo "   完了: $ASR_BIN"
   else
-    rm -f "$ASR_BIN.tmp"
+    command rm -f "$ASR_BIN.tmp"
     if command -v whisper-cli >/dev/null 2>&1; then
       echo "⚠ ビルドに失敗しました（/tmp/rec-asr-build.log）。whisper で文字起こしします"
       ASR_ENGINE=whisper

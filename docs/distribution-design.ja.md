@@ -460,7 +460,8 @@ SwiftBar のメニューで `--front` を付けるのは、利用者が見て入
   shellcheck は **error だけを関門**にし、warning 以下は `continue-on-error` で参考として出す
   （この repo に当てた実績がなく件数が未確認なので、関門にすると CI が赤のまま始まる）。
   件数を片付けてから `-S warning` に上げる ── **2026-12-04 に実施。20 節を参照**。
-- `tests/sh/lint-conventions.sh` … shellcheck が見ないこの repo 独自の規約を 4 本。
+- `tests/sh/lint-conventions.sh` … shellcheck が見ないこの repo 独自の規約。最初は 4 本、24 節からはコメント禁止、
+  `--help` の見出しの範囲、`command rm`、ruff も見る。
   `sed -i` の BSD 形式（9 節）、ノートのフォルダ名を `NOTES_*_DIR` から組む（4 節）、
   作者固有の値を配布物に残さない（1.2 節）、`/tmp` の直書きを増やさない。
   最後は既存の負債なので「基準値 116 件（2026-12-03 実測）から増えていないこと」を見る。
@@ -618,7 +619,7 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
 
 確認したこと: YAML がパースできる、`tools/docs-sync.sh --check` が通る、`mkdocs build --strict` 終了コード 0。
 
-## 20. 会議の言語で要約する（`SUM_LANG`、2026-12-04）
+## 23. 会議の言語で要約する（`SUM_LANG`、2026-12-04）
 
 18 節は「日本語の会議向けの道具だから」と指示文を日本語のままにした。issue #6 で英語の会議への要望が出たので、
 「会議の言語で」に規則を改めた。既定は日本語のまま。
@@ -641,3 +642,40 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
   発話単位の判定はやらなかった。どちらの認識器もロケールを 1 つ取る作りで、同じ区間の 2 つの認識結果を比べる基準が無い。
 - **やっていないこと（issue の後半）**: process-audio.sh と diarize.py が書く話者ラベル 自分/相手/話者/画面、
   ノートの見出し、CLI の出力、メニュー。代わりに英語テンプレートがラベルの意味を説明する。
+
+## 24. 守るだけだった規則を lint の関門にする（2026-12-04）
+
+19 節は 4 種類のコメントを残し、それ以外は人の注意に任せた。shell の規約にも「lint が見ない」ものが 2 本あった。
+コーディングエージェントは文章の規則を守るが、守らなくなる時が来る。そこで書いてあるだけだった規則を
+`tests/sh/lint-conventions.sh` の検査にした。`lint` ジョブと `tests/run.sh` の両方で走る。
+
+- **ソースにコメントを書かない**: すべての `*.sh`（`bin/voice-notes` と `hooks/pre-commit` を含む）、`*.py`、`*.swift`。
+  許すのは shebang、`# shellcheck disable=…` / `source=…`、`# <bitbar.*>` の 2 行、12 本のスクリプトの `--help` の見出し
+  （範囲はそのファイル自身の `sed -n 'a,bp'` から読む）。shell の走査は here-document、複数行の引用、引用の中の `$( )` を
+  追うので、テストの fixture の `###` や `#!/bin/bash` のスタブは誤検知しない。`.py` と、`exec python3 - <<'PY'` で
+  埋め込んだ Python は Python の `tokenize` で見るので、文字列の中の `#` も誤検知しない。走査が引用を追えなくなったら、
+  黙って検査を弱めずに失敗として報告する。
+- **`--help` の見出しの範囲**: 自分自身を指す `sed -n 'a,bp'` ごとに、a〜b 行がすべて `#` で始まり、b+1 行がそうでなく、
+  a が 2 なら 1 行目が shebang であること。19 節が「どのテストも捕まえない」と書いた穴がこれ。
+- **`rm` は `command rm`。**
+- **ruff**（`ruff.toml`: 構文エラーの `E9` と pyflakes の `F`。target は macOS 同梱の Python 3.9）。入っていれば走る。
+  CI は入れてから `VN_REQUIRE_RUFF=1` で走らせるので、無ければ飛ばさず失敗する。手元では飛ばしたと表示する。
+  `Brewfile.dev` で入る。
+
+初回に見つかったものと、その始末:
+
+- `voice-notes migrate --help` が `DRY=0` を表示していた。範囲 `2,7p` が 1 行長かった。`config`・`profiles`・`templates`
+  は空行で終わっていた。19 節で見出しの行を消したのに範囲を動かしていなかった。
+- 19 節を生き残ったコメントが 60 件。source される shell 25 本（`lib/cli/`、`lib/setup/`、`lib/config-lib.sh`、
+  `config.sh`）と Swift 5 本の 1 行目の題（ツールが shebang かもしれないとして飛ばした）。`bin/dedup-notes.sh`・
+  `bin/retag-notes.sh`・`bin/suggest-corrections.sh`・`lib/build-whisper-prompt.sh` に埋め込んだ Python の行コメント 13 件と
+  行末コメント 16 件（here-document の中身を飛ばした）。`swiftbar/recording.2s.sh` の 1 件。すべて消した。
+  見出しを持つ `lib/cli/` の 6 本は 1 行目を消したので範囲が 1 行目から始まる: `config` 1–7、`doctor` 1–7、`migrate` 1–5、
+  `profiles` 1–5、`templates` 1–6、`update` 1–5。
+- `bin/`・`lib/`・`swiftbar/` の素の `rm` 36 件を `command rm` にした。
+- ruff はプレースホルダーの無い f 文字列を 1 件見つけた（`lib/name-speakers.py`）。広い規則は見たうえで入れなかった。
+  `E4`/`E7` は import の前の `sys.path` の操作や 1 文字の変数名を指すが、それは体裁で、欠陥ではない。
+
+あえてやらなかったこと: コメントに `TMP_BASELINE` のような基準値を置くこと。状態ファイルを移すのと違って
+コメントを消すのはただなので、関門はゼロから始める。pre-commit フックは引き続きドキュメントの対だけを見る。
+ここで lint を走らせるには shellcheck も要るし、CI が 1 分以内に同じ結果を返す。

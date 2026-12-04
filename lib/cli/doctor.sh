@@ -1,4 +1,3 @@
-# voice-notes doctor [--report [ファイル]] … 動くための条件がそろっているかを 1 行ずつ確かめる。
 #   ✅ そろっている / ⚠️ 動くが一部の機能が使えない・確かめられない / ❌ 直さないと動かない
 #   直し方を → の行に添える。終了コードは常に 0（結果は出力で見る）。
 #   --report は「診断結果」「設定の一覧（API キーなどの値は伏せる）」「/tmp/rec-*.log の末尾 200 行」だけを
@@ -13,7 +12,7 @@ while [ $# -gt 0 ]; do
     --report) REPORT=1
               case "${2:-}" in ''|-*) ;; *) REPORT_FILE="$2"; shift ;; esac ;;
     --report=*) REPORT=1; REPORT_FILE="${1#--report=}" ;;
-    -h|--help) sed -n '2,8p' "$LIB/cli/doctor.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '1,7p' "$LIB/cli/doctor.sh" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "使い方: voice-notes doctor [--report [ファイル]]" >&2; exit 2 ;;
   esac
   shift

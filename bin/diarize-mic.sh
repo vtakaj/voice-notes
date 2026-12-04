@@ -16,5 +16,5 @@ ffmpeg -y -hide_banner -loglevel error -i "$MICF" -af "alimiter=limit=0.95,adecl
 OUT="$SPEAKERS_DIR/$REC_ID.mic.json"
 echo "mic を声で分けています（${REC_ID}、$(du -h "$MICF" | cut -f1)）…"
 "$DIARIZE_PY" "$LIB/diarize.py" --stats --label 話者 --device "$DIARIZE_DEVICE" --save "$OUT" "$CLEAN" - 2>&1 | grep -E '^(話者分離|diarize:)' || true
-rm -f "$CLEAN"
+command rm -f "$CLEAN"
 [ -s "$OUT" ] && echo "話者ファイル: $OUT"

@@ -16,7 +16,7 @@ if [ -f /tmp/rec-prev-output ]; then
   if [ -n "$PREV" ]; then
     SwitchAudioSource -s "$PREV" >/dev/null 2>&1 && echo "🔁 出力を復帰: [$PREV]（音量調整が可能に）"
   fi
-  rm -f /tmp/rec-prev-output
+  command rm -f /tmp/rec-prev-output
 fi
 
 BASE="$(cat /tmp/rec-current 2>/dev/null)"

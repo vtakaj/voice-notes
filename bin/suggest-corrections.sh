@@ -16,22 +16,18 @@ import os, re, sys, glob, collections, datetime
 DAYS = int(sys.argv[1])
 TRANSCRIPTS = os.path.join(os.environ['VAULT'], os.environ['NOTES_TRANSCRIPT_DIR'])
 sys.path.insert(0, os.environ['LIB'])
-import terms as terms_mod          # terms.tsv の読み込みを要約側と共用する
+import terms as terms_mod
 
 VOCAB = os.environ['SC_VOCAB']
 IGNORE = os.environ['SC_IGNORE']
 NOISES = [p for p in os.environ['SC_NOISE_ALL'].split(':') if p]
-MIN_COUNT = 3      # これ未満の出現数は雑音として出さない
+MIN_COUNT = 3
 
-# 本文の ``` ブロック。行頭の [mm:ss 話者] は語の候補から外す
 FENCE = re.compile(r'^```[^\n]*\n(.*?)\n```[ \t]*$', re.S | re.M)
 LABEL = re.compile(r'^\[\d+:\d+(?::\d+)? [^\]]*\] ?', re.M)
 DATE_IN_NAME = re.compile(r'^(\d{4}-\d{2}-\d{2})')
 DATE_IN_BODY = re.compile(r'\[\[(\d{4}-\d{2}-\d{2})\]\]')
 
-# --- 既知語を集める ---
-#   vocab.txt / vocab-ignore.txt … 1 行 1 語（# 以降はコメント）
-#   terms.tsv                    … 正表記と誤認識の例（文脈依存の ? 付きも含む）
 known = set()
 for path in (VOCAB, IGNORE):
     if not os.path.exists(path):
@@ -44,10 +40,8 @@ for right, wrongs, ambiguous, _note in terms_mod.load(os.environ['SC_TERMS']):
     known.add(right)
     known.update(wrongs)
     known.update(ambiguous)
-# 部分一致でも既知扱いにするため、既知語を含む候補は落とす
 known_l = [k for k in known if len(k) >= 3]
 
-# noise.tsv に登録済みの幻聴（誤の列）
 noise = set()
 for NOISE in NOISES:
     if not os.path.exists(NOISE):
@@ -59,7 +53,6 @@ for NOISE in NOISES:
         if w:
             noise.add(w)
 
-# --- 対象ファイルを絞る ---
 def file_date(path, body):
     m = DATE_IN_NAME.match(os.path.basename(path))
     if m:
@@ -90,7 +83,6 @@ span = f'{lim} 以降' if lim else '全期間'
 print(f'走査: {TRANSCRIPTS}（{span}）')
 print(f'      {n_files}ファイル / 文字起こし{len(texts)}件 / {len(all_t):,}文字\n')
 
-# --- 1. 反復ループの検出（whisper の暴走。Apple の音声認識ではほぼ出ない） ---
 print('=== 反復ループが疑われる箇所 ===')
 loops = []
 for name, t in per_file:
@@ -104,7 +96,6 @@ if loops:
 else:
     print('  なし')
 
-# --- 2. 幻聴っぽい定型句 ---
 print('\n=== 幻聴が疑われる定型句 ===')
 HALLU = ['ご視聴', 'チャンネル登録', 'おやすみなさい', 'また次の動画',
          'ありがとうございました。ありがとうございました']
@@ -116,7 +107,6 @@ if found:
 else:
     print('  なし')
 
-# --- 3. 未登録の頻出語 ---
 def report(title, counter):
     print(f'\n=== {title} ===')
     rows = []

@@ -12,18 +12,18 @@ VOCAB = os.environ['WP_VOCAB']
 OUT = os.environ['WP_OUT']
 LEAD = ('これは社内の会議や打ち合わせの録音です。システム開発や運用について'
         '話しています。次の用語が出てきます:')
-LIMIT = 200   # 文字数の目安（224トークンに相当）
+LIMIT = 200
 
 if not os.path.exists(VOCAB):
     sys.exit(f'vocab.txt がありません: {VOCAB}')
 
 terms = []
 for line in open(VOCAB, encoding='utf-8'):
-    line = re.sub(r'\s*#.*$', '', line).strip()   # コメント・見出しを除去
+    line = re.sub(r'\s*#.*$', '', line).strip()
     if line:
         terms.append(line)
 
-budget = LIMIT - len(LEAD) - 1   # 末尾の「。」の分
+budget = LIMIT - len(LEAD) - 1
 kept, dropped = [], []
 for t in terms:
     cand = '、'.join(kept + [t])
