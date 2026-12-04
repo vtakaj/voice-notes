@@ -271,6 +271,8 @@ voice-notes config set ASR_LANG en                             # every meeting f
 voice-notes config set SUM_LANG en                             # keep Japanese transcription but write English summaries
 ```
 
+Or let it decide per recording: `voice-notes config set ASR_LANG auto`. The meeting name is tried first (`English` or `英語` in it means English, `日本語` or `Japanese` means Japanese; the patterns are `ASR_LANG_EN_TITLES` / `ASR_LANG_JA_TITLES`). Otherwise the far side's audio is transcribed once in Japanese, which takes a few seconds, and the share of Latin letters decides: an English meeting read as Japanese comes out as a mix of Latin fragments and katakana, around 90% letters, while a Japanese meeting with English jargon stays around 10–20% (`ASR_LANG_AUTO_LATIN`, default 0.4). With `ASR_ENGINE=whisper` the `auto` is handed to whisper itself. Either way the summary follows the detected language. Detection is per meeting, not per utterance: a meeting that switches language mid-way is still transcribed in one language, and the other language's sentences come out garbled.
+
 What changes with `SUM_LANG=en`:
 
 - **Templates** — `data/templates/<name>.en.md` is used instead of `<name>.md`. All five shipped templates have an English twin with English section names (`Overview` / `Discussion by topic` / `Decisions` / `Tasks` / `Open questions` for `minutes`) and a `| Task | Owner | Due |` table. Lookup order: `~/.config/voice-notes/templates/<name>.en.md` → `data/templates/<name>.en.md` → `<name>.md` in the same two places, so a template of your own without an English twin is used as it is. `voice-notes templates list` does not show the twins as entries of their own; `templates show` and `templates new --from` pick the twin while `SUM_LANG=en`.

@@ -69,7 +69,10 @@ Four output shapes (target × layout).
 | Variable | Default | Meaning |
 |---|---|---|
 | `ASR_ENGINE` | `apple` | `apple` (the macOS 26 speech recognizer: no hallucination or runaway, done in seconds, but it sometimes drops utterances) / `whisper` (whisper.cpp; **advanced**; the installer does not install it). When `apple` fails, it switches to whisper if `whisper-cli` is present, and otherwise notifies you and stops (keeping the recording) |
-| `ASR_LANG` | `ja` | The transcription language. `apple` converts it to a locale (ja→ja-JP, en→en-US). Only one language can be given, so a mixed Japanese/English meeting garbles whichever you did not name. `whisper` gets it verbatim as `-l` (`auto` works too) |
+| `ASR_LANG` | `ja` | The transcription language. `apple` converts it to a locale (ja→ja-JP, en→en-US). Only one language can be given, so a mixed Japanese/English meeting garbles whichever you did not name. `auto` picks `ja` or `en` per recording: first from the meeting name (the two `*_TITLES` patterns below), then, with `apple`, by transcribing once in `ja` and measuring the share of Latin letters (`lib/detect-lang.py`); `whisper` gets `auto` verbatim as `-l` and its own detection decides. `SUM_LANG` follows the result |
+| `ASR_LANG_EN_TITLES` | `English\|英語` | With `ASR_LANG=auto`: a meeting name matching this regular expression (case-insensitive) is transcribed in English. Set it empty to turn the rule off |
+| `ASR_LANG_JA_TITLES` | `日本語\|Japanese` | The same for Japanese |
+| `ASR_LANG_AUTO_LATIN` | `0.4` | With `ASR_LANG=auto` and `apple`: the share of Latin letters in the trial `ja` transcription from which the meeting counts as English. An English meeting lands around 0.9, a Japanese one with English jargon around 0.1–0.2 |
 
 ### For whisper users (advanced)
 

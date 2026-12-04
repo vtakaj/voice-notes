@@ -69,7 +69,10 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `ASR_ENGINE` | `apple` | `apple`（macOS 26 以降の音声認識。幻聴と暴走が起きず数秒で終わるが、発言を落とすことがある）/ `whisper`（whisper.cpp。**上級**。インストーラは入れない）。`apple` が失敗したとき、`whisper-cli` があれば whisper に切り替え、無ければ通知して止める（録音ファイルは残す） |
-| `ASR_LANG` | `ja` | 文字起こしの言語。`apple` はロケールに変換する（ja→ja-JP、en→en-US）。1 言語しか指定できず、日英混在だと指定しなかった側が崩れる。`whisper` は `-l` にそのまま渡す（`auto` も可） |
+| `ASR_LANG` | `ja` | 文字起こしの言語。`apple` はロケールに変換する（ja→ja-JP、en→en-US）。1 言語しか指定できず、日英混在だと指定しなかった側が崩れる。`auto` は録音ごとに `ja` か `en` を選ぶ: まず会議名（下の `*_TITLES` の 2 つ）、決まらなければ `apple` では `ja` で一度仮認識して英字の割合で決める（`lib/detect-lang.py`）。`whisper` には `auto` をそのまま `-l` に渡し、whisper 自身の判定に任せる。`SUM_LANG` は結果に追従する |
+| `ASR_LANG_EN_TITLES` | `English\|英語` | `ASR_LANG=auto` のとき、会議名がこの正規表現（大文字小文字を区別しない）に当たれば英語で文字起こしする。空にすると規則を切る |
+| `ASR_LANG_JA_TITLES` | `日本語\|Japanese` | 同じく日本語 |
+| `ASR_LANG_AUTO_LATIN` | `0.4` | `ASR_LANG=auto` かつ `apple` のとき、`ja` での仮認識の英字の割合がこれ以上なら英語の会議と見る。英語の会議は 0.9 前後、英語の用語が混ざる日本語の会議は 0.1〜0.2 |
 
 ### whisper を使う人向け（上級）
 

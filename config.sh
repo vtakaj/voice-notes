@@ -36,6 +36,9 @@ REC_MIC="${REC_MIC:-1}"
 
 ASR_ENGINE="${ASR_ENGINE:-apple}"
 export ASR_LANG="${ASR_LANG:-ja}"
+export ASR_LANG_EN_TITLES="${ASR_LANG_EN_TITLES-English|英語}"
+export ASR_LANG_JA_TITLES="${ASR_LANG_JA_TITLES-日本語|Japanese}"
+export ASR_LANG_AUTO_LATIN="${ASR_LANG_AUTO_LATIN:-0.4}"
 export SUM_LANG="${SUM_LANG:-$ASR_LANG}"
 
 WHISPER_MODEL="${WHISPER_MODEL:-$HOME/whisper-models/ggml-large-v3-turbo.bin}"

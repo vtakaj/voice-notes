@@ -83,7 +83,8 @@ and calls `bin/process-audio.sh`.
 ```sh
 bin/process-audio.sh ~/recordings/20261021-130000
 ASR_ENGINE=whisper bin/process-audio.sh ~/recordings/20261021-130000   # redo with whisper to compare
-ASR_LANG=en        bin/process-audio.sh ~/recordings/20261120-140034   # a mostly-English meeting
+ASR_LANG=en        bin/process-audio.sh ~/recordings/20261120-140034   # a mostly-English meeting (summary in English too)
+ASR_LANG=auto      bin/process-audio.sh ~/recordings/20261120-140034   # decide ja / en from the meeting name, else a trial transcription
 SUM_TEMPLATE=oneonone bin/process-audio.sh ~/recordings/20261120-140034
 SHOT_DESCRIBE=1    bin/process-audio.sh ~/recordings/20261021-130000   # also write out what was on screen
 ```

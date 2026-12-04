@@ -314,6 +314,8 @@ voice-notes config set ASR_LANG en                             # これからの
 voice-notes config set SUM_LANG en                             # 文字起こしは日本語のまま、要約だけ英語で書く
 ```
 
+録音ごとに決めさせるなら `voice-notes config set ASR_LANG auto`。まず会議名を見る（`English` か `英語` が入っていれば英語、`日本語` か `Japanese` なら日本語。パターンは `ASR_LANG_EN_TITLES` / `ASR_LANG_JA_TITLES`）。決まらなければ、相手側の音声を日本語で一度仮認識し（数秒）、英字の割合で決める。英語の会議を日本語として認識すると英字の断片と片仮名の混ざった文になり英字が 9 割前後、英語の用語が混ざる日本語の会議は 1〜2 割に収まる（`ASR_LANG_AUTO_LATIN`、既定 0.4）。`ASR_ENGINE=whisper` では `auto` を whisper 自身に渡す。どちらでも要約は判定した言語に追従する。判定は会議単位で、発話単位ではない。途中で言語が切り替わる会議も 1 言語で文字起こしされ、もう一方の言語の発話は崩れる。
+
 `SUM_LANG=en` で変わるもの:
 
 - **テンプレート** — `<名前>.md` の代わりに `data/templates/<名前>.en.md` を使う。同梱の 5 つにはすべて英語版があり、節の名前も英語（`minutes` なら `Overview` / `Discussion by topic` / `Decisions` / `Tasks` / `Open questions`）、表は `| Task | Owner | Due |`。探す順は `~/.config/voice-notes/templates/<名前>.en.md` → `data/templates/<名前>.en.md` → 同じ 2 か所の `<名前>.md`。自分で作ったテンプレートに英語版が無ければ、そのまま使う。`voice-notes templates list` に英語版は別項目として出ない。`templates show` と `templates new --from` は `SUM_LANG=en` の間は英語版を取る。

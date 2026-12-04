@@ -230,5 +230,40 @@ class OtherScriptsEnglishTest(EnvTestCase):
         with mock.patch.dict(os.environ, {'SUM_LANG': 'ja'}):
             self.assertIn('日本語', d.prompt())
 
+class DetectLangTest(EnvTestCase):
+    """lib/detect-lang.py: ASR_LANG=auto の判定。会議名の規則と、ja で仮認識した文章の英字の割合。"""
+
+    def setUp(self):
+        super().setUp()
+        self.d = load_script('detect-lang.py')
+
+    def test_title_rule(self):
+        d = self.d
+        self.assertEqual(d.from_title('Growth Lead Line English Daily'), 'en')
+        self.assertEqual(d.from_title('英語ミーティング'), 'en')
+        self.assertEqual(d.from_title('Japanese lesson'), 'ja')
+        self.assertIsNone(d.from_title('DSU (KDLメンバのみ)'))
+        self.assertIsNone(d.from_title(''))
+        self.assertEqual(d.from_title('Growth Daily', {'ASR_LANG_EN_TITLES': 'Growth'}), 'en')
+        self.assertIsNone(d.from_title('English', {'ASR_LANG_EN_TITLES': ''}))
+        self.assertIsNone(d.from_title('English', {'ASR_LANG_EN_TITLES': '(', 'ASR_LANG_JA_TITLES': ''}))
+
+    def test_latin_ratio(self):
+        d = self.d
+        self.assertEqual(d.latin_ratio(''), 0.0)
+        self.assertAlmostEqual(d.latin_ratio('abcd'), 1.0)
+        self.assertAlmostEqual(d.latin_ratio('ab cd あい'), 4 / 6)
+        en = 'Like thin iftenビーodftenleAsn from 9 to teth genaly people say good moningン'
+        ja = 'ソミさんから、前日のライセンス管理システムに関する作業と、本日のAIによるQAの作業について報告があった。PR は Azure で確認する。'
+        self.assertEqual(d.from_text(en)[0], 'en')
+        self.assertEqual(d.from_text(ja)[0], 'ja')
+        self.assertEqual(d.from_text(ja, {'ASR_LANG_AUTO_LATIN': '0.1'})[0], 'en')
+        self.assertEqual(d.threshold({'ASR_LANG_AUTO_LATIN': 'x'}), 0.4)
+
+    def test_json_from_speech_ja(self):
+        p = self.write('tr.json', '{"transcription": [{"offsets": {"from": 0, "to": 1}, "text": "Hello "},'
+                                  '{"offsets": {"from": 1, "to": 2}, "text": "world"}]}')
+        self.assertEqual(self.d.text_of_json(p), 'Hello world')
+
 if __name__ == '__main__':
     unittest.main()
