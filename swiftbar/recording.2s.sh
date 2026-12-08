@@ -145,11 +145,7 @@ if [ "$REC" -eq 1 ]; then
   if [ "$SHOTS_ON" -eq 1 ]; then
     if [ "$SWATCH" -eq 1 ]; then
       echo "📸  画面を撮る（まとめに入れる） | bash=\"$BIN/rec-shot.sh\" terminal=false refresh=true"
-      case "$SHOT_TARGET" in
-        meeting) WHAT="会議ウィンドウ" ;;
-        front)   WHAT="手前のウィンドウ" ;;
-        *)       WHAT="画面全体" ;;
-      esac
+      WHAT="$(vn_shot_target_label)"
       if [ "${SHOT_INTERVAL:-0}" -gt 0 ] 2>/dev/null; then
         echo "--${WHAT}を ${SHOT_INTERVAL} 秒おきに撮り、変わったものだけ残す。いま ${N_SHOT} 枚（手動 ${N_MAN}） | size=11 color=gray"
       else
@@ -209,7 +205,7 @@ else
 fi
 
 echo "---"
-case "$SHOT_TARGET" in meeting) WHAT="会議ウィンドウ" ;; front) WHAT="手前のウィンドウ" ;; *) WHAT="画面全体" ;; esac
+WHAT="$(vn_shot_target_label)"
 if [ "$SHOTS_ON" -eq 1 ]; then
   echo "📸 画面のスクショ: ON | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true checked=true"
   echo "--録音中、${WHAT}を ${SHOT_INTERVAL} 秒おきに撮り、変わったものだけノートに埋め込む | size=11 color=gray"
@@ -218,6 +214,27 @@ else
   echo "📸 画面のスクショ: OFF | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true"
   echo "--ON にすると、録音中に${WHAT}を撮って文字起こしノートに埋め込む。録音中に ON にしてもよい | size=11 color=gray"
 fi
+target_item() {
+  local chk=""; [ "$SHOT_TARGET" = "$1" ] && chk=" checked=true"
+  echo "----$2 | bash=\"$BIN/shots-target.sh\" param1=$1 terminal=false refresh=true$chk"
+}
+echo "--撮る対象: ${WHAT}"
+target_item front   "手前のウィンドウ（自分が共有していても撮れる）"
+target_item screen  "画面全体（メインディスプレイ。メニューバーは切り落とす）"
+target_item meeting "Teams の会議ウィンドウ"
+echo "----いま開いているウィンドウから選ぶ: | size=11 color=gray"
+WIN_FOUND=0
+while IFS=$'\t' read -r wid label; do
+  [ -n "$wid" ] || continue
+  chk=""
+  if [ "$SHOT_TARGET" = window ] && [ "$wid" = "$SHOT_WINDOW_ID" ]; then chk=" checked=true"; WIN_FOUND=1; fi
+  echo "----${label} | bash=\"$BIN/shots-target.sh\" param1=window param2=$wid terminal=false refresh=true$chk"
+done < <("$BIN/shots-target.sh" --list 2>/dev/null)
+if [ "$SHOT_TARGET" = window ] && [ "$WIN_FOUND" -eq 0 ]; then
+  echo "----選択中: [${SHOT_WINDOW_APP}] ${SHOT_WINDOW_TITLE//|/｜}（いまは見つからない。同じ名前 → 同じアプリの順に探す） | checked=true size=11"
+fi
+echo "----ウィンドウ名を見て選ぶ（Terminal で） | bash=\"$BIN/rec-start-term.sh\" param1=--front param2=\"$BIN/shots-target.sh\" param3=--pick terminal=false"
+echo "----録音中に変えると、次の撮影から効く | size=11 color=gray"
 
 if [ "$REC" -eq 0 ]; then
   echo "---"

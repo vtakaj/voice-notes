@@ -144,6 +144,12 @@ tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と�
 - 手前のウィンドウを撮るのは、**自分が資料を共有しているときは Teams の会議ウィンドウに資料が出ない**ため。
   相手の共有を見ている会議では、その Teams ウィンドウが手前にあるので同じ理屈で撮れる。Zoom や Meet、対面でも同じ。
   `SHOT_TARGET=meeting`（Teams の会議ウィンドウ固定）、`screen`（画面全体、メニューバーは切り落とす）も選べる。
+- **手前のウィンドウ以外を撮りたいときは、メニューの「📸 画面のスクショ」の下にある「撮る対象」で選ぶ**。
+  画面全体、Teams の会議ウィンドウ、**いま開いているウィンドウのどれか 1 枚**（`SHOT_TARGET=window`）から選べる。
+  SwiftBar はウィンドウのタイトルを読めないので、その一覧ではアプリ名と大きさで並ぶ（表示中のウィンドウが先）。「ウィンドウ名を見て選ぶ（Terminal で）」は
+  Terminal にタイトル付きの番号一覧を開く（`bin/shots-target.sh --pick`）。選んだ対象は設定ファイルに書かれるので
+  変えるまで残り、録音中に変えれば次の撮影から効く。選んだウィンドウが閉じられたら、監視は同じアプリの同じタイトル → 
+  同じアプリの手前のウィンドウ の順に探し、どれを採ったかをログに残す。
 - ウィンドウ単位で撮る（`screencapture -l`）ので、**メニューバーも SwiftBar の 🔴 も写らない**。
 - いま見ている画面を残したいときは、メニューの「📸 画面を撮る（まとめに入れる）」。
   SwiftBar は合図を送るだけで、撮るのは監視側（メニューが閉じてから撮る）。
@@ -160,10 +166,12 @@ tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と�
 
 ```sh
 bin/shots-toggle.sh on|off|status                     # メニューを使わずに切り替える
+bin/shots-target.sh screen                            # 撮る対象: front / screen / meeting、または window <id>（id は --list か bin/win-list）
+bin/shots-target.sh --pick                            # いま開いているウィンドウを番号で選ぶ（Terminal で。タイトルが読める）
 tail /tmp/rec-shots.log                               # 何を撮って何を捨てたか
 SHOT_DESCRIBE=1 voice-notes process ~/recordings/20261130-090005   # 処理し直して、資料の内容も要約に入れる
 lib/describe-shots.py ~/recordings/20261130-090005_shots --stats    # 画像の説明だけ（desc.tsv に溜まる。--force でやり直し）
-SHOTS_TEST=front lib/rec-shots.sh ~/.cache/voice-notes/t/20260101-000000  # 録音せずに手前のウィンドウを 1 枚撮って終わる（権限の確認用。screen / meeting も可）
+SHOTS_TEST=front lib/rec-shots.sh ~/.cache/voice-notes/t/20260101-000000  # 録音せずに手前のウィンドウを 1 枚撮って終わる（権限の確認用。screen / meeting / window も可）
 bin/win-list | awk -F'\t' '$4==0 && $9!=""'          # 画面に出ているウィンドウとタイトル（タイトルが空なら画面収録の権限が無い）
 ```
 
@@ -451,6 +459,7 @@ bin/           実行エントリ
   teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
   rec-shot.sh             「📸 画面を撮る」（SwiftBar用）。録音中のスクショ監視に合図を送るだけ
   shots-toggle.sh         画面のスクショの ON/OFF（SwiftBar用。録音中に ON にすればプラグインが監視を起こす）
+  shots-target.sh         スクショで撮る対象を選ぶ。手前のウィンドウ／画面全体／会議ウィンドウ／自分で選んだウィンドウ 1 枚（SwiftBar用。--pick は Terminal で一覧から選ぶ）
   win-list                lib/rec-shots.sh がビルドするウィンドウ一覧プログラム（git には入れない）
 lib/           部品
   config-lib.sh         設定ファイルの読み書き・ユーザーデータの探索・キーチェーン
@@ -464,7 +473,7 @@ lib/           部品
   make-multi-output.swift  BlackHole 入りの複数出力装置を作る（ウィザードが blackhole を選んだときに使う）
   meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
   meeting-title-watch.sh 録音開始時に会議名が取れなかったとき、録音中に読み直す
-  rec-shots.sh          録音中、手前のウィンドウを定期的に撮り、変わったものだけ <BASE>_shots/ に残す
+  rec-shots.sh          録音中、選んだ対象（既定は手前のウィンドウ）を定期的に撮り、変わったものだけ <BASE>_shots/ に残す
   rec-shots-start.sh    ↑を、いまの録音に対して Terminal の中から切り離して起こす
   win-list.swift        画面のウィンドウ一覧（CGWindowID・タイトル・位置）を出す。bin/win-list のソース
   collect-shots.sh      録音中に ⌘⇧3/4 で撮った macOS 標準のスクショを <BASE>_shots/ に取り込む（process-audio.sh が呼ぶ）

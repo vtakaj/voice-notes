@@ -226,6 +226,7 @@ bin/teams-windows.sh --watch   # 2 秒ごとに読み、変わったときだけ
 | `bin/auto-rec-toggle.sh [on\|off\|status]` | 自動録音の ON/OFF（印は `AUTO_REC_FLAG`） |
 | `bin/shots-toggle.sh [on\|off\|status]` | 録音中のスクショの ON/OFF（印は `SHOTS_FLAG`） |
 | `bin/rec-shot.sh` | 「いま撮る」の合図。`SHOT_NOW_FLAG` を触るだけで、撮るのは監視 |
+| `bin/shots-target.sh [status\|front\|screen\|meeting\|window <id>\|--list\|--pick]` | スクショで撮る対象（`SHOT_TARGET`）。`window <id>` はそのウィンドウのアプリ名・タイトル・id を書く（`SHOT_WINDOW_*`）。`--list` は選べるウィンドウを `id<TAB>表示名` でメニュー向けに出す。`--pick` は Terminal で番号から選ぶ（タイトルが読める） |
 | `bin/open-note.sh [--today [日付]] [ファイル] [--print]` | 最後に書いたノート・日付ノート・ファイルを開く |
 | `bin/open-daily-note.sh` | 旧名。`open-note.sh --today` を呼ぶ |
 | `bin/mic-watch.sh` | どのアプリがマイクを使っているかを見張り、`MIC_WATCH_STATE` に書く |
@@ -233,6 +234,8 @@ bin/teams-windows.sh --watch   # 2 秒ごとに読み、変わったときだけ
 `status` の終了コードは 0=ON、1=OFF。
 `bin/rec-shot.sh` が自分で撮らないのは、SwiftBar に画面収録の権限を付けさせないためと、閉じたメニューを
 写さないため。
+`bin/shots-target.sh --list` は画面収録の権限が無い SwiftBar から走るので、ウィンドウのタイトルは空で返り、
+アプリ名と大きさで表示される。`--pick` は Terminal で走り、タイトルが出る。
 `bin/open-note.sh` は、覚えている最後のノートが実在する通常ファイルで、`$VAULT` の下にあるときだけ開く。
 
 **`bin/mic-watch.sh`** は判断も操作もしない。`swiftbar/recording.2s.sh` が状態ファイルを読んで動く。
@@ -285,7 +288,8 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 
 本物が無くても動かせるよう、いくつかにテスト用の口がある。`meeting-title.sh` とその監視は
 `MEETING_TITLE_INPUT=<ファイル>`、`mic-watch.sh` は `MIC_WATCH_INPUT=<ファイル>`、`rec-shots.sh` は
-`SHOTS_TEST=screen|front|meeting`（1 枚撮って終わる。権限と切り抜きの確認用）。
+`SHOTS_TEST=screen|front|meeting|window`（1 枚撮って終わる。権限と切り抜きの確認用）。`WIN_BIN=<パス>` を与えると
+`rec-shots.sh`・`shots-target.sh`・SwiftBar のプラグインは `bin/win-list` の代わりにそれを使う。
 
 **`lib/run-clean.sh`** が要る理由: `config.sh` は設定を export し、Terminal.app は起動時の環境変数を持ち続けて
 後のウィンドウにも渡す。その中で日本語の値が UTF-8 として二重に符号化されて壊れる。壊れた環境変数が設定

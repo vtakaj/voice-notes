@@ -106,6 +106,17 @@ export REC_CLEANUP_LAST="${REC_CLEANUP_LAST:-$VN_CONFIG_DIR/cleanup-last}"
 export SHOTS="${SHOTS:-auto}"
 export SHOTS_FLAG="${SHOTS_FLAG:-$VN_CONFIG_DIR/shots}"
 export SHOT_TARGET="${SHOT_TARGET:-front}"
+export SHOT_WINDOW_APP="${SHOT_WINDOW_APP:-}"
+export SHOT_WINDOW_TITLE="${SHOT_WINDOW_TITLE:-}"
+export SHOT_WINDOW_ID="${SHOT_WINDOW_ID:-}"
+vn_shot_target_label() {
+  case "${1:-$SHOT_TARGET}" in
+    meeting) echo "会議ウィンドウ" ;;
+    screen)  echo "画面全体" ;;
+    window)  if [ -n "$SHOT_WINDOW_APP" ]; then echo "選んだウィンドウ（${SHOT_WINDOW_APP}）"; else echo "選んだウィンドウ"; fi ;;
+    *)       echo "手前のウィンドウ" ;;
+  esac
+}
 export SHOT_INTERVAL="${SHOT_INTERVAL:-30}"
 export SHOT_SIMILAR="${SHOT_SIMILAR:-0.80}"
 export SHOT_MAX="${SHOT_MAX:-60}"

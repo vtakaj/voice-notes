@@ -229,6 +229,7 @@ It affects nothing. Run it **from Terminal**, so the accessibility permission be
 | `bin/auto-rec-toggle.sh [on\|off\|status]` | automatic recording on/off (the marker is `AUTO_REC_FLAG`) |
 | `bin/shots-toggle.sh [on\|off\|status]` | screenshots during a recording on/off (the marker is `SHOTS_FLAG`) |
 | `bin/rec-shot.sh` | "take a screenshot now" — only touches `SHOT_NOW_FLAG`; the watcher takes it |
+| `bin/shots-target.sh [status\|front\|screen\|meeting\|window <id>\|--list\|--pick]` | what the screenshots capture (`SHOT_TARGET`). `window <id>` records the app, title and id of that window (`SHOT_WINDOW_*`); `--list` prints the windows that can be picked as `id<TAB>label` for the menu; `--pick` chooses from a numbered list, in Terminal, where titles can be read |
 | `bin/open-note.sh [--today [DATE]] [FILE] [--print]` | open the last note written, a daily note, or a file |
 | `bin/open-daily-note.sh` | the old name; calls `open-note.sh --today` |
 | `bin/mic-watch.sh` | watch which app is using the microphone and write `MIC_WATCH_STATE` |
@@ -236,6 +237,8 @@ It affects nothing. Run it **from Terminal**, so the accessibility permission be
 `status` returns exit code 0 for on and 1 for off.
 `bin/rec-shot.sh` does not take the picture itself, so that SwiftBar never needs screen-recording permission and so
 that the closed menu is not in the shot.
+`bin/shots-target.sh --list` runs from SwiftBar, which has no screen-recording permission, so window titles come back
+empty there and a window shows as its app name and size; `--pick` runs in Terminal and shows the titles.
 `bin/open-note.sh` only opens the remembered last note if it still exists, is a regular file, and resolves to
 somewhere under `$VAULT`.
 
@@ -289,8 +292,9 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 
 Several of these have a test hook so they can run without the real thing:
 `MEETING_TITLE_INPUT=<file>` for `meeting-title.sh` and its watcher, `MIC_WATCH_INPUT=<file>` for `mic-watch.sh`,
-and `SHOTS_TEST=screen|front|meeting` for `rec-shots.sh` (take one picture and exit, for checking permissions and
-cropping).
+and `SHOTS_TEST=screen|front|meeting|window` for `rec-shots.sh` (take one picture and exit, for checking permissions and
+cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh` and the SwiftBar plugin use a stand-in for
+`bin/win-list`.
 
 **`lib/run-clean.sh`** exists because `config.sh` exports its settings, Terminal.app keeps the environment it was
 started with and hands it to every later window, and a Japanese value in there gets double-encoded as UTF-8 and

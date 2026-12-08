@@ -175,7 +175,8 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 |---|---|---|
 | `SHOTS` | `auto` | `auto`＝メニューの「📸 画面のスクショ」の ON/OFF（印 `SHOTS_FLAG`）に従う。`1`/`0` で強制 |
 | `SHOTS_FLAG` | `$VN_CONFIG_DIR/shots` | スクショ ON の印 |
-| `SHOT_TARGET` | `front` | `front`＝いちばん手前のウィンドウ 1 枚（自分が共有しているときも撮れる）/ `meeting`＝Teams の会議ウィンドウだけ（自分の共有は写らない）/ `screen`＝メインディスプレイ全体（メニューバーは切り落とす） |
+| `SHOT_TARGET` | `front` | `front`＝いちばん手前のウィンドウ 1 枚（自分が共有しているときも撮れる）/ `meeting`＝Teams の会議ウィンドウだけ（自分の共有は写らない）/ `screen`＝メインディスプレイ全体（メニューバーは切り落とす）/ `window`＝自分で選んだウィンドウ 1 枚（下の `SHOT_WINDOW_*` の 3 つ）。メニューの「撮る対象」か `bin/shots-target.sh` で選ぶ。録音中に変えると次の撮影から効く |
+| `SHOT_WINDOW_APP` / `SHOT_WINDOW_TITLE` / `SHOT_WINDOW_ID` | （空） | `SHOT_TARGET=window` で撮るウィンドウ。持ち主のアプリ名・ウィンドウのタイトル・選んだ時点の `CGWindowID`。`bin/shots-target.sh window <id>` が 3 つまとめて書く。監視は id → 同じアプリの同じタイトル → 同じアプリの手前のウィンドウ の順に探す |
 | `SHOT_INTERVAL` | `30` | 自動で撮る間隔（秒）。`0` で自動は止め、手動と ⌘⇧ のスクショだけ集める |
 | `SHOT_SIMILAR` | `0.80` | 前回残した画面とこれ以上似ていれば（SSIM）残さない。実測: 参加者の映像の揺れ 0.84〜0.90、資料の切り替わり 0.65〜0.76 |
 | `SHOT_MAX` | `60` | 1 回の録音で自動で残す上限 |

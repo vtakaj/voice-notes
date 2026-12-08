@@ -116,6 +116,7 @@ Leave it off normally and turn on "📸 画面のスクショ" in the menu only 
 
 - When it is on, `lib/rec-shots.sh` runs in the background from the start of the recording and captures **the frontmost window alone** every 30 seconds (`SHOT_TARGET=front`, `SHOT_INTERVAL`). A capture is kept in `~/recordings/<recording id>_shots/` only when it looks different from the last one kept (SSIM below `SHOT_SIMILAR`=0.80). Participants' video merely moving does not keep one.
 - The frontmost window is captured because **when you are the one sharing, the material does not appear in the Teams meeting window**. When you are watching someone else share, that Teams window is frontmost, so the same rule captures it. The same holds for Zoom, Meet, and in person. `SHOT_TARGET=meeting` (fixed to the Teams meeting window) and `screen` (the whole display, with the menu bar cropped off) are also available.
+- **To capture something other than the frontmost window, pick it under "撮る対象" in the menu**, below "📸 画面のスクショ": the whole screen, the Teams meeting window, or **one of the windows open right now** (`SHOT_TARGET=window`). SwiftBar cannot read window titles, so that list shows each window as its app name and size, the ones on screen first; "ウィンドウ名を見て選ぶ（Terminal で）" opens a numbered list with the titles in Terminal (`bin/shots-target.sh --pick`). The choice is written to the settings file, so it stays until you change it, and a change made during a recording applies from the next capture. If the picked window is closed, the watcher looks for a window of the same app with the same title, then for that app's frontmost window, and logs which one it took.
 - Because it captures per window (`screencapture -l`), **neither the menu bar nor SwiftBar's 🔴 appears**.
 - To keep what is on screen right now, use "📸 画面を撮る（まとめに入れる）" in the menu. SwiftBar only sends a signal; the watcher does the capturing, after the menu has closed.
 - **Standard macOS screenshots taken with ⌘⇧3/4/5 during the recording are also collected on stop** (only for recordings where this is on). The location is read from `defaults read com.apple.screencapture location` (default ~/Desktop).
@@ -125,10 +126,12 @@ Leave it off normally and turn on "📸 画面のスクショ" in the menu only 
 
 ```sh
 bin/shots-toggle.sh on|off|status                     # toggle without the menu
+bin/shots-target.sh screen                            # what to capture: front / screen / meeting, or window <id> (ids from --list or bin/win-list)
+bin/shots-target.sh --pick                            # pick one of the open windows from a numbered list (in Terminal, where titles are readable)
 tail /tmp/rec-shots.log                               # what was captured and what was discarded
 SHOT_DESCRIBE=1 voice-notes process ~/recordings/20261130-090005   # reprocess, folding the material into the summary
 lib/describe-shots.py ~/recordings/20261130-090005_shots --stats    # just the image descriptions (they accumulate in desc.tsv; --force redoes them)
-SHOTS_TEST=front lib/rec-shots.sh ~/.cache/voice-notes/t/20260101-000000  # capture the frontmost window once without recording (to check permissions; screen / meeting also work)
+SHOTS_TEST=front lib/rec-shots.sh ~/.cache/voice-notes/t/20260101-000000  # capture the frontmost window once without recording (to check permissions; screen / meeting / window also work)
 bin/win-list | awk -F'\t' '$4==0 && $9!=""'          # on-screen windows and their titles (empty titles mean no screen-recording permission)
 ```
 
@@ -397,6 +400,7 @@ bin/           Entry points
   teams-windows.sh        [diagnostic] Prints every Teams window name, for when the meeting name cannot be read
   rec-shot.sh             "📸 画面を撮る" (for SwiftBar). It only signals the screenshot watcher
   shots-toggle.sh         Turns screenshots on and off (for SwiftBar; turning it on mid-recording makes the plugin start the watcher)
+  shots-target.sh         Chooses what the screenshots capture: the frontmost window, the whole screen, the meeting window, or one window you pick (for SwiftBar; --pick lists them in Terminal)
   win-list                The window-listing program lib/rec-shots.sh builds (not in git)
 lib/           Parts
   config-lib.sh         Reading and writing the settings file, finding user data, the keychain
@@ -410,7 +414,7 @@ lib/           Parts
   make-multi-output.swift  Creates a multi-output device containing BlackHole (used when the wizard picks blackhole)
   meeting-title.sh      Prints the name of the Teams meeting currently open, on one line (called by rec-start.sh)
   meeting-title-watch.sh Rereads the meeting name during a recording when it could not be read at the start
-  rec-shots.sh          During a recording, periodically captures the frontmost window and keeps only the ones that changed, in <BASE>_shots/
+  rec-shots.sh          During a recording, periodically captures the chosen target (the frontmost window by default) and keeps only the ones that changed, in <BASE>_shots/
   rec-shots-start.sh    Starts the above for the current recording, detached, from inside Terminal
   win-list.swift        Prints the on-screen window list (CGWindowID, title, position). The source of bin/win-list
   collect-shots.sh      Collects the standard macOS screenshots taken with ⌘⇧3/4 during a recording into <BASE>_shots/ (called by process-audio.sh)

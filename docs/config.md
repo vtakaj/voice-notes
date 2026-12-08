@@ -175,7 +175,8 @@ Whatever makes polishing fail — a missing command, a timeout, a failed validat
 |---|---|---|
 | `SHOTS` | `auto` | `auto` follows the menu's "📸 画面のスクショ" on/off state (the `SHOTS_FLAG` marker). `1`/`0` force it |
 | `SHOTS_FLAG` | `$VN_CONFIG_DIR/shots` | The marker that screenshots are on |
-| `SHOT_TARGET` | `front` | `front` — the frontmost window alone (works while you are sharing) / `meeting` — only the Teams meeting window (your own sharing does not appear) / `screen` — the whole main display (the menu bar is cropped off) |
+| `SHOT_TARGET` | `front` | `front` — the frontmost window alone (works while you are sharing) / `meeting` — only the Teams meeting window (your own sharing does not appear) / `screen` — the whole main display (the menu bar is cropped off) / `window` — one window you picked (the three `SHOT_WINDOW_*` below). Chosen from the menu's "撮る対象" or with `bin/shots-target.sh`; a change during a recording takes effect from the next capture |
+| `SHOT_WINDOW_APP` / `SHOT_WINDOW_TITLE` / `SHOT_WINDOW_ID` | (empty) | The window `SHOT_TARGET=window` captures: the owning app's name, the window title and its `CGWindowID` at the time it was picked. `bin/shots-target.sh window <id>` writes all three. The watcher looks for the id first, then a window of that app with the same title, then that app's frontmost window |
 | `SHOT_INTERVAL` | `30` | How often to capture automatically (seconds). `0` stops automatic capture and collects only manual and ⌘⇧ screenshots |
 | `SHOT_SIMILAR` | `0.80` | Discard a capture this similar (SSIM) to the last one kept. Measured: participant video jitter 0.84–0.90, a slide change 0.65–0.76 |
 | `SHOT_MAX` | `60` | How many automatic captures to keep per recording |
