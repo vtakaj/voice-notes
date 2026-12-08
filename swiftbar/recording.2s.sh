@@ -218,7 +218,7 @@ target_item() {
   local chk=""; [ "$SHOT_TARGET" = "$1" ] && chk=" checked=true"
   echo "----$2 | bash=\"$BIN/shots-target.sh\" param1=$1 terminal=false refresh=true$chk"
 }
-echo "--撮る対象: ${WHAT}"
+echo "--撮る対象: ${WHAT} | bash=/usr/bin/true terminal=false"
 target_item front   "手前のウィンドウ（自分が共有していても撮れる）"
 target_item screen  "画面全体（メインディスプレイ。メニューバーは切り落とす）"
 target_item meeting "Teams の会議ウィンドウ"
