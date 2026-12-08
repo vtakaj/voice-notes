@@ -1,0 +1,30 @@
+name: Documentation / ドキュメント
+description: A page is wrong, unclear or missing, in English or Japanese. / 英語版か日本語版のページが間違っている、わかりにくい、足りない。
+title: "[Docs] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every page has an English and a Japanese version, and both are kept in sync. Name the page and the language you read.
+        すべてのページに英語版と日本語版があり、対で保たれています。読んだページと言語を書いてください。
+  - type: input
+    id: page
+    attributes:
+      label: Page / ページ
+      description: The URL, or the path such as `docs/install.ja.md`. / URL か、`docs/install.ja.md` のようなパス。
+      placeholder: https://vtakaj.github.io/voice-notes/ja/install/
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing? / 何が間違っている、または足りないか
+      description: Quote the passage if you can. / 該当箇所を引用できれば書いてください。
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested text / 直し方の案
+      description: Optional. In either language; the other side is updated with it. / 任意。どちらの言語でもよく、もう一方も合わせて直します。

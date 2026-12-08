@@ -1,0 +1,26 @@
+name: Question / 質問
+description: How do I ...? Something the documentation did not answer. / 使い方の質問。ドキュメントで答えが見つからなかったこと。
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If something does not work, use **Bug report** instead so the diagnosis is included.
+        動かない場合は、診断結果が入る **Bug report** を使ってください。
+  - type: textarea
+    id: question
+    attributes:
+      label: Question / 質問
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried / 試したこと
+      description: Pages you read, settings you changed, commands you ran. / 読んだページ、変えた設定、実行したコマンド。
+  - type: input
+    id: version
+    attributes:
+      label: voice-notes version / バージョン
+      description: The output of `voice-notes --version`, if relevant. / 関係があれば `voice-notes --version` の出力。
