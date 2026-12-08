@@ -1,0 +1,50 @@
+name: Feature request / 機能の要望
+description: Something voice-notes should do, or do differently. / voice-notes にしてほしいこと、変えてほしいこと。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [the documentation](https://vtakaj.github.io/voice-notes/) first: the setting or script may already exist.
+        まず [ドキュメント](https://vtakaj.github.io/voice-notes/ja/) を確かめてください。設定やスクリプトで既にできることがあります。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 困っていること
+      description: What you are trying to do and what gets in the way today. / 何をしたくて、今は何が妨げになっているか。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / 提案
+      description: What you would like voice-notes to do. A setting name, a menu item, an example of the note you want. / voice-notes にどう動いてほしいか。設定名、メニュー項目、ほしいノートの例など。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives / 代替案
+      description: Other ways you considered, including workarounds you use now. / 検討した別の方法や、今使っている回避策。
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 関係する部分
+      multiple: true
+      options:
+        - Install and setup / インストール・セットアップ
+        - Recording / 録音
+        - Transcription / 文字起こし
+        - Summary and templates / 要約・テンプレート
+        - Polish / 推敲
+        - Note output (Obsidian or folder) / ノートの出力
+        - SwiftBar menu / メニューバー
+        - Teams integration / Teams 連動
+        - Documentation / ドキュメント
+        - Other / その他
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 補足
+      description: Screenshots, sample notes, links. / スクリーンショット、ノートの例、リンクなど。
