@@ -280,7 +280,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `lib/write-notes.sh` | ノートを書き出す。`--name` はファイル名だけを出す |
 | `lib/collect-shots.sh` | 録音中に ⌘⇧3/4 で撮ったスクショを取り込む。`lib/collect-shots.sh <BASE> <終了エポック秒>` |
 | `lib/rec-shots.sh` | スクショの監視。`lib/rec-shots.sh <BASE>` |
-| `lib/rec-shots-start.sh` | いまの録音に対して上の監視を起こす。`--force` は ON/OFF を見ない |
+| `lib/rec-shots-start.sh` | いまの録音に対して上の監視を起こす。`--force` は ON/OFF を見ない。`SHOTS_PID` の隣のロックディレクトリで、同じ秒に重なった起動（メニューと `rec-start.sh`）を1本にする |
 | `lib/meeting-title.sh` | いまの会議名を 1 行出す。`--debug` は判断を stderr に出す。終了コード 0=取れた 1=無い 2=読めない |
 | `lib/meeting-title-watch.sh` | 録音が続く間、会議名を読み直す。`lib/meeting-title-watch.sh <BASE>` |
 | `lib/build-whisper-prompt.sh` | `vocab.txt` から whisper の初期プロンプトを作る（224 トークンで打ち切る） |

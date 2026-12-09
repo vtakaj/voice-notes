@@ -284,7 +284,7 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 | `lib/write-notes.sh` | write the notes. `--name` prints just the note's filename |
 | `lib/collect-shots.sh` | pick up ⌘⇧3/4 screenshots taken during the recording. `lib/collect-shots.sh <BASE> <end epoch>` |
 | `lib/rec-shots.sh` | the screenshot watcher. `lib/rec-shots.sh <BASE>` |
-| `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker |
+| `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker. A lock directory next to `SHOTS_PID` makes two starts in the same second (the menu's and `rec-start.sh`'s) leave one watcher |
 | `lib/meeting-title.sh` | print the current meeting's name. `--debug` explains the decision on stderr. Exit 0 got it / 1 none / 2 cannot read (no permission) |
 | `lib/meeting-title-watch.sh` | keep re-reading the meeting name while the recording continues. `lib/meeting-title-watch.sh <BASE>` |
 | `lib/build-whisper-prompt.sh` | build whisper's initial prompt from `vocab.txt`, truncating at the 224-token limit |

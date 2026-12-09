@@ -58,6 +58,7 @@ echo $$ > "$SHOTS_PID"
 cleanup() {
   [ "$(cat "$SHOTS_PID" 2>/dev/null)" = "$$" ] && rm -f "$SHOTS_PID"
   rm -f "$SHOTS_DIR/cap-tmp.png" "$SHOTS_DIR/cap-tmp.png.crop.png" "/tmp/rec-shots-started-$REC_ID"
+  rmdir "$SHOTS_PID.lock-$REC_ID" 2>/dev/null
 }
 trap cleanup EXIT
 
