@@ -1,4 +1,3 @@
-// 画面に出ているウィンドウの一覧を 1 行 1 枚で出す（bin/win-list のソース）。
 import Cocoa
 import CoreGraphics
 

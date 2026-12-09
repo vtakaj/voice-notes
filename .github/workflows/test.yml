@@ -25,9 +25,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # docs/distribution-design.md で決めた、この repo 独自の規約。
+      # Python の静的解析（ruff.toml の E9・F）。lint-conventions.sh が ruff を見つけて走らせる。
+      - name: ruff を入れる
+        run: pip install ruff
+
+      # docs/distribution-design.md で決めた、この repo 独自の規約（17 節・24 節）。
+      # VN_REQUIRE_RUFF=1 … 手元では ruff が無ければ飛ばすが、CI では無いこと自体を失敗にする。
       - name: 規約の lint
         run: bash tests/sh/lint-conventions.sh
+        env:
+          VN_REQUIRE_RUFF: "1"
 
       # 対象は *.sh と、拡張子が無くても 1 行目が bash の shebang のファイル（bin/voice-notes、
       # hooks/pre-commit）。lib/ の多くは source される部品で shebang が無いので、拡張子でも拾う。

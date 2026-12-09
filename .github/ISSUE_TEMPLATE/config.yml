@@ -1,0 +1,10 @@
+# Issue の入口。空欄の Issue は受け付けず、下のテンプレートから選んでもらう。
+# 質問用のテンプレートがあるので、Discussions は使わない（有効にしていない）。
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation / ドキュメント
+    url: https://vtakaj.github.io/voice-notes/
+    about: Install, usage, every setting and every script. Read it first; the answer is often there. / インストール、使い方、全設定、全スクリプトの説明。まずここを読んでください。
+  - name: When a step fails / うまく動かないとき
+    url: https://vtakaj.github.io/voice-notes/install/#exceptions-and-failures
+    about: The table of known failures and their fixes. Run `voice-notes doctor` and follow its → lines. / 既知の失敗と直し方の一覧。`voice-notes doctor` を実行して → の行に従ってください。

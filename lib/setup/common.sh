@@ -1,4 +1,3 @@
-# 初期設定ウィザード（lib/setup/main.sh）の共通部品。main.sh が config.sh の後に読む。
 VN_BREW="${VN_BREW:-brew}"
 VN_OLLAMA="${VN_OLLAMA:-ollama}"
 VN_OPEN="${VN_OPEN:-open}"

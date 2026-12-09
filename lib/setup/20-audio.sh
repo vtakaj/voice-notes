@@ -1,4 +1,3 @@
-# 手順 2: マイク（MIC_NAME）と、相手の声（Mac が鳴らす音）の録り方（SYS_CAPTURE）
 
 tap_probe() {
   local bin="$VN_REC_TAP"

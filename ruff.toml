@@ -1,0 +1,7 @@
+# Python の静的解析。CI の lint ジョブと tests/sh/lint-conventions.sh が `ruff check .` で走らせる。
+# 関門にするのは E9（構文エラー）と F（pyflakes: 未定義名・未使用 import など）だけ。体裁の規則は入れない。
+# target-version は配布先の macOS の python3（3.9）に合わせる。
+target-version = "py39"
+
+[lint]
+select = ["E9", "F"]

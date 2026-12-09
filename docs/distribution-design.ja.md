@@ -354,7 +354,7 @@ Ollama を選んだ場合はモデルの取得（9.6GB）に時間がかかる�
 - **LLM（B）** … anthropic には `temperature` を送らない（Sonnet 5.5 が 400 を返す）。本家 anthropic には `fallbacks: "default"` を付ける。API のモデルは `max_tokens` の下限 2048、要約は ollama 8192 / API 16000。OpenAI 本家は `max_completion_tokens`、互換サーバは `max_tokens`+`temperature`。`generate()` に `think`（ollama）・`json_schema`・`timeout` を追加。ollama の要約は `LLM_TIMEOUT` 未設定なら従来どおり 3600 秒。`title: false` のテンプレートではタイトルを作らない。タスク表は minutes / oneonone / sales にあり、lecture / simple には無い。`POLISH` は `0`/`none`→off、`1`/`yomiyasu`→claude-cli も受け付ける。
 - **出力（C）** … `meeting` のときの Obsidian リンクは `[[transcripts/名前]]`・`[[meetings/名前]]` と vault からのパスで書く（会議ファイルと文字起こしが同名のため）。会議ファイルに `_2` が付いたら文字起こしも同じ名前にそろえる。`OUTPUT_TRANSCRIPT=0` でも画像は要約ノートに入れる（`### 画面に出た資料` → `#### mm:ss`）。`folder` の相対リンクは空白・`(`・`)`・`%` だけを `%xx` にする。`open-daily-note.sh` のラッパは `readlink -f` で実体を解決する（`~/bin` の symlink から呼ばれるため）。追加: `open-note.sh --print`、`open-note.sh <ファイル>`、`open-note.sh --today YYYY-MM-DD`、`write-notes.sh --name`（ノートのファイル名を決める唯一の場所）、`VN_NOTIFY=0`（テスト用）。name-speakers の退避先は vault からの相対パスにする（同名の衝突を避ける）。
 - **ASR（C）** … whisper-cli が無いときは `ASR_ENGINE=whisper` でも、単一 WAV の古い録音でも、通知して exit 1。
-- **録音（G）** … `bin/rec-tap` は Core Audio のプロセスタップに加え、第 2 の方式として ScreenCaptureKit の音声キャプチャ（`REC_TAP_ENGINE=sck`、権限は「画面収録」）を持つ。`--probe` は自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで判定する（権限が無くても 0 のデータが届き、無音と見分けられないため）。`TapAutoStart` は 0（1 だと最初の音まで開始を待ち、mic と頭がずれる）。`rec-start.sh` は tap が使えないとき sck → BlackHole（あれば）→ mic だけ、の順に退避する。**権限の判定は rec-tap ではなく起動元の責任プロセス（Terminal）に対して行われる**。Claude Code のシェルから起こすと、`NSAudioCaptureUsageDescription` の無いアプリとしてダイアログ無しで拒否された（実測。tccd のログ）。Info.plist をバイナリに埋め込んでも判定の対象は変わらなかった。Terminal.app の Info.plist にもこのキーは無いので、Terminal からも拒否される恐れがある（**未確認**。確認用のスクリプトを用意済み）。拒否されれば rec-start.sh が sck（画面収録の権限）に自動で切り替える。根本的な解決は rec-tap を `.app` にして `open` で起こし、自分を責任プロセスにすること（v1.1 の候補。23 節で実施）。
+- **録音（G）** … `bin/rec-tap` は Core Audio のプロセスタップに加え、第 2 の方式として ScreenCaptureKit の音声キャプチャ（`REC_TAP_ENGINE=sck`、権限は「画面収録」）を持つ。`--probe` は自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで判定する（権限が無くても 0 のデータが届き、無音と見分けられないため）。`TapAutoStart` は 0（1 だと最初の音まで開始を待ち、mic と頭がずれる）。`rec-start.sh` は tap が使えないとき sck → BlackHole（あれば）→ mic だけ、の順に退避する。**権限の判定は rec-tap ではなく起動元の責任プロセス（Terminal）に対して行われる**。Claude Code のシェルから起こすと、`NSAudioCaptureUsageDescription` の無いアプリとしてダイアログ無しで拒否された（実測。tccd のログ）。Info.plist をバイナリに埋め込んでも判定の対象は変わらなかった。Terminal.app の Info.plist にもこのキーは無いので、Terminal からも拒否される恐れがある（**未確認**。確認用のスクリプトを用意済み）。拒否されれば rec-start.sh が sck（画面収録の権限）に自動で切り替える。根本的な解決は rec-tap を `.app` にして `open` で起こし、自分を責任プロセスにすること（v1.1 の候補。25 節で実施）。
 - **インストーラ・ウィザード（D）** … `setup --only 手順,…`（メニューの「変更する」は `--only llm`）。辞書の初期化は `.example` の架空の社名・人名の行を `# ` でコメントにして写す（`vocab-ignore.txt` だけはそのまま）。`--probe` が 2/3 でもウィザードは止めず「もう一度 / BlackHole / このまま」を選ばせる。API の同意の既定は、新しいプロバイダは N、前回と同じなら Y。URL が localhost の OpenAI 互換は同意を聞かない。ログイン項目への追加の既定は Y。任意の機能に「自動録音の ON/OFF」と「話者分離を断ったら DIARIZE=0」を追加。install.sh は clone 済みの中から実行したときは pull しない（更新は `voice-notes update`）、`brew bundle --no-upgrade`、brew 以外で入れた SwiftBar があれば cask を飛ばす。uninstall は消さずに `~/.Trash` へ移し、既定はすべて「残す」。SwiftBar のテンプレート・AI・設定・診断の項目は停止中だけ出す。`lib/make-multi-output.swift` はビルドのみ確認（実機で装置を作る動作は未確認。作る装置の名前は内蔵スピーカーなら「Mac と BlackHole」）。
 - **レビュー後の修正と、設計書に無かった実装（PM）** … `$VN_CONFIG_DIR/processed.tsv`（write-notes.sh が「録音 ID<TAB>ノートのパス」を追記し、cleanup-recordings.sh が `OUTPUT_TRANSCRIPT=0` のときの「処理済み」の判定に使う）。rec-start.sh は SwitchAudioSource が無いとき `rec-tap --list` から出力名を読む。install.sh は `VN_HOME` に手で直した変更があれば pull を飛ばす。uninstall.sh はキーチェーンのキーとリポジトリ本体も片付けるか聞く。doctor が BlackHole と複数出力装置を検査するのは `SYS_CAPTURE=blackhole` のときだけ。migrate は `whisper-prompt.txt` も移す。`BLEED_OUTPUTS` の既定に `Speakers`（英語表示の Mac）を足した。blackhole の出力切替の対応表に `Speakers` と「それ以外は `<出力名>とBlackHole`」（make-multi-output.swift が作る名前）を足した。tap が使えないときの sck への退避は終了コード 2 だけでなく 3 やビルド失敗でも試す。tap / off の録音開始時に古い `/tmp/rec-prev-output` を消す。`POLISH` の別名は config.sh で一度だけ正規化する。録音フォルダがまだ無い Mac で SwiftBar が cleanup を 2 秒おきに起こし続けないよう、cleanup は印を残し、プラグインはフォルダがあるときだけ呼ぶ。全角文字の直前の `$VAR` は `${VAR}` に統一した（既存コードの分も）。
 - **採らなかった指摘** … `install.sh` 全体を `main()` で包む（正式手順をダウンロード→実行の 2 段階にしたので、パイプ実行の問題は起きにくい。対話は /dev/tty から読む）。rec-start.sh の分岐のテスト（/tmp に固定で書くパスを変数にする必要があり、状態ファイルの移動（別タスク）と一緒に行う）。
@@ -460,7 +460,8 @@ SwiftBar のメニューで `--front` を付けるのは、利用者が見て入
   shellcheck は **error だけを関門**にし、warning 以下は `continue-on-error` で参考として出す
   （この repo に当てた実績がなく件数が未確認なので、関門にすると CI が赤のまま始まる）。
   件数を片付けてから `-S warning` に上げる ── **2026-12-04 に実施。20 節を参照**。
-- `tests/sh/lint-conventions.sh` … shellcheck が見ないこの repo 独自の規約を 4 本。
+- `tests/sh/lint-conventions.sh` … shellcheck が見ないこの repo 独自の規約。最初は 4 本、24 節からはコメント禁止、
+  `--help` の見出しの範囲、`command rm`、ruff も見る。
   `sed -i` の BSD 形式（9 節）、ノートのフォルダ名を `NOTES_*_DIR` から組む（4 節）、
   作者固有の値を配布物に残さない（1.2 節）、`/tmp` の直書きを増やさない。
   最後は既存の負債なので「基準値 116 件（2026-12-03 実測）から増えていないこと」を見る。
@@ -618,7 +619,7 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
 
 確認したこと: YAML がパースできる、`tools/docs-sync.sh --check` が通る、`mkdocs build --strict` 終了コード 0。
 
-## 20. 会議の言語で要約する（`SUM_LANG`、2026-12-04）
+## 23. 会議の言語で要約する（`SUM_LANG`、2026-12-04）
 
 18 節は「日本語の会議向けの道具だから」と指示文を日本語のままにした。issue #6 で英語の会議への要望が出たので、
 「会議の言語で」に規則を改めた。既定は日本語のまま。
@@ -642,7 +643,44 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
 - **やっていないこと（issue の後半）**: process-audio.sh と diarize.py が書く話者ラベル 自分/相手/話者/画面、
   ノートの見出し、CLI の出力、メニュー。代わりに英語テンプレートがラベルの意味を説明する。
 
-## 23. 録音ヘルパーのアプリ `bin/voice-notes.app`（2026-12-09）
+## 24. 守るだけだった規則を lint の関門にする（2026-12-04）
+
+19 節は 4 種類のコメントを残し、それ以外は人の注意に任せた。shell の規約にも「lint が見ない」ものが 2 本あった。
+コーディングエージェントは文章の規則を守るが、守らなくなる時が来る。そこで書いてあるだけだった規則を
+`tests/sh/lint-conventions.sh` の検査にした。`lint` ジョブと `tests/run.sh` の両方で走る。
+
+- **ソースにコメントを書かない**: すべての `*.sh`（`bin/voice-notes` と `hooks/pre-commit` を含む）、`*.py`、`*.swift`。
+  許すのは shebang、`# shellcheck disable=…` / `source=…`、`# <bitbar.*>` の 2 行、12 本のスクリプトの `--help` の見出し
+  （範囲はそのファイル自身の `sed -n 'a,bp'` から読む）。shell の走査は here-document、複数行の引用、引用の中の `$( )` を
+  追うので、テストの fixture の `###` や `#!/bin/bash` のスタブは誤検知しない。`.py` と、`exec python3 - <<'PY'` で
+  埋め込んだ Python は Python の `tokenize` で見るので、文字列の中の `#` も誤検知しない。走査が引用を追えなくなったら、
+  黙って検査を弱めずに失敗として報告する。
+- **`--help` の見出しの範囲**: 自分自身を指す `sed -n 'a,bp'` ごとに、a〜b 行がすべて `#` で始まり、b+1 行がそうでなく、
+  a が 2 なら 1 行目が shebang であること。19 節が「どのテストも捕まえない」と書いた穴がこれ。
+- **`rm` は `command rm`。**
+- **ruff**（`ruff.toml`: 構文エラーの `E9` と pyflakes の `F`。target は macOS 同梱の Python 3.9）。入っていれば走る。
+  CI は入れてから `VN_REQUIRE_RUFF=1` で走らせるので、無ければ飛ばさず失敗する。手元では飛ばしたと表示する。
+  `Brewfile.dev` で入る。
+
+初回に見つかったものと、その始末:
+
+- `voice-notes migrate --help` が `DRY=0` を表示していた。範囲 `2,7p` が 1 行長かった。`config`・`profiles`・`templates`
+  は空行で終わっていた。19 節で見出しの行を消したのに範囲を動かしていなかった。
+- 19 節を生き残ったコメントが 60 件。source される shell 25 本（`lib/cli/`、`lib/setup/`、`lib/config-lib.sh`、
+  `config.sh`）と Swift 5 本の 1 行目の題（ツールが shebang かもしれないとして飛ばした）。`bin/dedup-notes.sh`・
+  `bin/retag-notes.sh`・`bin/suggest-corrections.sh`・`lib/build-whisper-prompt.sh` に埋め込んだ Python の行コメント 13 件と
+  行末コメント 16 件（here-document の中身を飛ばした）。`swiftbar/recording.2s.sh` の 1 件。すべて消した。
+  見出しを持つ `lib/cli/` の 6 本は 1 行目を消したので範囲が 1 行目から始まる: `config` 1–7、`doctor` 1–7、`migrate` 1–5、
+  `profiles` 1–5、`templates` 1–6、`update` 1–5。
+- `bin/`・`lib/`・`swiftbar/` の素の `rm` 36 件を `command rm` にした。
+- ruff はプレースホルダーの無い f 文字列を 1 件見つけた（`lib/name-speakers.py`）。広い規則は見たうえで入れなかった。
+  `E4`/`E7` は import の前の `sys.path` の操作や 1 文字の変数名を指すが、それは体裁で、欠陥ではない。
+
+あえてやらなかったこと: コメントに `TMP_BASELINE` のような基準値を置くこと。状態ファイルを移すのと違って
+コメントを消すのはただなので、関門はゼロから始める。pre-commit フックは引き続きドキュメントの対だけを見る。
+ここで lint を走らせるには shellcheck も要るし、CI が 1 分以内に同じ結果を返す。
+
+## 25. 録音ヘルパーのアプリ `bin/voice-notes.app`（2026-12-09）
 
 macOS 27.2.1 への更新（2026-12-08 08:11）からこの変更までの間、SwiftBar のメニューから始めた録音はすべてマイクが
 無音で、相手の声だけが録れていた。原因は tccd のログにある。27.2.1 では、Terminal が AppleScript の `do script` で

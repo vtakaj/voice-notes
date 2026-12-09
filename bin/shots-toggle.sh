@@ -4,8 +4,8 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 
 case "${1:-toggle}" in
   on)     mkdir -p "$(dirname "$SHOTS_FLAG")"; : > "$SHOTS_FLAG" ;;
-  off)    rm -f "$SHOTS_FLAG" ;;
-  toggle) if [ -f "$SHOTS_FLAG" ]; then rm -f "$SHOTS_FLAG"
+  off)    command rm -f "$SHOTS_FLAG" ;;
+  toggle) if [ -f "$SHOTS_FLAG" ]; then command rm -f "$SHOTS_FLAG"
           else mkdir -p "$(dirname "$SHOTS_FLAG")"; : > "$SHOTS_FLAG"; fi ;;
   status) ;;
   *) echo "使い方: $0 [on|off|toggle|status]"; exit 2 ;;

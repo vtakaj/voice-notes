@@ -1,4 +1,3 @@
-# voice-notes config … ユーザー設定（$VN_CONFIG_DIR/config.sh）を見る・変える
 #   voice-notes config list            主な設定の値と出どころ（環境変数 / ユーザー設定 / 既定）
 #   voice-notes config get KEY         ユーザー設定ファイルの値（無ければ終了コード 1）
 #   voice-notes config set KEY VALUE   ユーザー設定ファイルに書く（あれば置き換える）
@@ -104,7 +103,7 @@ case "$sub" in
   path)
     vn_config_path ;;
   -h|--help|help)
-    sed -n '2,9p' "$LIB/cli/config.sh" | sed 's/^# \{0,1\}//' ;;
+    sed -n '1,7p' "$LIB/cli/config.sh" | sed 's/^# \{0,1\}//' ;;
   *)
     echo "不明なサブコマンド: config ${sub}（list / get / set / unset / edit / path）" >&2; exit 2 ;;
 esac

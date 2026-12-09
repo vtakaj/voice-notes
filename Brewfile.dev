@@ -3,6 +3,7 @@
 # CI（.github/workflows/test.yml）の lint ジョブと同じものを、手元でも走らせるために入れる。
 #   shellcheck -s bash -S warning $(git ls-files '*.sh') bin/voice-notes hooks/pre-commit
 brew "shellcheck"   # shell の静的解析。CI は warning までを関門にし、info 以下は参考として出す
+brew "ruff"         # Python の静的解析。ruff.toml の E9・F だけを関門にする。tests/sh/lint-conventions.sh が見つければ走らせる
 
 # shfmt（整形）は入れていない。66 本すべてに当てると全部が書き換わり、
 # 今回頼まれていない大きな差分になる。入れるなら整形のタイミングを決めてから。

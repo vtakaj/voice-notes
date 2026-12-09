@@ -353,7 +353,7 @@ Because choosing Ollama means a long model download (9.6 GB), the wizard states 
 - **LLM (B)** — `temperature` is not sent to anthropic (Sonnet 5.5 returns 400). Anthropic proper gets `fallbacks: "default"`. API models have a `max_tokens` floor of 2048; summaries use 8192 on ollama and 16000 on an API. OpenAI proper uses `max_completion_tokens`, compatible servers use `max_tokens` plus `temperature`. `generate()` gained `think` (ollama), `json_schema` and `timeout`. An ollama summary still gets 3600 seconds when `LLM_TIMEOUT` is unset. A `title: false` template produces no title. The task table exists in minutes / oneonone / sales and not in lecture / simple. `POLISH` also accepts `0`/`none`→off and `1`/`yomiyasu`→claude-cli.
 - **Output (C)** — in `meeting` layout the Obsidian links are written as vault-relative paths, `[[transcripts/name]]` and `[[meetings/name]]` (because the meeting file and the transcript share a name). When the meeting file gets a `_2`, the transcript is renamed to match. Even with `OUTPUT_TRANSCRIPT=0` the images go into the summary note (`### 画面に出た資料` → `#### mm:ss`). In `folder` relative links, only spaces, `(`, `)` and `%` are percent-encoded. The `open-daily-note.sh` wrapper resolves the real file with `readlink -f` (because it is called through a symlink in `~/bin`). Added: `open-note.sh --print`, `open-note.sh <file>`, `open-note.sh --today YYYY-MM-DD`, `write-notes.sh --name` (the single place that decides a note's file name), and `VN_NOTIFY=0` (for tests). name-speakers' backup location is a vault-relative path (to avoid collisions between identical names).
 - **ASR (C)** — without whisper-cli, both `ASR_ENGINE=whisper` and an old single-WAV recording notify and exit 1.
-- **Recording (G)** — besides the Core Audio process tap, `bin/rec-tap` has a second method, ScreenCaptureKit audio capture (`REC_TAP_ENGINE=sck`, permission "screen recording"). `--probe` plays a -80 dBFS sound itself and judges with a tap that captures only our own process, muted (because without permission the data still arrives as zeros, indistinguishable from silence). `TapAutoStart` is 0 (with 1 it waits for the first sound before starting, which skews the head against the mic). When the tap is unavailable, `rec-start.sh` falls back in the order sck → BlackHole (if present) → microphone alone. **The permission is judged against the responsible process that launched it (Terminal), not against rec-tap.** Started from Claude Code's shell, it was denied with no dialog, as an app with no `NSAudioCaptureUsageDescription` (measured, from tccd's log). Embedding an Info.plist in the binary did not change what is judged. Terminal.app's own Info.plist has no such key either, so Terminal may be denied as well (**unverified**; a script to check it is ready). If it is denied, rec-start.sh switches to sck (screen-recording permission) automatically. The real fix is to make rec-tap an `.app` and launch it with `open`, making it the responsible process itself (a candidate for v1.1; done in section 23).
+- **Recording (G)** — besides the Core Audio process tap, `bin/rec-tap` has a second method, ScreenCaptureKit audio capture (`REC_TAP_ENGINE=sck`, permission "screen recording"). `--probe` plays a -80 dBFS sound itself and judges with a tap that captures only our own process, muted (because without permission the data still arrives as zeros, indistinguishable from silence). `TapAutoStart` is 0 (with 1 it waits for the first sound before starting, which skews the head against the mic). When the tap is unavailable, `rec-start.sh` falls back in the order sck → BlackHole (if present) → microphone alone. **The permission is judged against the responsible process that launched it (Terminal), not against rec-tap.** Started from Claude Code's shell, it was denied with no dialog, as an app with no `NSAudioCaptureUsageDescription` (measured, from tccd's log). Embedding an Info.plist in the binary did not change what is judged. Terminal.app's own Info.plist has no such key either, so Terminal may be denied as well (**unverified**; a script to check it is ready). If it is denied, rec-start.sh switches to sck (screen-recording permission) automatically. The real fix is to make rec-tap an `.app` and launch it with `open`, making it the responsible process itself (a candidate for v1.1; done in section 25).
 - **Installer and wizard (D)** — `setup --only step,…` (the menu's "変更する" uses `--only llm`). Initializing the dictionaries copies the `.example` rows with their fictional company and personal names commented out with `# ` (`vocab-ignore.txt` alone is copied as is). A `--probe` result of 2 or 3 does not stop the wizard; it offers "again / BlackHole / leave it". The default for the API consent is N for a new provider and Y when it matches last time. An OpenAI-compatible URL on localhost is not asked for consent. The default for adding a login item is Y. "Turn automatic recording on/off" and "set DIARIZE=0 if speaker separation is declined" were added to the optional features. install.sh does not pull when run from inside an existing clone (updating is `voice-notes update`), uses `brew bundle --no-upgrade`, and skips the cask when SwiftBar was installed outside brew. uninstall moves things to `~/.Trash` rather than deleting them, and everything defaults to "keep". The template, LLM, settings and diagnostics menu items appear only while idle. `lib/make-multi-output.swift` has only been confirmed to build (creating a real device on hardware is unverified; the name it creates is "Mac と BlackHole" for the built-in speakers).
 - **Post-review fixes, and implementation not in the design (PM)** — `$VN_CONFIG_DIR/processed.tsv` (write-notes.sh appends "recording id<TAB>note path", and cleanup-recordings.sh uses it to decide "processed" when `OUTPUT_TRANSCRIPT=0`). rec-start.sh reads the output name from `rec-tap --list` when SwitchAudioSource is absent. install.sh skips the pull when `VN_HOME` has local edits. uninstall.sh also asks about the keychain entries and the repository itself. doctor only checks BlackHole and the multi-output device when `SYS_CAPTURE=blackhole`. migrate moves `whisper-prompt.txt` too. `Speakers` (a Mac displaying in English) was added to `BLEED_OUTPUTS`'s default. `Speakers` and "otherwise `<output name>とBlackHole`" (the name make-multi-output.swift creates) were added to the blackhole output-switching table. The fallback to sck is tried not only on exit code 2 but on 3 and on a build failure. A stale `/tmp/rec-prev-output` is removed when a tap or off recording starts. `POLISH`'s aliases are normalized once, in config.sh. So that SwiftBar does not call cleanup every 2 seconds on a Mac with no recordings folder yet, cleanup leaves a marker and the plugin only calls it when the folder exists. `$VAR` immediately before a full-width character was unified to `${VAR}` (in the existing code too).
 - **Review points not taken** — wrapping all of `install.sh` in a `main()` (the official procedure is now download-then-run in two steps, so the pipe problem is unlikely; interactive reads come from /dev/tty). Testing rec-start.sh's branches (it would need the hardcoded /tmp paths turned into variables, so it goes together with moving the state files, which is a separate task).
@@ -436,7 +436,8 @@ What was blank in this repository was static analysis and CI, so only those were
   For shellcheck **only errors are a gate**; warnings and below are shown for reference with `continue-on-error`
   (it had never been run against this repository and the count was unknown, so making it a gate would have started CI off red).
   Raise it to `-S warning` once the count is cleared — **done on 2026-12-04; see section 20**.
-- `tests/sh/lint-conventions.sh` — four rules of this repository's own that shellcheck does not look at.
+- `tests/sh/lint-conventions.sh` — rules of this repository's own that shellcheck does not look at: four at first,
+  and from section 24 on also the no-comment rule, the `--help` header ranges, `command rm` and ruff.
   The BSD form of `sed -i` (section 9), building note folder names from `NOTES_*_DIR` (section 4),
   keeping author-specific values out of what is distributed (section 1.2), and not adding more hardcoded `/tmp`.
   The last one is existing debt, so what it checks is "no more than the baseline of 116 (measured 2026-12-03)".
@@ -593,7 +594,7 @@ release of an action or of MkDocs would never have been offered. The file now as
 
 Verified: the YAML parses, `tools/docs-sync.sh --check` passes, `mkdocs build --strict` exit 0.
 
-## 20. Summaries in the language of the meeting (`SUM_LANG`, 2026-12-04)
+## 23. Summaries in the language of the meeting (`SUM_LANG`, 2026-12-04)
 
 Section 18 kept the prompts Japanese because "this is a tool for Japanese meetings". Issue #6 asked for English
 meetings, so the rule became "the language of the meeting", with Japanese still the default.
@@ -619,7 +620,45 @@ meetings, so the rule became "the language of the meeting", with Japanese still 
 - **Not done (the second half of the issue)**: the speaker labels 自分/相手/話者/画面 that process-audio.sh and
   diarize.py write, the note headings, the CLI output and the menu. The English templates explain the labels instead.
 
-## 23. The recording helper app `bin/voice-notes.app` (2026-12-09)
+## 24. Turning the honour-system rules into lint gates (2026-12-04)
+
+Section 19 kept four kinds of comment and left the rest to discipline, and the shell conventions had two rules "the
+lint does not check". A coding agent follows prose until it does not, so the rules that were only written down became
+checks in `tests/sh/lint-conventions.sh`, which runs in the `lint` job and again inside `tests/run.sh`:
+
+- **No comments in the source**: every `*.sh` (plus `bin/voice-notes` and `hooks/pre-commit`), `*.py` and `*.swift`.
+  Allowed: the shebang, `# shellcheck disable=…` / `source=…`, the two `# <bitbar.*>` lines, and the `--help` header
+  block of the twelve scripts, whose range the check reads out of the file's own `sed -n 'a,bp'`. The shell scanner
+  tracks here-documents, multi-line quotes and `$( )` inside quotes, so the `###` lines in the test fixtures and the
+  `#!/bin/bash` stubs are not false positives; the `.py` files and the Python inside the `exec python3 - <<'PY'`
+  wrappers go through Python's `tokenize`, so a `#` inside a string is not one either. If the scanner loses track of a
+  quote it reports that as a failure rather than silently checking less.
+- **The `--help` header ranges**: for each `sed -n 'a,bp'` that points at the script itself, lines a..b are all `#`
+  lines, line b+1 is not, and when a is 2 line 1 is a shebang. This is the hole section 19 called "no test catches it".
+- **`command rm`, never bare `rm`.**
+- **ruff** (`ruff.toml`: `E9` syntax errors and `F` pyflakes, target Python 3.9, the version macOS ships) when it is
+  installed. The CI job installs it and sets `VN_REQUIRE_RUFF=1`, so a missing ruff fails there instead of being skipped;
+  locally the lint says it skipped. `Brewfile.dev` installs it.
+
+What the first run found, and what was done about it:
+
+- `voice-notes migrate --help` printed `DRY=0`: its range `2,7p` was one line too long, and `config`, `profiles` and
+  `templates` ended on a blank line. Section 19 had deleted header lines without moving the ranges.
+- 60 comments had survived section 19: a one-line title on line 1 of the 25 sourced shell files (`lib/cli/`, `lib/setup/`,
+  `lib/config-lib.sh`, `config.sh`) and of the five Swift sources, which the tool had skipped as a possible shebang;
+  13 full-line and 16 inline comments in the Python embedded in `bin/dedup-notes.sh`, `bin/retag-notes.sh`,
+  `bin/suggest-corrections.sh` and `lib/build-whisper-prompt.sh`, whose here-document bodies it had skipped; and one in
+  `swiftbar/recording.2s.sh`. All deleted. Removing line 1 of the six `lib/cli/` scripts with a header moved their ranges
+  to start at line 1: `config` 1–7, `doctor` 1–7, `migrate` 1–5, `profiles` 1–5, `templates` 1–6, `update` 1–5.
+- 36 bare `rm` in `bin/`, `lib/` and `swiftbar/` became `command rm`.
+- ruff found one f-string without placeholders (`lib/name-speakers.py`). The wider rule sets were looked at and not
+  adopted: `E4`/`E7` flag the `sys.path` edits before the imports and one-letter names, which is style, not defects.
+
+Not done, on purpose: a baseline counter like `TMP_BASELINE` for the comments. Deleting a comment is free, unlike
+moving a state file, so the gate starts at zero. The pre-commit hook still checks only the documentation pair; running
+the lint there would also need shellcheck installed, and CI reports the same result within a minute.
+
+## 25. The recording helper app `bin/voice-notes.app` (2026-12-09)
 
 Every recording started from the SwiftBar menu between the macOS 27.2.1 update (2026-12-08 08:11) and this change had a
 silent microphone track, while the far side recorded normally. The cause is in tccd's log: on 27.2.1 a command that

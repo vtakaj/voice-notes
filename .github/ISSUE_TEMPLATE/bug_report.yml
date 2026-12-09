@@ -1,0 +1,126 @@
+name: Bug report / バグ報告
+description: Something does not work as documented. / 説明どおりに動かない。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Before filing, run `voice-notes doctor` in a new Terminal window and follow its `→` lines; many problems end there.
+        `voice-notes doctor --report` leaves a txt on the Desktop with the diagnosis, the settings (API keys masked) and the last 200 lines of the recording logs. It contains **meeting names and file names**, so read it before pasting any of it here.
+
+        報告ありがとうございます。まず新しい Terminal で `voice-notes doctor` を実行し、`→` の行に従ってください。多くの問題はそこで解決します。
+        `voice-notes doctor --report` はデスクトップに診断結果・設定（API キーは伏せ字）・録音ログの末尾 200 行をまとめた txt を作ります。**会議名やファイル名が含まれる**ので、貼る前に中身を確かめてください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / 何が起きましたか
+      description: One or two sentences. / 1〜2 文で。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 再現手順
+      description: What you did, in order. Include the exact command or the menu item you clicked. / 行った操作を順に。実行したコマンドやクリックしたメニュー項目をそのまま書いてください。
+      placeholder: |
+        1. Click 🔴 in the menu bar
+        2. Speak for a minute, then click ⏹
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour / 期待した動き
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour / 実際の動き
+      description: Paste the exact error message if there is one. / エラーメッセージがあればそのまま貼ってください。
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where does it happen? / どの段階で起きますか
+      options:
+        - Install (install.sh) / インストール
+        - Setup wizard (voice-notes setup) / セットアップ
+        - Recording / 録音
+        - Transcription / 文字起こし
+        - Summary (LLM) / 要約
+        - Polish / 推敲
+        - Writing the note (Obsidian or folder) / ノートの出力
+        - SwiftBar menu / メニューバー
+        - Teams auto start and stop / Teams 連動の自動録音
+        - Update (voice-notes update) / 更新
+        - Other / その他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: voice-notes version / バージョン
+      description: The output of `voice-notes --version`. / `voice-notes --version` の出力。
+      placeholder: voice-notes v1.2.3-4-gabcdef0（/Users/you/voice-notes）
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version / macOS のバージョン
+      description: Apple menu → About This Mac, or `sw_vers -productVersion`. / Apple メニュー → このMacについて、または `sw_vers -productVersion`。
+      placeholder: "26.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: asr
+    attributes:
+      label: Speech recognizer / 音声認識
+      description: ASR_ENGINE in `voice-notes config`. / `voice-notes config` の ASR_ENGINE。
+      options:
+        - apple (on-device)
+        - whisper
+        - Not sure / わからない
+    validations:
+      required: true
+  - type: dropdown
+    id: llm
+    attributes:
+      label: Summarizing LLM / 要約に使う LLM
+      description: SUM_PROVIDER in `voice-notes config`. / `voice-notes config` の SUM_PROVIDER。
+      options:
+        - ollama (local)
+        - openai
+        - anthropic
+        - Other OpenAI-compatible server (LM Studio etc.) / その他の OpenAI 互換サーバー
+        - Not relevant / 関係ない
+        - Not sure / わからない
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `voice-notes doctor` / `voice-notes doctor` の出力
+      description: Paste the whole output. Remove anything you do not want public. / 出力全体を貼ってください。公開したくない部分は消してください。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / ログ
+      description: The relevant part of the `rec-*.log` files, or of the `--report` txt. Remove meeting names and personal names. / `rec-*.log` や `--report` の txt の該当部分。会議名や人名は消してください。
+      render: text
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist / 確認
+      options:
+        - label: I ran `voice-notes doctor` and followed its `→` lines. / `voice-notes doctor` を実行し、`→` の行に従った。
+          required: true
+        - label: I removed meeting names, personal names and API keys from everything pasted above. / 貼り付けた内容から会議名・人名・API キーを消した。
+          required: true

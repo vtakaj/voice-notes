@@ -1,4 +1,3 @@
-# 手順 3: 業種・役割（profile.txt）と、自分の呼ばれ方（me.txt）
 
 step_profile() {
   step_header "業種・役割と、会議での呼ばれ方"

@@ -1,4 +1,3 @@
-// Mac が鳴らす音（相手の声）を WAV（16kHz mono 16bit）に録る。BlackHole も複数出力装置も使わない。
 
 import AVFoundation
 import CoreAudio

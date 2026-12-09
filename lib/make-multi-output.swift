@@ -1,4 +1,3 @@
-// BlackHole 入りの「複数出力装置」を作る（SYS_CAPTURE=blackhole を選んだ人向け。初期設定ウィザードが呼ぶ）。
 import CoreAudio
 import Foundation
 

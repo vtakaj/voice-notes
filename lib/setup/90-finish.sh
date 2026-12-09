@@ -1,4 +1,3 @@
-# 手順 9: 仕上げ（SwiftBar の起動とログイン項目、voice-notes doctor、残っている手作業の一覧）
 
 setup_swiftbar() {
   local items

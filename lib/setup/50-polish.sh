@@ -1,4 +1,3 @@
-# 手順 5: 要約の推敲（POLISH）
 
 step_polish() {
   step_header "要約の推敲"

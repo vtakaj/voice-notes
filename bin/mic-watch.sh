@@ -12,8 +12,8 @@ echo $$ > "$MIC_WATCH_PID"
 
 cleanup() {
   pkill -P $$ 2>/dev/null
-  [ "$(cat "$MIC_WATCH_PID" 2>/dev/null)" = "$$" ] && rm -f "$MIC_WATCH_PID"
-  rm -f "${FIFO:-}" "$MIC_WATCH_STATE.tmp.$$"
+  [ "$(cat "$MIC_WATCH_PID" 2>/dev/null)" = "$$" ] && command rm -f "$MIC_WATCH_PID"
+  command rm -f "${FIFO:-}" "$MIC_WATCH_STATE.tmp.$$"
 }
 trap 'cleanup; exit 0' INT TERM
 trap 'cleanup' EXIT
@@ -97,10 +97,10 @@ else
   resync 6h
   write_state
   FIFO="${TMPDIR:-/tmp}/mic-watch-fifo.$$"
-  rm -f "$FIFO"; mkfifo "$FIFO"
+  command rm -f "$FIFO"; mkfifo "$FIFO"
   /usr/bin/log stream --style compact --predicate "$PRED" > "$FIFO" 2>/dev/null &
   ( while sleep "$RESYNC_SEC"; do echo TICK; done ) > "$FIFO" &
   watch < "$FIFO"
-  rm -f "$FIFO"
+  command rm -f "$FIFO"
 fi
 echo "$(date '+%F %T') 監視終了"

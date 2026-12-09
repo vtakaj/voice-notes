@@ -364,7 +364,7 @@ KEEP=1 bash tests/sh/<名前>.sh   # 作業ディレクトリを消さずに残�
 | `sh/docs-i18n-sync.sh` | すべてのドキュメントに日本語の対があり、対が記録されていること |
 | `sh/install-dry-run.sh` | `install.sh --dry-run` が実行せず計画だけ出すこと。版・CLT・Homebrew の関門。symlink が冪等なこと。`uninstall.sh` がこのリポジトリを指すリンクだけを外すこと |
 | `sh/install-swiftbar-menu.sh` | プラグインの出力が SwiftBar の書式を崩さず、2 秒ごとに Python を起こさないこと |
-| `sh/lint-conventions.sh` | この repo 独自の規約 4 本（配布の設計の 17 節） |
+| `sh/lint-conventions.sh` | この repo 独自の規約: BSD 形式の `sed -i`、`NOTES_*_DIR`、作者固有の値を残さない、`/tmp` の基準値、ソースにコメントを書かない、`--help` の見出しの範囲、`command rm`、入っていれば ruff（配布の設計の 17 節と 24 節） |
 | `sh/rec-tap-build.sh` | `lib/rec-tap.swift` がビルドでき、使い方を表示すること。Core Audio の HAL に触らないのでサンドボックスでも動く |
 | `sh/setup-defaults.sh` | ウィザードの `--defaults` と、標準入力で答えたとき。外部コマンドはすべてスタブ |
 | `sh/write-notes.sh` | `OUTPUT_TARGET` × `OUTPUT_LAYOUT` の 4 通り。既定の出力は切り出す前のコードの出力とバイト単位で比べる |

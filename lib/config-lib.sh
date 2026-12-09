@@ -1,4 +1,3 @@
-# ユーザー設定ファイル（$VN_CONFIG_DIR/config.sh）とユーザーデータの置き場所を扱う関数。
 
 if [ -z "${ROOT:-}" ]; then
   ROOT="$(cd "$(/usr/bin/dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -1,4 +1,3 @@
-// macOS 26 以降の音声認識（Speech フレームワークの SpeechAnalyzer）で文字起こしし、
 import AVFoundation
 import Foundation
 import Speech

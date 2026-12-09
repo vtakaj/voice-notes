@@ -41,7 +41,7 @@ if [ "$SYS_CAPTURE" = tap ] && { [ ! -x "$TAP_BIN" ] || [ "$TAP_SRC" -nt "$TAP_B
   if swiftc -O -o "$TAP_BIN.tmp" "$TAP_SRC" >/tmp/rec-tap-build.log 2>&1 && mv "$TAP_BIN.tmp" "$TAP_BIN"; then
     echo "   完了: $TAP_BIN"
   else
-    rm -f "$TAP_BIN.tmp"
+    command rm -f "$TAP_BIN.tmp"
     echo "⚠ rec-tap のビルドに失敗しました（/tmp/rec-tap-build.log）"
     tap_fallback
   fi
@@ -146,7 +146,7 @@ if [ "$REC_ENGINE" != "ffmpeg" ] && { [ ! -x "$REC_BIN" ] || [ "$REC_SRC" -nt "$
   if swiftc -O -o "$REC_BIN.tmp" "$REC_SRC" >/tmp/rec-build.log 2>&1 && mv "$REC_BIN.tmp" "$REC_BIN"; then
     echo "   完了: $REC_BIN"
   else
-    rm -f "$REC_BIN.tmp"
+    command rm -f "$REC_BIN.tmp"
     echo "⚠ ビルドに失敗しました（/tmp/rec-build.log）。ffmpeg で録音します（音が約1割欠けます）"
     REC_ENGINE=ffmpeg
   fi
@@ -170,12 +170,12 @@ start_both() {
   if [ "$REC_MIC" != "0" ]; then
     start_rec "$MIC_NAME" "$MIC" "${BASE}_mic.wav" /tmp/rec-audio-mic.log; MPID=$!
   else
-    MPID=""; rm -f /tmp/rec-audio-mic.log
+    MPID=""; command rm -f /tmp/rec-audio-mic.log
   fi
   case "$SYS_CAPTURE" in
     tap)       detach /usr/bin/env REC_TAP_ENGINE="$TAP_ENGINE" "$TAP_BIN" "${BASE}_sys.wav" </dev/null >/tmp/rec-audio-sys.log 2>&1 & SPID=$! ;;
     blackhole) start_rec "$SYS_NAME" "$BH" "${BASE}_sys.wav" /tmp/rec-audio-sys.log; SPID=$! ;;
-    *)         SPID=""; rm -f /tmp/rec-audio-sys.log ;;
+    *)         SPID=""; command rm -f /tmp/rec-audio-sys.log ;;
   esac
 }
 alive() { [ -z "$1" ] || kill -0 "$1" 2>/dev/null; }
@@ -186,7 +186,7 @@ if [ "$SYS_CAPTURE" = tap ] && ! alive "$SPID"; then
   echo "⚠ rec-tap が起動直後に止まりました。相手の声は録らずに続けます"
   sed 's/^/   /' /tmp/rec-audio-sys.log 2>/dev/null
   notify "相手の声を録れませんでした（rec-tap が止まりました）。マイクだけで録音を続けます"
-  rm -f "${BASE}_sys.wav"; SPID=""; SYS_CAPTURE=off
+  command rm -f "${BASE}_sys.wav"; SPID=""; SYS_CAPTURE=off
   if [ -z "$MPID" ]; then echo "エラー: 録れるものがありません"; exit 1; fi
 fi
 if [ "$REC_ENGINE" != "ffmpeg" ]; then
@@ -194,7 +194,7 @@ if [ "$REC_ENGINE" != "ffmpeg" ]; then
     echo "⚠ rec-audio が起動できませんでした。ffmpeg で録音します（音が約1割欠けます）"
     sed 's/^/   /' /tmp/rec-audio-mic.log /tmp/rec-audio-sys.log 2>/dev/null
     pkill -INT -f "$REC_PROC_PATTERN" 2>/dev/null; sleep 1
-    rm -f "${BASE}_mic.wav" "${BASE}_sys.wav"
+    command rm -f "${BASE}_mic.wav" "${BASE}_sys.wav"
     REC_ENGINE=ffmpeg
     start_both
   fi
@@ -227,7 +227,7 @@ if [ "$MEETING_TITLE" = "1" ]; then
     echo "===== $(date '+%F %T') 録音開始 $BASE ====="
     cat "$MT_DBG"
   } >> "$MEETING_TITLE_LOG"
-  rm -f "$MT_DBG"
+  command rm -f "$MT_DBG"
   case "$MT_RC" in
     0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT"
        echo "結果: 取れた「${MT}」" >> "$MEETING_TITLE_LOG" ;;

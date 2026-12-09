@@ -1,4 +1,3 @@
-# voice-notes help … コマンドの一覧
 cat <<'TXT'
 使い方: voice-notes <コマンド> [引数]
 

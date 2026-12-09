@@ -1,4 +1,3 @@
-// 入力デバイス 1 つを WAV（16kHz mono 16bit）に録る。
 
 import AVFoundation
 import Foundation
