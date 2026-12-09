@@ -69,7 +69,7 @@ wiz() {
   local envs=()
   while [ "$1" != "--" ]; do envs[${#envs[@]}]="$1"; shift; done
   shift
-  env -i HOME="$T/home" TMPDIR="${TMPDIR:-/tmp}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" LANG=ja_JP.UTF-8 \
+  env -i VN_APP_RUN=0 HOME="$T/home" TMPDIR="${TMPDIR:-/tmp}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" LANG=ja_JP.UTF-8 \
     VN_CONFIG_DIR="$cfg" REC_DIR="$T/rec" \
     VN_BREW="$S/brew" VN_OLLAMA="$S/ollama" VN_SECURITY="$S/security" VN_OPEN="$S/open" VN_OSASCRIPT="$S/osascript" \
     VN_PGREP="$S/pgrep" VN_FFMPEG="$S/ffmpeg" VN_SWITCH_AUDIO="$S/SwitchAudioSource" VN_REC_TAP="$S/rec-tap" \
@@ -77,7 +77,7 @@ wiz() {
     VN_OBSIDIAN_JSON="$T/obsidian.json" VN_MEMSIZE=34359738368 VN_BH_WAIT=0 \
     ${envs[@]+"${envs[@]}"} /bin/bash "$SRC/lib/setup/main.sh" "$@"
 }
-cget() { env -i HOME="$T/home" VN_CONFIG_DIR="$1" ROOT="$SRC" /bin/bash -c '. "$ROOT/lib/config-lib.sh"; vn_config_get "$1"' _ "$2"; }
+cget() { env -i VN_APP_RUN=0 HOME="$T/home" VN_CONFIG_DIR="$1" ROOT="$SRC" /bin/bash -c '. "$ROOT/lib/config-lib.sh"; vn_config_get "$1"' _ "$2"; }
 
 echo "[--defaults（初回）]"
 C1="$T/cfg1"

@@ -30,8 +30,8 @@
 
 **`doctor`** は 1 行ずつ結果を出す。✅ そろっている／⚠️ 動くが一部が使えない・確かめられない／❌ 直さないと動かない。
 直し方は `→` の行に添える。終了コードは常に 0 なので、結果は出力で見る。
-Terminal の権限（マイク・アクセシビリティ・画面収録）は macOS から直接は読めないので、前回の録音のログや
-実際に触ってみた結果から間接的に判断し、確定できないものは「未確認」と出す。
+録音ヘルパー（`bin/voice-notes.app`）の権限（マイク・アクセシビリティ・画面収録）は macOS から直接は読めないので、前回の録音のログや
+ヘルパー経由で実際に触ってみた結果から間接的に判断し、確定できないものは「未確認」と出す。
 `--report` は「診断結果」「設定の一覧（API キーの値は伏せる）」「`/tmp/rec-*.log` の末尾 200 行」**だけ**を
 1 つの txt にまとめる（問い合わせ用）。ファイル名を省くとデスクトップ（無ければ `~/.config/voice-notes/`）に
 `voice-notes-report-日時.txt` を作る。
@@ -107,8 +107,10 @@ bin/rec-start-term.sh <スクリプト> [引数…]          # 別のスクリ�
 bin/rec-start-term.sh --front <コマンド> [引数…]    # Terminal を前面にも出す
 ```
 
-SwiftBar メニュー用。Terminal 経由で起こす。SwiftBar が直接 spawn した録音プロセスは孫プロセスの CLI で、
-マイク権限を取れないため。ウィンドウは 1 枚を使い回す（id を覚えておく）。
+SwiftBar メニュー用。出力が見えるように Terminal のウィンドウで起こす。macOS 27.2.1 までは、このウィンドウが
+録音にマイク権限を与える場所でもあった（Terminal が責任プロセス）。今は権限は `bin/voice-notes.app` に付き
+（`rec-start.sh` が自分をその下で実行し直す。後述の `lib/app-run.sh`）、Terminal は表示だけを担う。
+ウィンドウは 1 枚を使い回す（id を覚えておく）。
 `--front` はウィザードと診断のように、利用者が見て入力するもの用。録音には付けない（自動録音が会議中に
 Terminal を前へ出さないため）。
 
@@ -216,7 +218,8 @@ bin/teams-windows.sh --watch   # 2 秒ごとに読み、変わったときだけ
 
 検証用。通話アプリが出しているウィンドウ名を 2 通り（AX のウィンドウ一覧と「ウィンドウ」メニューの項目）で
 読んで並べる。会議名の検出がどれを選ぶべきかを確かめるための道具で、録音には何も影響しない。
-**Terminal から**実行する（`rec-start.sh` と同じアクセシビリティ権限で確かめるため）。
+osascript を録音ヘルパー経由ではなく自分で呼ぶので、確かめているのは動かした端末自身のアクセシビリティ権限で、
+`rec-start.sh` が使うもの（voice-notes）とは別。ここで駄目でも、録音に権限が無いとは限らない。
 表示した内容は `TEAMS_WINDOWS_LOG` にも追記される。
 
 ### メニュー用の小物
@@ -306,6 +309,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `bin/rec-tap` | `lib/rec-tap.swift` | BlackHole なしで Mac が鳴らす音を録る。`rec-tap <出力.wav>`、`rec-tap --probe`、`rec-tap --list` |
 | `bin/speech-ja` | `lib/speech-ja.swift` | macOS の音声認識で文字起こしし、whisper と同じ形の JSON を書く。`speech-ja <wav> <出力.json>` |
 | `bin/win-list` | `lib/win-list.swift` | 画面に出ているウィンドウを `CGWindowID` 付きで並べる。`win-list`、`win-list --screens` |
+| `bin/voice-notes.app` | `lib/app-run.swift` | 録音ヘルパーのアプリ。コマンド 1 つを子として動かし、macOS に権限をこのアプリで判定させる。`lib/app-build.sh` が作り、`lib/app-run.sh`（後述）から起こす。手では起こさない |
 | （一時） | `lib/make-multi-output.swift` | BlackHole 入りの複数出力装置を作る。ウィザードが呼ぶ |
 
 `rec-tap --probe` の終了コードは 0（録れた）・2（権限なし）・3（タップを作れない）。
@@ -317,6 +321,24 @@ ScreenCaptureKit を使い、必要な権限が「システムオーディオの
 
 どちらのレコーダーも、欠落を見つけたら同じ長さの無音で埋める。mic と sys を時刻順に統合するので、音が抜けるより
 「時刻がずれる」ほうが害が大きいため。埋めた回数と長さは終了時に出す。
+
+### `lib/app-run.sh` と `lib/app-build.sh`
+
+```sh
+lib/app-run.sh [--wait] [--tty] [--log FILE] [--pid-file FILE] [--env K=V]... -- <コマンド> [引数…]
+lib/app-build.sh [--if-needed] [--quiet]
+```
+
+`app-run.sh` はコマンドを録音ヘルパー `bin/voice-notes.app` の下で動かす。マイク・システムオーディオ・画面収録・
+アクセシビリティの権限が、起点（SwiftBar、Terminal、エディタのシェル）ではなく「voice-notes」に聞かれ、付くようにするため。
+`--wait` が無ければ起動だけして 0 で終わり、あれば待ってコマンドの終了コードで終わる。`--tty` はいまの端末に入出力を
+つなぐ（端末が無ければ終了後にまとめて出す）。`--log` は全部をファイルに追記する。`--env` は、環境にある設定の変数に
+加えて渡す変数。先にアプリを作り（`app-build.sh --if-needed`）、`VN_APP_RUN=0` のとき、アプリを作れないとき、`open` が
+失敗したときは、`VN_APP=direct` で直接実行して 1 行知らせる。`rec-start.sh` と `lib/rec-shots-start.sh` は自分自身に、
+`shots-target.sh`・ウィザード・`doctor` は `win-list`・`rec-tap --probe`・`osascript` にこれを使う。
+`app-build.sh` は `lib/app-run.swift` をコンパイルし、Info.plist（bundle id `local.voice-notes.helper`、用途説明、
+`LSBackgroundOnly`）を書き、ad-hoc 署名する。`install.sh` と `voice-notes update` が呼ぶ。作り直すと署名のハッシュが
+変わるので、macOS は権限をもう一度聞く。
 
 ## テスト
 
@@ -334,6 +356,7 @@ KEEP=1 bash tests/sh/<名前>.sh   # 作業ディレクトリを消さずに残�
 
 | テスト | 何を見るか |
 |---|---|
+| `sh/app-run.sh` | `lib/app-build.sh` がヘルパーを一時ディレクトリに作れること。実行ファイルの使い方・終了コード・status/pid ファイル・環境変数・シグナル転送。`lib/app-run.sh` をスタブの `open` で通し、直接実行への切り替えも確かめる |
 | `sh/cli-commands.sh` | 偽のリポジトリに対する `config` / `templates` / `profiles` / `migrate` / `version` / `setup` |
 | `sh/cli-doctor.sh` | `doctor` が終了コード 0 で最後まで出力すること。`--report` が許したものだけを集め、キーを伏せること |
 | `sh/config-layering.sh` | 環境変数 ＞ ユーザー設定 ＞ 既定の順。`~` と `$HOME` の展開。provider ごとの既定。旧 `YOMIYASU` |

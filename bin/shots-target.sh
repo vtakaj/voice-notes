@@ -9,12 +9,12 @@ usage() {
   echo "  front / screen / meeting  撮る対象を変える（録音中なら次の撮影から）"
   echo "  window <ID>               いま開いているウィンドウを 1 枚選ぶ（ID は --list か bin/win-list の 1 列目）"
   echo "  --list                    選べるウィンドウを「ID<TAB>表示名」で出す（SwiftBar のメニュー用）"
-  echo "  --pick                    一覧から番号で選ぶ（Terminal で実行する。ウィンドウ名が読める）"
+  echo "  --pick                    一覧から番号で選ぶ（ウィンドウ名が読める）"
 }
 
 windows() {
   [ -x "$WIN_BIN" ] || return 1
-  "$WIN_BIN" 2>/dev/null | awk -F'\t' '
+  "$LIB/app-run.sh" --wait -- "$WIN_BIN" 2>/dev/null | awk -F'\t' '
     $4==0 && $7>=300 && $8>=200 && index($9, "voice-notes 録音")==0 && $3 !~ /Service$/ && $3 !~ /^(自動入力|AutoFill)$/ {
       if ($10==1) print; else later[++n]=$0 }
     END { for (i = 1; i <= n; i++) print later[i] }'
@@ -63,7 +63,7 @@ pick() {
   fi
   while IFS= read -r line; do lines[${#lines[@]}]="$line"; done < <(windows)
   if [ "${#lines[@]}" -eq 0 ]; then
-    echo "ウィンドウの一覧を取れませんでした。Terminal に「画面収録」の権限が要ります（システム設定 > プライバシーとセキュリティ）" >&2
+    echo "ウィンドウの一覧を取れませんでした。$(vn_perm_app) に「画面収録」の権限が要ります（システム設定 > プライバシーとセキュリティ）" >&2
     exit 1
   fi
   echo "いま開いているウィンドウ（いまの対象: $(vn_shot_target_label)）:"

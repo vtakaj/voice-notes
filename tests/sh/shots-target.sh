@@ -37,10 +37,10 @@ chmod +x "$H/.local/bin/screencapture"
 
 C="$T/cfg"; mkdir -p "$C"
 tgt() {
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$C" WIN_BIN="$WL" \
+  env -i VN_APP_RUN=0 HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$C" WIN_BIN="$WL" \
     /bin/bash "$SRC/bin/shots-target.sh" "$@"
 }
-cget() { env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$SRC" /bin/bash -c '. "$ROOT/lib/config-lib.sh"; vn_config_get "$1"' _ "$1"; }
+cget() { env -i VN_APP_RUN=0 HOME="$H" VN_CONFIG_DIR="$C" ROOT="$SRC" /bin/bash -c '. "$ROOT/lib/config-lib.sh"; vn_config_get "$1"' _ "$1"; }
 
 echo "[shots-target.sh]"
 eq "既定は手前のウィンドウ" "撮る対象: 手前のウィンドウ" "$(tgt status)"
@@ -83,7 +83,7 @@ printf '9\n' | tgt --pick > "$T/o.txt" 2>&1; rc=$?
 tgt bogus > /dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] && ok "不明な引数は終了コード 2" || ng "不明な引数は終了コード 2（${rc}）"
 tgt_nowl() {
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$C" WIN_BIN="$T/no-such" \
+  env -i VN_APP_RUN=0 HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$C" WIN_BIN="$T/no-such" \
     /bin/bash "$SRC/bin/shots-target.sh" "$@"
 }
 tgt_nowl --list > "$T/empty.txt" 2>&1; rc=$?
@@ -93,7 +93,7 @@ echo "[rec-shots.sh SHOTS_TEST=window]"
 watch() {
   local base="$1"; shift
   command rm -rf "${base}_shots" "$T/capture.log"
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$T/cfg-empty" WIN_BIN="$WL" \
+  env -i VN_APP_RUN=0 HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$T/cfg-empty" WIN_BIN="$WL" \
     SHOTS_TEST=window SHOTS_PID="$T/shots-pid" SHOTS_LOG="$T/shots.log" SHOT_NOW_FLAG="$T/shot-now" VN_NOTIFY=0 \
     "$@" /bin/bash "$SRC/lib/rec-shots.sh" "$base"
 }

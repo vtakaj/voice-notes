@@ -56,12 +56,12 @@ Only people who chose `SYS_CAPTURE=blackhole` need to point the app's speaker at
 Every time recording starts, `bin/rec-tap --probe` checks whether "what the Mac plays" can be captured.
 
 1. If a process tap works ("system audio recording" permission), it is used.
-2. Without that permission, ScreenCaptureKit is tried ("screen recording" permission). If you granted Terminal screen recording for the screenshot feature, this works.
+2. Without that permission, ScreenCaptureKit is tried ("screen recording" permission). If you granted the recording helper "voice-notes" screen recording for the screenshot feature, this works.
 3. If neither works, BlackHole is used when it is installed, and otherwise only the microphone is recorded (recording is not stopped).
-   In that case a notification tells you to allow Terminal under System Settings > Privacy & Security > Screen & System Audio Recording.
+   In that case a notification tells you to allow voice-notes under System Settings > Privacy & Security > Screen & System Audio Recording.
 
 Granting permission the first time does not help that recording (the far side arrives from the next one).
-Whether macOS even shows the permission dialog to a CLI started from Terminal is **unverified** on real hardware (see "Recording without BlackHole" in [architecture.md](architecture.md)).
+The recorders run under the helper app `bin/voice-notes.app`, so the dialog is asked in the name of "voice-notes", whichever terminal or menu started the recording (see "Why it goes through the helper app" in [architecture.md](architecture.md)).
 
 ### Not recording your own microphone
 
@@ -97,7 +97,7 @@ When recording starts, the name of the Teams meeting window is read and used as 
 - With two or more meetings open, the frontmost one wins; if that still does not decide it, the title comes from the summary.
 - In a one-to-one call, the other person's name becomes the meeting name.
 - The pre-join screen prefixes the name with "会議への参加 |", which is stripped (`TEAMS_TITLE_PREFIXES`). Recording started before you enter therefore gets the same name as after.
-- **Terminal needs "Accessibility" permission** (System Settings > Privacy & Security > Accessibility, turn on Terminal), because recording starts inside Terminal. The first time, a dialog also asks to let Terminal control System Events; allow it (to change it later: System Settings > Privacy & Security > Automation).
+- **The recording helper "voice-notes" needs "Accessibility" permission** (System Settings > Privacy & Security > Accessibility, turn on voice-notes), because recording starts under `bin/voice-notes.app`. The first time, a dialog also asks to let voice-notes control System Events; allow it (to change it later: System Settings > Privacy & Security > Automation).
   Without the permission, the recording's Terminal window just says it could not read the name, and recording proceeds normally.
 - If nothing is found right after recording starts (you are not in the meeting yet and the window names are not in place), it rereads every 15 seconds for as long as recording continues (`MEETING_TITLE_RETRY_SEC`, up to `MEETING_TITLE_RETRY_MAX`=900 seconds). A notification is shown once it succeeds. It does not read after stopping, because an automatic stop happens when the meeting window has already closed.
 - What was read and what was concluded is kept in `/tmp/rec-meeting-title.log` (`MEETING_TITLE_LOG`). If a meeting name is missing, look there first.
@@ -122,7 +122,7 @@ Leave it off normally and turn on "📸 画面のスクショ" in the menu only 
 - **Standard macOS screenshots taken with ⌘⇧3/4/5 during the recording are also collected on stop** (only for recordings where this is on). The location is read from `defaults read com.apple.screencapture location` (default ~/Desktop).
 - Images are stored under `$VAULT/media/voice-notes/<recording id>/` and embedded with timestamps at the end of the transcript note under "## 画面に出た資料" (or in the summary note when `OUTPUT_TRANSCRIPT=0`). The count is added to the "文字起こし:" line in the date note.
 - **To fold the material's content into the summary too, set `SHOT_DESCRIBE=1`.** After stopping, `lib/describe-shots.py` has an image-capable LLM (`SHOT_PROVIDER` / `SHOT_MODEL`, the same as the summary by default) write out what each image shows (10–30 seconds per image) and inserts it into the transcript at the matching time as a `[12:34 画面] …` line before summarizing. Screens that only show participants' video are discarded as "no material". This is off by default, because it makes post-stop processing long. With an API provider, the images are sent too.
-- **Terminal needs "screen recording" permission** (System Settings > Privacy & Security > Screen & System Audio Recording, turn on Terminal and reopen it). Without it, one notification appears right after recording starts and no screenshots are taken for that recording (recording itself proceeds normally).
+- **The recording helper "voice-notes" needs "screen recording" permission** (System Settings > Privacy & Security > Screen & System Audio Recording, turn on voice-notes). Without it, one notification appears right after recording starts and no screenshots are taken for that recording (recording itself proceeds normally).
 
 ```sh
 bin/shots-toggle.sh on|off|status                     # toggle without the menu
@@ -384,7 +384,7 @@ bin/           Entry points
   rec-tap               The "what the Mac plays" recorder the above builds (not in git)
   speech-ja             The speech recognizer process-audio.sh builds (not in git)
   rec-stop.sh           Stop → process-audio.sh
-  rec-start-term.sh     Starts the above through Terminal (for SwiftBar, for microphone permission; reuses a single window)
+  rec-start-term.sh     Starts the above in a Terminal window (for SwiftBar, so the output is visible; reuses a single window)
   rec-stop-bg.sh        Runs the above under nohup and returns at once (for SwiftBar)
   mic-watch.sh          Watches the unified log for which app is using the microphone and writes a state file
   auto-rec-toggle.sh    Turns automatic recording on and off (for SwiftBar; the decisions and the start/stop happen in the plugin)
@@ -415,7 +415,9 @@ lib/           Parts
   meeting-title.sh      Prints the name of the Teams meeting currently open, on one line (called by rec-start.sh)
   meeting-title-watch.sh Rereads the meeting name during a recording when it could not be read at the start
   rec-shots.sh          During a recording, periodically captures the chosen target (the frontmost window by default) and keeps only the ones that changed, in <BASE>_shots/
-  rec-shots-start.sh    Starts the above for the current recording, detached, from inside Terminal
+  rec-shots-start.sh    Starts the above for the current recording, detached, under the recording helper app
+  app-run.sh            Runs a command under bin/voice-notes.app, the app the permissions belong to (rec-start.sh and others call it)
+  app-build.sh          Builds bin/voice-notes.app from app-run.swift (install.sh and voice-notes update call it)
   win-list.swift        Prints the on-screen window list (CGWindowID, title, position). The source of bin/win-list
   collect-shots.sh      Collects the standard macOS screenshots taken with ⌘⇧3/4 during a recording into <BASE>_shots/ (called by process-audio.sh)
   describe-shots.py     Has an image-capable LLM write out what each screenshot shows, accumulating into desc.tsv

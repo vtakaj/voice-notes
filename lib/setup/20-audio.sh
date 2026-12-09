@@ -12,7 +12,7 @@ tap_probe() {
     fi
   fi
   [ -x "$bin" ] || return 4
-  _vn_to 20 "$bin" --probe 2>&1 | sed 's/^/   /'
+  _vn_to 25 "$LIB/app-run.sh" --wait -- "$bin" --probe 2>&1 | sed 's/^/   /'
   return "${PIPESTATUS[0]}"
 }
 
@@ -128,20 +128,20 @@ EOF
   esac
 
   setv SYS_CAPTURE tap
-  note "2 秒だけ試し録りします。「\"ターミナル\"がシステムオーディオを録音しようとしています」と出たら「許可」を押してください。"
+  note "2 秒だけ試し録りします。「\"$(vn_perm_app)\"がシステムオーディオを録音しようとしています」と出たら「許可」を押してください。"
   while :; do
     tap_probe; rc=$?
     case "$rc" in
       0) okay "Mac の音を録れました"; return 0 ;;
       2)
-        warn "Terminal に「システムオーディオ録音」の許可がありません"
-        note "システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で「ターミナル」を ON にしてください。"
-        note "（Terminal の再起動を求められたら、開き直してから voice-notes setup --only audio を実行してください）"
+        warn "$(vn_perm_app) に「システムオーディオ録音」の許可がありません"
+        note "システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で「$(vn_perm_app)」を ON にしてください。"
+        note "（許可したあと、もう一度試してください）"
         choose 1 "許可したので、もう一度試す" "BlackHole を使う" "このまま進む（許可するまでは、自分の声だけを録ります）"
         case "$CHOICE" in
-          1) [ "$DEFAULTS" -eq 1 ] && { todo "Terminal に「画面収録とシステムオーディオ録音」を許可する"; return 0; }; continue ;;
+          1) [ "$DEFAULTS" -eq 1 ] && { todo "$(vn_perm_app) に「画面収録とシステムオーディオ録音」を許可する"; return 0; }; continue ;;
           2) setup_blackhole; return $? ;;
-          *) todo "Terminal に「画面収録とシステムオーディオ録音」を許可する（システム設定 > プライバシーとセキュリティ）"; return 0 ;;
+          *) todo "$(vn_perm_app) に「画面収録とシステムオーディオ録音」を許可する（システム設定 > プライバシーとセキュリティ）"; return 0 ;;
         esac ;;
       3)
         warn "この Mac ではプロセスタップを作れませんでした"

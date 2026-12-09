@@ -86,6 +86,24 @@ vn_config_load() {
   return 0
 }
 
+vn_app_available() {
+  [ "${VN_APP_RUN:-1}" != "0" ] && [ -x "${VN_APP_BUNDLE:-$ROOT/bin/voice-notes.app}/Contents/MacOS/voice-notes" ]
+}
+
+vn_perm_app() {
+  if [ "${VN_APP:-}" = "1" ] || { [ "${VN_APP:-}" != "direct" ] && vn_app_available; }; then
+    printf 'voice-notes'; return 0
+  fi
+  case "${TERM_PROGRAM:-}" in
+    Apple_Terminal) printf 'ターミナル' ;;
+    ghostty) printf 'Ghostty' ;;
+    iTerm.app) printf 'iTerm' ;;
+    claude-desktop) printf 'Claude' ;;
+    vscode) printf 'Visual Studio Code' ;;
+    *) printf 'このコマンドを動かしているアプリ' ;;
+  esac
+}
+
 VN_ENV_KEEP="${VN_ENV_KEEP:-PATH HOME ROOT DATA LIB VN_CONFIG_DIR VN_USER_DATA}"
 vn_env_strip_names() {
   local f k keys files

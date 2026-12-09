@@ -26,7 +26,7 @@ chmod +x "$H/.local/bin/python3"
 
 menu() {
   local cfg="$1"; shift
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$cfg" \
+  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin LANG=ja_JP.UTF-8 VN_CONFIG_DIR="$cfg" VN_APP_RUN=0 \
     REC_DIR="$T/rec" REC_KEEP_DAYS=0 MIC_WATCH_STATE="$T/state/mw-state" MIC_WATCH_PID="$T/state/mw-pid" \
     MIC_WATCH_LOG="$T/state/mw.log" REC_AUTO_MARK="$T/state/auto-mark" AUTO_REC_LOG="$T/state/auto.log" \
     SHOTS_PID="$T/state/shots-pid" SHOTS_LOG="$T/state/shots.log" "$@" /bin/bash "$PLUGIN"
@@ -57,7 +57,7 @@ printf '%s\n' '---' 'name: 縦棒 | 入り' '---' > "$C2/templates/pipe.md"
 printf '%s\n' '本文だけ' > "$C2/templates/nofm.md"
 echo "$T/vault/daily_notes/2026-12-02.md" > "$C2/last-note"
 : > "$T/python.log"
-menu "$C2" > "$T/m2.txt" 2>"$T/m2.err"; rc=$?
+menu "$C2" WIN_BIN="$T/no-win-list" > "$T/m2.txt" 2>"$T/m2.err"; rc=$?
 [ "$rc" -eq 0 ] && ok "終了コード 0" || ng "終了コード 0（$rc）"
 has "録音開始を出す" "$T/m2.txt" "🔴  録音開始 | bash="
 hasnt "初期設定の案内を出さない" "$T/m2.txt" "まず初期設定"

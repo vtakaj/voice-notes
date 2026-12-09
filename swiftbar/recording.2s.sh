@@ -161,7 +161,7 @@ if [ "$REC" -eq 1 ]; then
       echo "📸  画面のスクショ: 起動中… | color=orange"
     else
       echo "📸  画面のスクショ: 監視が動いていない | color=orange"
-      echo "--起動から数秒は待つ。それでも出なければ記録を見る（Terminal に「画面収録」の権限が要る） | size=11 color=gray"
+      echo "--起動から数秒は待つ。それでも出なければ記録を見る（voice-notes.app に「画面収録」の権限が要る） | size=11 color=gray"
       echo "--記録を開く | bash=\"/usr/bin/open\" param1=\"$SHOTS_LOG\" terminal=false"
     fi
   elif [ "$N_SHOT" -gt 0 ]; then
@@ -209,7 +209,7 @@ WHAT="$(vn_shot_target_label)"
 if [ "$SHOTS_ON" -eq 1 ]; then
   echo "📸 画面のスクショ: ON | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true checked=true"
   echo "--録音中、${WHAT}を ${SHOT_INTERVAL} 秒おきに撮り、変わったものだけノートに埋め込む | size=11 color=gray"
-  echo "--Terminal に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ） | size=11 color=gray"
+  echo "--voice-notes.app に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ） | size=11 color=gray"
 else
   echo "📸 画面のスクショ: OFF | bash=\"$BIN/shots-toggle.sh\" terminal=false refresh=true"
   echo "--ON にすると、録音中に${WHAT}を撮って文字起こしノートに埋め込む。録音中に ON にしてもよい | size=11 color=gray"
@@ -229,7 +229,7 @@ while IFS=$'\t' read -r wid label; do
   chk=""
   if [ "$SHOT_TARGET" = window ] && [ "$wid" = "$SHOT_WINDOW_ID" ]; then chk=" checked=true"; WIN_FOUND=1; fi
   echo "----${label} | bash=\"$BIN/shots-target.sh\" param1=window param2=$wid terminal=false refresh=true$chk"
-done < <("$BIN/shots-target.sh" --list 2>/dev/null)
+done < <(VN_APP_RUN=0 "$BIN/shots-target.sh" --list 2>/dev/null)
 if [ "$SHOT_TARGET" = window ] && [ "$WIN_FOUND" -eq 0 ]; then
   echo "----選択中: [${SHOT_WINDOW_APP}] ${SHOT_WINDOW_TITLE//|/｜}（いまは見つからない。同じ名前 → 同じアプリの順に探す） | checked=true size=11"
 fi

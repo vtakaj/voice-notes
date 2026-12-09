@@ -60,13 +60,13 @@ cd ~/.local/share/voice-notes     # clone した場所で使っているなら�
 録音開始のたびに `bin/rec-tap --probe` で「Mac が鳴らす音」を録れるか確かめる。
 
 1. プロセスタップ（「システムオーディオの録音」の許可）で録れればそれを使う。
-2. 許可が無ければ、ScreenCaptureKit（「画面収録」の許可）で録れるか試す。スクショ機能のために Terminal に
+2. 許可が無ければ、ScreenCaptureKit（「画面収録」の許可）で録れるか試す。スクショ機能のために録音ヘルパー「voice-notes」に
    画面収録を許可してあれば、こちらで録れる。
 3. どちらも駄目なら、BlackHole が入っていれば BlackHole で、無ければマイクだけで録る（録音は止めない）。
-   このとき「システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可」の通知が出る。
+   このとき「システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で voice-notes を許可」の通知が出る。
 
 初回に許可しても、その録音には間に合わない（次の録音から相手の声が入る）。
-Terminal から起こした CLI に macOS が許可のダイアログを出すかは、実機で**未確認**（[architecture.md](architecture.md) の「BlackHole を使わない録音」）。
+録音プログラムはヘルパーアプリ `bin/voice-notes.app` の下で動くので、どの端末やメニューから始めても、ダイアログは「voice-notes」の名前で出る（[architecture.md](architecture.md) の「ヘルパーアプリを経由する理由」）。
 
 ### 自分のマイクを録らない
 
@@ -114,9 +114,9 @@ bin/mic-watch.sh                       # 監視だけ手で動かす（状態は
 - 1 対 1 の通話では相手の名前が会議名になる。
 - 会議に入る前の画面は「会議への参加 | 会議名」と前置きが付くので、それは落とす（`TEAMS_TITLE_PREFIXES`）。
   入る前に録音が始まっても、入った後と同じ会議名になる。
-- **Terminal に「アクセシビリティ」の権限が要る**（システム設定 > プライバシーとセキュリティ >
-  アクセシビリティ で「ターミナル」を ON）。録音開始は Terminal の中で動くため。初回は
-  「ターミナルが System Events を制御することを許可」のダイアログも出るので許可する
+- **録音ヘルパー「voice-notes」に「アクセシビリティ」の権限が要る**（システム設定 > プライバシーとセキュリティ >
+  アクセシビリティ で「voice-notes」を ON）。録音開始は `bin/voice-notes.app` の下で動くため。初回は
+  「voice-notes が System Events を制御することを許可」のダイアログも出るので許可する
   （後から直すのは システム設定 > プライバシーとセキュリティ > オートメーション）。
   権限が無いと録音用の Terminal ウィンドウに「読めませんでした」と出るだけで、録音は普通に進む。
 - 録音を始めた直後に見つからなければ（入室前でウィンドウ名が揃っていない等）、録音が続く間
@@ -161,8 +161,8 @@ tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と�
   画像入力に対応した LLM（`SHOT_PROVIDER` / `SHOT_MODEL`。既定は要約と同じ）に資料の内容を書き出させ（1 枚 10〜30 秒）、
   `[12:34 画面] …` の行として文字起こしの該当時刻に差し込んで要約に渡す。参加者の映像だけの画面は「資料なし」として捨てる。
   既定では行わない（停止後の処理が長くなるため）。API の provider なら画像も送られる。
-- **Terminal に「画面収録」の権限が要る**（システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で
-  「ターミナル」を ON にし、Terminal を開き直す）。無ければ録音開始の直後に 1 回だけ通知が出て、その録音ではスクショを撮らない（録音は普通に進む）。
+- **録音ヘルパー「voice-notes」に「画面収録」の権限が要る**（システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で
+  「voice-notes」を ON）。無ければ録音開始の直後に 1 回だけ通知が出て、その録音ではスクショを撮らない（録音は普通に進む）。
 
 ```sh
 bin/shots-toggle.sh on|off|status                     # メニューを使わずに切り替える
@@ -443,7 +443,7 @@ bin/           実行エントリ
   rec-tap               ↑がビルドする「Mac が鳴らす音」の録音プログラム（git には入れない）
   speech-ja             process-audio.sh がビルドする音声認識プログラム（git には入れない）
   rec-stop.sh           停止 → process-audio.sh
-  rec-start-term.sh     ↑を Terminal 経由で起動（SwiftBar用。マイク権限のため。ウィンドウは1枚を使い回す）
+  rec-start-term.sh     ↑を Terminal のウィンドウで起動（SwiftBar用。出力を見せるため。ウィンドウは1枚を使い回す）
   rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
   mic-watch.sh          どのアプリがマイクを使っているかを統合ログから見張り、状態ファイルに書く
   auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）
@@ -474,7 +474,9 @@ lib/           部品
   meeting-title.sh      Teams でいま開いている会議の名前を 1 行で出す（rec-start.sh が呼ぶ）
   meeting-title-watch.sh 録音開始時に会議名が取れなかったとき、録音中に読み直す
   rec-shots.sh          録音中、選んだ対象（既定は手前のウィンドウ）を定期的に撮り、変わったものだけ <BASE>_shots/ に残す
-  rec-shots-start.sh    ↑を、いまの録音に対して Terminal の中から切り離して起こす
+  rec-shots-start.sh    ↑を、いまの録音に対して録音ヘルパーの下で切り離して起こす
+  app-run.sh            コマンドを bin/voice-notes.app（権限の付く先）の下で動かす（rec-start.sh などが呼ぶ）
+  app-build.sh          app-run.swift から bin/voice-notes.app を作る（install.sh と voice-notes update が呼ぶ）
   win-list.swift        画面のウィンドウ一覧（CGWindowID・タイトル・位置）を出す。bin/win-list のソース
   collect-shots.sh      録音中に ⌘⇧3/4 で撮った macOS 標準のスクショを <BASE>_shots/ に取り込む（process-audio.sh が呼ぶ）
   describe-shots.py     スクショの資料の内容を LLM（画像入力）に書き出させ、desc.tsv に溜める

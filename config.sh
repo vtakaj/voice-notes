@@ -28,6 +28,7 @@ export REC_DIR="${REC_DIR:-$HOME/recordings}"
 REC_PROC_PATTERN="${REC_PROC_PATTERN:-(rec-audio|rec-tap|ffmpeg.*avfoundation).*recordings/}"
 
 REC_ENGINE="${REC_ENGINE:-rec-audio}"
+VN_APP_RUN="${VN_APP_RUN:-1}"
 
 MIC_NAME="${MIC_NAME:-}"
 SYS_NAME="${SYS_NAME:-BlackHole 2ch}"

@@ -57,7 +57,7 @@ $TODO_LIST
 EOF
   fi
   i=$((i + 1))
-  echo "  $i. 任意の機能を使うときだけ: 録音中の画面のスクショ（Terminal に「画面収録」）、話者分離（Hugging Face のアカウント）"
+  echo "  $i. 任意の機能を使うときだけ: 録音中の画面のスクショ（$(vn_perm_app) に「画面収録」）、話者分離（Hugging Face のアカウント）"
   echo
   echo "設定を変えるときは voice-notes setup（一部だけなら --only llm など）か、メニューバーの「⚙️ 設定…」。"
 }

@@ -67,6 +67,7 @@ build rec-audio "$LIB/rec-audio.swift" /tmp/rec-build.log         -O
 build rec-tap   "$LIB/rec-tap.swift"   /tmp/rec-tap-build.log     -O
 build speech-ja "$LIB/speech-ja.swift" /tmp/rec-asr-build.log     -O -parse-as-library
 build win-list  "$LIB/win-list.swift"  /tmp/rec-winlist-build.log -O
+"$LIB/app-build.sh" --if-needed || fail=1
 
 if [ "$fail" -eq 0 ]; then
   echo "✅ 更新しました: $(git -C "$ROOT" describe --tags --always 2>/dev/null)"

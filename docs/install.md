@@ -25,7 +25,7 @@ Install voice-notes on a Mac that has nothing on it, make one recording, and con
     - An **API** (Anthropic or OpenAI) is usable within minutes, but the meeting transcript is sent outside and it costs money.
       If you go that way, have an API key ready (issued in the Anthropic Console or the OpenAI Platform), and check your organization's policy on sending meeting content to an outside AI service
 - To read notes in Obsidian: install Obsidian and open the vault you want notes in at least once (it then appears in the list during setup)
-- Which terminal to use: the stock Terminal (Applications > Utilities > Terminal). Recording runs inside this app, so permissions are granted to this app
+- Which terminal to use: the stock Terminal (Applications > Utilities > Terminal). The recording's output appears in this app; the permissions are granted not to it but to the recording helper "voice-notes" (`bin/voice-notes.app`), which the installer builds
 - Entry condition: everything above is in place
 - Exit condition: all three items under "Confirming you are done" match their expected result
 
@@ -84,10 +84,10 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
     - [Condition] If you speak through a headset or external microphone, type the number next to its name.
 10. At the following "how to capture the far side (what the Mac plays, e.g. in Teams)", press Return (`1`, tap). → A 2-second test recording runs. You do not need to play anything; the program makes a quiet sound itself to check.
 
-    > **Caution**: during the test recording, Terminal may show a dialog asking for permission to record system audio. If it appears, click Allow. Whether it appears, and its exact wording, is unverified on real hardware.
+    > **Caution**: during the test recording, a dialog may say that "voice-notes" wants to record system audio. If it appears, click Allow. Its exact wording is unverified on real hardware.
 
     - Check: expected: `✅ Mac の音を録れました`.
-    - [Condition] If you see `⚠️ Terminal に「システムオーディオ録音」の許可がありません`, type `3` (continue anyway). You will grant it in step 22.
+    - [Condition] If you see `⚠️ voice-notes に「システムオーディオ録音」の許可がありません`, type `3` (continue anyway). You will grant it in step 22.
     - [Condition] If you see `⚠️ この Mac ではプロセスタップを作れませんでした`, type `3` (keep tap for now). After "Confirming you are done", go to "No audio from the far side" under "Exceptions and failures".
     - [Condition] If you get some other `⚠️`, just continue. Step 22 checks the permissions.
 11. At `[3/9] 業種・役割と、会議での呼ばれ方`, type the number of the preset closest to your work. → `写しました: …/profile.txt` is printed. If unsure, press Return (general).
@@ -128,23 +128,23 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
 
 19. Click 🎙️ in the menu bar and click [🔴 録音開始]. → A Terminal window opens, recording starts inside it, and the menu bar icon becomes 🔴 with elapsed time.
 
-    > **Caution**: the first time, permission dialogs appear one after another. Click Allow on all of them. If you are asked to quit and reopen, choose Later. Quitting Terminal here stops the recording. The button names are unverified on real hardware.
+    > **Caution**: the first time, permission dialogs appear one after another, in the name of "voice-notes" (the recording helper). Click Allow on all of them. If you are asked to quit and reopen, choose Later. The button names are unverified on real hardware.
 
     These dialogs may appear (inferred from the order the code runs; whether they appear and their wording are unverified on real hardware).
     1. SwiftBar asking to control Terminal (Automation)
-    2. Terminal asking to record system audio (if you did not grant it in step 10). If you denied it, it may ask for screen recording instead
-    3. Terminal asking for the microphone
-    4. Terminal asking to control System Events, and Accessibility (if you chose to detect meeting titles in step 17)
+    2. voice-notes asking to record system audio (if you did not grant it in step 10). If you denied it, it may ask for screen recording instead
+    3. voice-notes asking for the microphone
+    4. voice-notes asking to control System Events, and Accessibility (if you chose to detect meeting titles in step 17)
     - Check: expected: the icon becomes 🔴. If it stays 🎙️: read the output in the Terminal window that opened, and for any `エラー` line go to the matching row under "Exceptions and failures".
 20. Play a video or some music through the speakers and talk for about a minute. Including decisions and tasks, as you would in a meeting ("let's go with …", "… will do … by Friday"), makes the summary easier to check.
 21. Click 🔴 and click [⏹ 停止して文字起こし]. → Within seconds the icon returns to 🎙️, and a few minutes later a "🎙 録音メモ" notification says the summary has been written.
     - [Condition] If no notification arrives after 10 minutes, go to step 22 (sometimes it is only that notifications are not permitted).
-22. Open System Settings > Privacy & Security and check that Terminal is ON under each of these. Turn it ON if it is OFF.
+22. Open System Settings > Privacy & Security and check that voice-notes (the recording helper) is ON under each of these. Turn it ON if it is OFF. If it is not in a list yet, it has not asked for that permission: start and stop a recording once (steps 19 and 21) and come back.
     - Microphone
     - Screen & System Audio Recording (the system-audio-recording section; the section name is unverified)
     - Accessibility (if you chose to detect meeting titles in step 17)
     - Optional: for the screenshot feature, Screen & System Audio Recording (the screen-recording section)
-    - If you turned any of them ON, quit Terminal and open it again. If the recording from step 19 is missing the far side or your own voice, the next recording will have it.
+    - If the recording from step 19 is missing the far side or your own voice, the next recording will have it.
 23. Click 🎙️ and click [📝 最後のノートを開く]. → The note opens in Obsidian (if the destination is a vault) or in whatever app opens `.md` by default.
     - [Condition] If [📝 最後のノートを開く] is not in the menu, no note has been produced yet. Go to "No notification and no note" under "Exceptions and failures".
 
@@ -163,8 +163,8 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
 | `voice-notes: command not found` | `~/.local/bin` is not on PATH | Run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` and open Terminal again |
 | No 🎙️ in the menu bar | SwiftBar is not running, the plugin folder is wrong, or it is hidden behind the notch | Open SwiftBar from the Applications folder. If it asks for a folder, choose `~/.config/swiftbar/plugins`. On a Mac with a notch, remove some other menu bar icons |
 | The 🎙️ menu says "⚙️ まず初期設定を行ってください" | The note destination (VAULT) is not set | Click that item, or run `voice-notes setup` in Terminal |
-| No audio from the far side (no `相手` lines in the note) | Terminal lacks system-audio-recording permission. Whether a tap works from a program started by Terminal is unverified | Grant it in step 22, reopen Terminal, and record again. If that fails, also turn on the screen-recording section (it records by the other method). If it still fails, run `voice-notes setup --only audio` and choose `blackhole` (this may need an administrator password and a restart) |
-| No audio from your own voice | Terminal lacks microphone permission | Turn Terminal ON in System Settings > Privacy & Security > Microphone and open Terminal again |
+| No audio from the far side (no `相手` lines in the note) | voice-notes lacks system-audio-recording permission | Grant it in step 22 and record again. If that fails, also turn on the screen-recording section (it records by the other method). If it still fails, run `voice-notes setup --only audio` and choose `blackhole` (this may need an administrator password and a restart) |
+| No audio from your own voice | voice-notes lacks microphone permission | Turn voice-notes ON in System Settings > Privacy & Security > Microphone and record again. If it is not in the list, follow the `→` lines from `voice-notes doctor` |
 | Cannot reach the summarizing LLM | Ollama is not running, the model is missing, or the API key or model name is wrong | Follow the `→` lines from `voice-notes doctor`. To choose again, run `voice-notes setup --only llm` |
 | No notification and no note | Processing failed partway | Run `tail -50 /tmp/rec-stop.log` to see why. Once fixed, find the recording's name with `ls ~/recordings` (a timestamp such as `20261202-140000`) and reprocess it, e.g. `voice-notes process ~/recordings/20261202-140000` |
 | You cannot tell what is wrong | — | Run `voice-notes doctor --report`. The txt it leaves on the Desktop contains meeting names and file names, so read it before attaching it to an Issue |
@@ -184,7 +184,7 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
 
 ## Still to be confirmed
 
-- Steps 10, 19, 22: the wording of the tap-recording permission dialog, and whether the dialog appears at all for a program started from Terminal (unverified on real hardware)
+- Steps 10, 19, 22: the wording of the permission dialogs shown in the name of voice-notes (unverified on real hardware)
 - Step 19: the order the permission dialogs appear in, and how "quit and reopen" behaves (inferred from the order the code runs; unverified on real hardware)
 - Step 14: real traffic to anthropic / openai (only checked with the call substituted in tests; unverified against the real APIs)
 - Step 22: the name of the section inside "Screen & System Audio Recording" (unverified)

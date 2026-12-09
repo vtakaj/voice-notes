@@ -1,5 +1,6 @@
 #!/bin/bash
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+[ -n "${VN_APP:-}" ] || exec "$ROOT/lib/app-run.sh" --wait --tty -- "$ROOT/lib/rec-shots-start.sh" "$@"
 . "$ROOT/config.sh"
 
 shots_on() {

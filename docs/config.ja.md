@@ -62,6 +62,7 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | `REC_TAP_APPS` | （空） | 空白区切りの bundle id。指定があれば、そのアプリの音だけを録る（空は Mac の音すべて） |
 | `REC_MIC` | `1` | 自分のマイクを録るか。`0` で相手の声（Mac が鳴らす音）だけを録り、「自分」の行を書かない。1 回だけならメニューの「🔴 録音開始（マイクなし）」か `voice-notes start --no-mic` |
 | `REC_ENGINE` | `rec-audio` | マイクを録るプログラム。`rec-audio`（`lib/rec-audio.swift`）/ `ffmpeg`（録音の 10〜12% が欠落するので保険）。rec-audio のビルドや起動に失敗すると自動で ffmpeg に切り替わる |
+| `VN_APP_RUN` | `1` | `0` で、録音プログラムを録音ヘルパー `bin/voice-notes.app` の下ではなく直接動かす。権限はコマンドを起こしたものに対して判定される（テストが使う） |
 | `ADECLICK` | `1` | クリックノイズの除去 |
 
 ## 文字起こし
@@ -194,6 +195,8 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | 変数 | 既定 | 意味 |
 |---|---|---|
 | `VN_NOTIFY` | `1` | `0` で通知を出さない（テスト用） |
+| `VN_APP_BUNDLE` | リポジトリの `bin/voice-notes.app` | 録音ヘルパーのアプリを作り、起こす場所。**環境変数でだけ** |
+| `VN_APP_OPEN` | `/usr/bin/open` | ヘルパーを起こすコマンド（テストはスタブに差し替える）。**環境変数でだけ** |
 | `REC_PROCESS_LOCK` | `/tmp/rec-process.lock` | 処理中の印。停止処理が重なったとき、後の処理はこれが消えるまで待つ |
 | `LOCK_WAIT_MAX` | `5400` | ↑を待つ上限（秒） |
 

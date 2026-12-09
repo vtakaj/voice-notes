@@ -67,7 +67,7 @@ It takes a few minutes if you summarize through an API. With Ollama, downloading
 - The first recording asks for microphone and system-audio permission (steps 19 and 22 in [Install](install.md))
 - For a meeting you only listen to, use "🔴 Start recording (no microphone)"
 - Turn on "🤖 Auto-record Teams meetings" and recording starts when Teams takes the microphone, then stops and processes when it lets go
-- Turn on "📸 Screenshots" to embed the slides that appeared on screen into the note (Terminal needs screen-recording permission)
+- Turn on "📸 Screenshots" to embed the slides that appeared on screen into the note (the recording helper "voice-notes" needs screen-recording permission)
 
 More about the features — naming speakers, meeting titles, screenshots, cleaning up old recordings, running things by hand, and growing the dictionaries: [Usage](usage.md)
 
@@ -97,7 +97,7 @@ voice-notes doctor            # checks dependencies, permissions, devices, the L
 voice-notes doctor --report   # collects diagnostics, settings and logs into one txt (API keys are masked; read it before sharing)
 ```
 
-- Permissions belong to the Terminal that starts the recording. To change them later: System Settings > Privacy & Security > "Microphone", "Screen & System Audio Recording", "Accessibility"
+- Permissions belong to "voice-notes", the small helper app the recording runs under (`bin/voice-notes.app`), whichever terminal or menu starts it. To change them later: System Settings > Privacy & Security > "Microphone", "Screen & System Audio Recording", "Accessibility"
 - Symptom-by-symptom fixes (no far-side audio, no note produced, …): "Exceptions and failures" in [Install](install.md)
 - The post-stop processing log is at `/tmp/rec-stop.log`
 - Update with `voice-notes update`, remove with `voice-notes uninstall` (it asks whether to keep your settings and recordings)

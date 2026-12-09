@@ -62,6 +62,7 @@ Four output shapes (target × layout).
 | `REC_TAP_APPS` | (empty) | Space-separated bundle ids. When set, only those apps' audio is recorded (empty means everything the Mac plays) |
 | `REC_MIC` | `1` | Whether to record your own microphone. `0` records only the far side and writes no "自分" lines. For a single recording, use "🔴 録音開始（マイクなし）" in the menu or `voice-notes start --no-mic` |
 | `REC_ENGINE` | `rec-audio` | The program that records the microphone. `rec-audio` (`lib/rec-audio.swift`) / `ffmpeg` (a fallback; it drops 10–12% of the recording). If rec-audio fails to build or start, it falls back to ffmpeg automatically |
+| `VN_APP_RUN` | `1` | `0` runs the recorders directly instead of under the recording helper `bin/voice-notes.app`. The permissions are then judged against whatever launched the command (the tests use this) |
 | `ADECLICK` | `1` | Click-noise removal |
 
 ## Transcription
@@ -194,6 +195,8 @@ Whatever makes polishing fail — a missing command, a timeout, a failed validat
 | Variable | Default | Meaning |
 |---|---|---|
 | `VN_NOTIFY` | `1` | `0` suppresses notifications (for tests) |
+| `VN_APP_BUNDLE` | `bin/voice-notes.app` in the repository | Where the recording helper app is built and launched from. **Environment only** |
+| `VN_APP_OPEN` | `/usr/bin/open` | The command that launches the helper (the tests substitute a stub). **Environment only** |
 | `REC_PROCESS_LOCK` | `/tmp/rec-process.lock` | The marker that processing is under way. When two stops overlap, the later one waits for this to disappear |
 | `LOCK_WAIT_MAX` | `5400` | How long to wait for it (seconds) |
 
