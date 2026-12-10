@@ -9,7 +9,7 @@ that use them, which cache the binary under `bin/`.
 ## Commands
 
 ```sh
-bash tests/run.sh                        # the whole suite: 11 shell tests, then the Python unittests (12 entries)
+bash tests/run.sh                        # the whole suite: 12 shell tests, then the Python unittests (12 entries)
 bash tests/run.sh --sh-only              # the shell tests only
 bash tests/run.sh -v                     # show every test's output, not only the failures
 bash tests/sh/lint-conventions.sh        # this repository's own conventions (runs ruff too when it is installed)

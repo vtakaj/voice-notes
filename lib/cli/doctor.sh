@@ -3,7 +3,7 @@
 #   --report は「診断結果」「設定の一覧（API キーなどの値は伏せる）」「/tmp/rec-*.log の末尾 200 行」だけを
 #   1 つの txt にまとめる（問い合わせ用。これ以外のファイルは集めない）。
 #     ファイルを省くとデスクトップ（無ければ ~/.config/voice-notes/）に voice-notes-report-日時.txt を作る。
-# Terminal の権限（マイク・アクセシビリティ・画面収録）は macOS から直接は読めないので、
+# 録音ヘルパー（voice-notes.app）の権限（マイク・アクセシビリティ・画面収録）は macOS から直接は読めないので、
 # 前回の録音のログや、実際に触ってみた結果から間接的に判断する。確定できないものは「未確認」と出す。
 
 REPORT=0; REPORT_FILE=""
@@ -114,17 +114,17 @@ vn_doctor_run() {
   fi
   case "$SYS_CAPTURE" in
     tap)
-      if [ -x "$ROOT/bin/rec-tap" ] && [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
-        warn "相手の声の録音: 未確認（Terminal 以外（${TERM_PROGRAM:-不明}）から実行しているため判定できません）" \
-          "標準の「ターミナル」から voice-notes doctor を実行し直してください（録音は Terminal から起こされるので、そこでの結果が本番と同じになります）"
+      if [ -x "$ROOT/bin/rec-tap" ] && [ "${VN_APP:-}" != "1" ] && ! vn_app_available; then
+        warn "相手の声の録音: 未確認（録音ヘルパー voice-notes.app がまだ無いので、本番と同じ条件で判定できません）" \
+          "voice-notes update で作ってから、もう一度 voice-notes doctor"
       elif [ -x "$ROOT/bin/rec-tap" ]; then
-        _vn_to 10 "$ROOT/bin/rec-tap" --probe >/dev/null 2>&1
+        _vn_to 15 "$LIB/app-run.sh" --wait -- "$ROOT/bin/rec-tap" --probe >/dev/null 2>&1
         case $? in
           0) ok "相手の声の録音（プロセスタップ。2 秒の試し録りができました）" ;;
-          2) ng "相手の声の録音: Terminal に「システムオーディオ録音」の許可がありません" "システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可" ;;
+          2) ng "相手の声の録音: $(vn_perm_app) に「システムオーディオ録音」の許可がありません" "システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で $(vn_perm_app) を許可" ;;
           3) ng "相手の声の録音: プロセスタップを作れませんでした" "macOS を最新にするか、voice-notes config set SYS_CAPTURE blackhole（BlackHole が要ります）" ;;
-          142) warn "相手の声の録音: 未確認（bin/rec-tap --probe が時間内に終わりませんでした）" "Terminal で $ROOT/bin/rec-tap --probe を実行し、許可のダイアログが出ていないか確かめてください" ;;
-          *) warn "相手の声の録音: 未確認（bin/rec-tap --probe が想定外の結果）" "Terminal で $ROOT/bin/rec-tap --probe を実行して確かめてください" ;;
+          142) warn "相手の声の録音: 未確認（bin/rec-tap --probe が時間内に終わりませんでした）" "$ROOT/lib/app-run.sh --wait -- $ROOT/bin/rec-tap --probe を実行し、許可のダイアログが出ていないか確かめてください" ;;
+          *) warn "相手の声の録音: 未確認（bin/rec-tap --probe が想定外の結果）" "$ROOT/lib/app-run.sh --wait -- $ROOT/bin/rec-tap --probe を実行して確かめてください" ;;
         esac
       else
         warn "相手の声の録音（プロセスタップ）: 未確認（bin/rec-tap がまだありません）" "voice-notes update で作れます"
@@ -266,45 +266,46 @@ vn_doctor_run() {
     warn "業種・役割が未設定です（要約は動きますが、用語の読み替えが一般向けになります）" "voice-notes profiles list から選んで voice-notes profiles use 名前"
   fi
 
-  section "権限（録音を始める Terminal に付けるもの。システム設定 > プライバシーとセキュリティ）"
-  local mlog="${VN_LOG_DIR:-/tmp}/rec-audio-mic.log"
+  section "権限（録音ヘルパー voice-notes.app に付けるもの。システム設定 > プライバシーとセキュリティ）"
+  local mlog="${VN_LOG_DIR:-/tmp}/rec-audio-mic.log" app
+  app="$(vn_perm_app)"
   if grep -q '許可されていません\|許可されませんでした' "$mlog" 2>/dev/null; then
-    ng "マイク: 前回の録音で許可されていませんでした" "システム設定 > プライバシーとセキュリティ > マイク で Terminal を ON にして、Terminal を開き直す"
+    ng "マイク: 前回の録音で許可されていませんでした" "システム設定 > プライバシーとセキュリティ > マイク で $app を ON にする（一覧に無ければ、もう一度録音を始めると許可のダイアログが出る）"
   elif grep -q '録音終了' "$mlog" 2>/dev/null; then
     ok "マイク（前回の録音で使えました）"
   else
-    warn "マイク: 未確認（まだ録音していないか、ログがありません）" "初回の録音で許可を求められたら「許可」を選ぶ"
+    warn "マイク: 未確認（まだ録音していないか、ログがありません）" "初回の録音で「${app}がマイクにアクセスしようとしています」と出たら「許可」を選ぶ"
   fi
-  if [ "${TERM_PROGRAM:-}" != "Apple_Terminal" ]; then
-    warn "アクセシビリティ: 未確認（Terminal 以外（${TERM_PROGRAM:-不明}）から実行しているため判定できません）" "標準の「ターミナル」から voice-notes doctor を実行し直してください"
+  if [ "${VN_APP:-}" != "1" ] && ! vn_app_available; then
+    warn "アクセシビリティ: 未確認（録音ヘルパー voice-notes.app がまだ無いので判定できません）" "voice-notes update で作ってから、もう一度 voice-notes doctor"
     warn "画面収録: 未確認（同上）"
   else
   local osa orc
-  osa="$(_vn_to 8 /usr/bin/osascript -e 'tell application "System Events" to count (menu bar items of menu bar 1 of (first process whose frontmost is true))' 2>&1)"; orc=$?
+  osa="$(_vn_to 12 "$LIB/app-run.sh" --wait -- /usr/bin/osascript -e 'tell application "System Events" to count (menu bar items of menu bar 1 of (first process whose frontmost is true))' 2>&1)"; orc=$?
   if [ "$orc" -eq 0 ]; then
     ok "アクセシビリティ（会議名の取得に使う）"
   else
     case "$osa" in
       *-25211*|*-1719*|*"assistive access"*|*補助アクセス*)
-        ng "アクセシビリティ: 許可されていません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で Terminal を ON（要らなければ voice-notes config set MEETING_TITLE 0）" ;;
+        ng "アクセシビリティ: 許可されていません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で $app を ON（要らなければ voice-notes config set MEETING_TITLE 0）" ;;
       *-1743*)
-        ng "オートメーション: Terminal から System Events を操作する許可がありません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > オートメーション で Terminal の System Events を ON" ;;
+        ng "オートメーション: $app から System Events を操作する許可がありません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > オートメーション で $app の System Events を ON" ;;
       *)
         osa="$(printf '%s' "$osa" | tail -1 | sed -E 's/^[0-9]+:[0-9]+: execution error: //')"
-        warn "アクセシビリティ: 未確認（System Events に触れませんでした${osa:+: $osa}）" "Terminal から voice-notes doctor を実行し直してください" ;;
+        warn "アクセシビリティ: 未確認（System Events に触れませんでした${osa:+: $osa}）" "もう一度 voice-notes doctor を実行し、許可のダイアログが出ていないか確かめてください" ;;
     esac
   fi
   if [ -x "$ROOT/bin/win-list" ]; then
     local wl titled total
-    wl="$(_vn_to 8 "$ROOT/bin/win-list" 2>/dev/null | awk -F'\t' '$4 == 0')"
+    wl="$(_vn_to 12 "$LIB/app-run.sh" --wait -- "$ROOT/bin/win-list" 2>/dev/null | awk -F'\t' '$4 == 0')"
     total="$(printf '%s' "$wl" | grep -c . )"
     titled="$(printf '%s\n' "$wl" | awk -F'\t' '$9 != ""' | grep -c .)"
     if [ "$total" -eq 0 ]; then
-      warn "画面収録: 未確認（ウィンドウの一覧を取れませんでした）" "スクショを使うときは、システム設定 > プライバシーとセキュリティ > 画面収録 で Terminal を ON"
+      warn "画面収録: 未確認（ウィンドウの一覧を取れませんでした）" "スクショを使うときは、システム設定 > プライバシーとセキュリティ > 画面収録 で $app を ON"
     elif [ "$titled" -gt 0 ]; then
       ok "画面収録（ウィンドウのタイトルが読めました）"
     else
-      ng "画面収録: 許可されていないようです（ウィンドウのタイトルが読めません。スクショが撮れません）" "システム設定 > プライバシーとセキュリティ > 画面収録 で Terminal を ON（スクショを使わないなら不要）"
+      ng "画面収録: 許可されていないようです（ウィンドウのタイトルが読めません。スクショが撮れません）" "システム設定 > プライバシーとセキュリティ > 画面収録 で $app を ON（スクショを使わないなら不要）"
     fi
   else
     warn "画面収録: 未確認（bin/win-list がまだありません。スクショを ON にした最初の録音でビルドされます）"

@@ -62,6 +62,7 @@ Four output shapes (target × layout).
 | `REC_TAP_APPS` | (empty) | Space-separated bundle ids. When set, only those apps' audio is recorded (empty means everything the Mac plays) |
 | `REC_MIC` | `1` | Whether to record your own microphone. `0` records only the far side and writes no "自分" lines. For a single recording, use "🔴 録音開始（マイクなし）" in the menu or `voice-notes start --no-mic` |
 | `REC_ENGINE` | `rec-audio` | The program that records the microphone. `rec-audio` (`lib/rec-audio.swift`) / `ffmpeg` (a fallback; it drops 10–12% of the recording). If rec-audio fails to build or start, it falls back to ffmpeg automatically |
+| `VN_APP_RUN` | `1` | `0` runs the recorders directly instead of under the recording helper `bin/voice-notes.app`. The permissions are then judged against whatever launched the command (the tests use this) |
 | `ADECLICK` | `1` | Click-noise removal |
 
 ## Transcription
@@ -175,7 +176,8 @@ Whatever makes polishing fail — a missing command, a timeout, a failed validat
 |---|---|---|
 | `SHOTS` | `auto` | `auto` follows the menu's "📸 画面のスクショ" on/off state (the `SHOTS_FLAG` marker). `1`/`0` force it |
 | `SHOTS_FLAG` | `$VN_CONFIG_DIR/shots` | The marker that screenshots are on |
-| `SHOT_TARGET` | `front` | `front` — the frontmost window alone (works while you are sharing) / `meeting` — only the Teams meeting window (your own sharing does not appear) / `screen` — the whole main display (the menu bar is cropped off) |
+| `SHOT_TARGET` | `front` | `front` — the frontmost window alone (works while you are sharing) / `meeting` — only the Teams meeting window (your own sharing does not appear) / `screen` — the whole main display (the menu bar is cropped off) / `window` — one window you picked (the three `SHOT_WINDOW_*` below). Chosen from the menu's "撮る対象" or with `bin/shots-target.sh`; a change during a recording takes effect from the next capture |
+| `SHOT_WINDOW_APP` / `SHOT_WINDOW_TITLE` / `SHOT_WINDOW_ID` | (empty) | The window `SHOT_TARGET=window` captures: the owning app's name, the window title and its `CGWindowID` at the time it was picked. `bin/shots-target.sh window <id>` writes all three. The watcher looks for the id first, then a window of that app with the same title, then that app's frontmost window |
 | `SHOT_INTERVAL` | `30` | How often to capture automatically (seconds). `0` stops automatic capture and collects only manual and ⌘⇧ screenshots |
 | `SHOT_SIMILAR` | `0.80` | Discard a capture this similar (SSIM) to the last one kept. Measured: participant video jitter 0.84–0.90, a slide change 0.65–0.76 |
 | `SHOT_MAX` | `60` | How many automatic captures to keep per recording |
@@ -193,6 +195,8 @@ Whatever makes polishing fail — a missing command, a timeout, a failed validat
 | Variable | Default | Meaning |
 |---|---|---|
 | `VN_NOTIFY` | `1` | `0` suppresses notifications (for tests) |
+| `VN_APP_BUNDLE` | `bin/voice-notes.app` in the repository | Where the recording helper app is built and launched from. **Environment only** |
+| `VN_APP_OPEN` | `/usr/bin/open` | The command that launches the helper (the tests substitute a stub). **Environment only** |
 | `REC_PROCESS_LOCK` | `/tmp/rec-process.lock` | The marker that processing is under way. When two stops overlap, the later one waits for this to disappear |
 | `LOCK_WAIT_MAX` | `5400` | How long to wait for it (seconds) |
 

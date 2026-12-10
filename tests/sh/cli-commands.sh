@@ -20,7 +20,7 @@ vn() {
   local envs=()
   while [ "$1" != "--" ]; do envs[${#envs[@]}]="$1"; shift; done
   shift
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin VN_CONFIG_DIR="$C" ${envs[@]+"${envs[@]}"} \
+  env -i VN_APP_RUN=0 HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin VN_CONFIG_DIR="$C" ${envs[@]+"${envs[@]}"} \
     /bin/bash "$R/bin/voice-notes" "$@"
 }
 
@@ -44,7 +44,7 @@ echo "[config set / get / unset]"
 out="$(vn -- config set VAULT '~/notes')"; eq "set は 0" "0" "$?"
 eq "set でファイルを作る（0600）" "600" "$(stat -f %Lp "$C/config.sh" 2>/dev/null)"
 eq "get は展開した値" "$H/notes" "$(vn -- config get VAULT)"
-eq "set した値が設定として効く" "$H/notes" "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VAULT"')"
+eq "set した値が設定として効く" "$H/notes" "$(env -i VN_APP_RUN=0 HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VAULT"')"
 vn -- config set SUM_MODEL a >/dev/null; vn -- config set SUM_MODEL b >/dev/null
 eq "set を繰り返しても行は 1 つ" "1" "$(grep -c '^SUM_MODEL=' "$C/config.sh")"
 eq "置き換えた値" "b" "$(vn -- config get SUM_MODEL)"
@@ -134,9 +134,9 @@ out="$(vn -- migrate --dry-run)"; eq "dry-run は 0" "0" "$?"
 [ -f "$R/data/terms.tsv" ] && [ "$(cat "$C/terms.tsv")" = "既存の terms" ] && [ ! -e "$C/profile.txt" ] \
   && ok "dry-run は何も動かさない" || ng "dry-run は何も動かさない"
 eq "migrate 前: vn_user_file は data/ を返す" "$R/data/me.txt" \
-   "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; vn_user_file me.txt')"
+   "$(env -i VN_APP_RUN=0 HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; vn_user_file me.txt')"
 eq "migrate 前: VOICES_FILE は data/voices.json" "$R/data/voices.json" \
-   "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VOICES_FILE"')"
+   "$(env -i VN_APP_RUN=0 HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VOICES_FILE"')"
 out="$(vn -- migrate)"; eq "migrate は 0" "0" "$?"
 [ ! -e "$R/data/terms.tsv" ] && [ ! -e "$R/data/me.txt" ] && [ ! -e "$R/data/voices.json" ] \
   && ok "data/ には残さない" || ng "data/ には残さない"
@@ -146,7 +146,7 @@ eq "me.txt も移す" "data の me" "$(cat "$C/me.txt")"
 eq "profile.txt が無ければ it-engineer から作る" "「自分」はソフトウェアエンジニア。" "$(cat "$C/profile.txt" 2>/dev/null)"
 eq "移したファイルは自分だけが読める" "600" "$(stat -f %Lp "$C/me.txt")"
 eq "migrate 後: VOICES_FILE はユーザーデータ側" "$C/voices.json" \
-   "$(env -i HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VOICES_FILE"')"
+   "$(env -i VN_APP_RUN=0 HOME="$H" VN_CONFIG_DIR="$C" ROOT="$R" /bin/bash -c '. "$ROOT/config.sh"; echo "$VOICES_FILE"')"
 echo "2 回目の terms" > "$R/data/terms.tsv"
 vn -- migrate >/dev/null
 [ -n "$(find "$C" -mindepth 1 -maxdepth 1 -name 'terms.tsv.bak.*' -print -quit)" ] && ok ".bak が既にあれば日時を付けて退避" || ng ".bak が既にあれば日時を付けて退避"

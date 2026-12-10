@@ -96,7 +96,7 @@ for ((try = 1; try <= TRIES; try++)); do
     dbg "読めない: $list"
     case "$list" in
       *-25211*|*-1719*|*"assistive access"*|*補助アクセス*)
-        dbg "→ 実行したアプリ（Terminal）にアクセシビリティの権限が要る" ;;
+        dbg "→ 実行したアプリ（$(vn_perm_app)）にアクセシビリティの権限が要る" ;;
     esac
     exit 2
   fi

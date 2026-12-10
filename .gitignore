@@ -36,3 +36,6 @@ bin/rec-tap.tmp
 # MkDocs（文書サイト）
 .venv-docs/
 site/
+
+# lib/app-run.swift から lib/app-build.sh がビルドする録音ヘルパー（SwiftBar から起こしても権限が自分に付くアプリ）
+bin/voice-notes.app

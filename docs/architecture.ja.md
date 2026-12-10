@@ -147,13 +147,15 @@ rec-tap ではなく起動元のアプリになる。実測（macOS 26.6.2）:
 | Claude Code のシェル | ダイアログは出ずに拒否。tccd のログは `Refusing authorization request for service kTCCServiceAudioCapture and subject Sub:{com.anthropic.claude-code} … without NSAudioCaptureUsageDescription key`。録音は -91dB（すべて 0） |
 | 同上、rec-tap に Info.plist（`NSAudioCaptureUsageDescription`、`CFBundleIdentifier`）を埋め込んで ad-hoc 署名 | 変わらない（判定の主体は起動元のまま） |
 | Claude デスクトップアプリの端末（`TERM_PROGRAM=claude-desktop`。利用者が実行） | **許可され、録れた**（tccd の `authValue=2`）。tap・Info.plist 埋め込み・sck の 3 つとも `--probe` が 0。Glass を鳴らしながら 21 秒録って 16kHz mono、max -16dB、欠落 0。権限のあるアプリから起こせば、タップも sck も正しく動くことの確認になった |
-| Terminal.app（SwiftBar → `rec-start-term.sh` の経路） | **未確認**。Terminal.app の Info.plist にも `NSAudioCaptureUsageDescription` は無い（`plutil -p` で確認）ので、拒否される恐れがある。拒否されれば rec-start.sh が sck（画面収録の権限）→ BlackHole → マイクだけ、の順に落とす |
+| Terminal.app（SwiftBar → `rec-start-term.sh` の経路）、macOS 26.6.2 | 録れた（2026-12-08 までの録音にはマイクの音が入っている）。責任プロセスは Terminal で、権限も Terminal に付いていた |
+| 同じ経路、**macOS 27.2.1**（2026-12-09 に実測） | **責任プロセスが Terminal ではなく SwiftBar になる**。SwiftBar の `do script` で Terminal が動かしたシェルに、tccd は `AttributionChain: responsible={com.ameba.SwiftBar}` を付け、マイクの要求は `Unknown (None)` でダイアログも出ずに終わった（SwiftBar に `NSMicrophoneUsageDescription` が無いため）。rec-audio が死に、rec-start.sh が ffmpeg に落ち、更新後の最初の録音（2026-12-08 11:31）から直すまでの録音はマイクの音がすべて 0（-91dB）だった。相手の声は、SwiftBar に以前からシステムオーディオの許可があったので録れていた。この属性は fork・exec・setsid を越えて引き継がれ、親が終わっても残る |
+| `open` で起こした `bin/voice-notes.app`（録音ヘルパー。後述「ヘルパーアプリを経由する理由」） | **ヘルパー自身が責任プロセスになる**（tccd: `responsible={identifier=local.voice-notes.helper}`）。起点が何であっても変わらない。macOS は「voice-notes」の名前で権限を聞く |
 
 そこで rec-tap に **ScreenCaptureKit の音声キャプチャ**（`REC_TAP_ENGINE=sck`。`capturesAudio`、
 `excludesCurrentProcessAudio`、映像は 2x2・1 秒 1 枚にして捨てる）を第 2 の方式として持たせ、`rec-start.sh` は
 タップの `--probe` が 2 なら sck の `--probe` を試す。sck の権限は「画面収録」で、スクショ機能
-（`lib/rec-shots.sh`）のために Terminal に付けてあればそのまま使える。どちらも駄目なら、BlackHole があれば
-`blackhole` に、無ければマイクだけで録る（録音は止めない）。Terminal での実測が済んだら、この表を埋める。
+（`lib/rec-shots.sh`）のために録音ヘルパーに付けてあればそのまま使える。どちらも駄目なら、BlackHole があれば
+`blackhole` に、無ければマイクだけで録る（録音は止めない）。
 
 公式文書: [CATapDescription](https://developer.apple.com/documentation/coreaudio/catapdescription)、
 [AudioHardwareCreateProcessTap](https://developer.apple.com/documentation/coreaudio/audiohardwarecreateprocesstap(_:_:))、
@@ -593,7 +595,7 @@ Teams が別の Space にあると空になり、開いた直後は会議名の�
 録音開始直後の 1 回で見つからなければ、`lib/meeting-title-watch.sh` が録音の続く間 15 秒おきに
 読み直し、取れた時点で `<録音>_title.txt` を書く（Teams は入室前や会議ウィンドウが開く途中だと
 「組織名 | アカウント」だけの名前を返すことがあり、2026-11-24 の朝の 2 件はそれで要約タイトルになった）。
-読み直しは rec-start.sh から Terminal の中で切り離して起動するので、アクセシビリティの権限は
+読み直しは rec-start.sh から同じ録音ヘルパーの下で切り離して起動するので、アクセシビリティの権限は
 録音開始時と同じものが使える。停止時に読む案は採らなかった。自動停止は会議から出て 20 秒後で
 会議ウィンドウが閉じており、停止処理は SwiftBar から走るので権限も無い。
 取得の経過は `MEETING_TITLE_LOG`（既定 `/tmp/rec-meeting-title.log`）に残す。録音開始は Terminal の中で
@@ -793,15 +795,33 @@ flowchart LR
 ここには macOS 固有の罠が2つある。
 
 **Terminal を経由する理由** … SwiftBar が直接 spawn した録音プロセスは孫プロセスの CLI になり、
-**マイク権限を取れない**。マイク許可済みの前面 GUI アプリである Terminal に実行させると
-そちらが責任プロセスになり、録音できる。
+**マイク権限を取れない**。初版は、マイク許可済みの前面 GUI アプリである Terminal に実行させて
+そちらを責任プロセスにしていた。今はウィンドウは出力を見せる場所でしかなく、権限は次のヘルパーアプリに付く。
+
+**ヘルパーアプリを経由する理由** … macOS 27.2.1（2026-12-08）で Terminal の経路が壊れた。TCC が、Terminal が
+AppleScript の `do script` で動かしたコマンドを、イベントを送った SwiftBar のものとして扱うようになったため。
+SwiftBar にはマイクの用途説明が無いので要求は黙って失敗し（tccd: `responsible={com.ameba.SwiftBar}`、
+`Unknown (None)`）、rec-audio が死んで ffmpeg の保険が 0 のデータを録る。更新から直すまでの録音は
+全部マイクが無音だった（相手の声は、SwiftBar にシステムオーディオの許可が以前から付いていたので録れていた）。
+責任プロセスは今は **`bin/voice-notes.app`**（bundle id `local.voice-notes.helper`）。`lib/app-build.sh` が
+`lib/app-run.swift` から作る小さなバンドルで、ad-hoc 署名、`LSBackgroundOnly`、Info.plist にマイク・
+システムオーディオ・Apple Events・音声認識の用途説明を持つ。`lib/app-run.sh` が `open -n -g -a`
+（終了コードが要るときは `-W`）で起こし、コマンドと、環境にある設定の変数と、終了コードを書くファイルを
+`--args` で渡す。実行ファイルはコマンドを `posix_spawn` して待ち、SIGINT/SIGTERM/SIGHUP を転送し、終了コードを
+そのファイルに書く。`open` で起こしたバンドルは、起点が何であれ（SwiftBar、Terminal、エディタのシェル、
+Claude Code）自分自身に帰属するので、権限は「voice-notes」の名前で 1 回だけ聞かれ、`doctor` も Terminal から
+動かす必要が無くなった。`rec-start.sh` と `lib/rec-shots-start.sh` は `VN_APP` が無ければ自分をこの下で
+exec し直し、`shots-target.sh`・ウィザードの音の試し録り・`doctor` は `win-list`・`rec-tap --probe`・
+System Events の確認をこれ経由で動かす。ad-hoc 署名はバイナリのハッシュで識別するので、作り直すと macOS が
+もう一度聞く（`app-build.sh --if-needed` はソースが変わったときだけ作り直す）。`VN_APP_RUN=0` でアプリを
+通さない（テストが使う）。アプリを作れないか `open` が失敗したときは、`VN_APP=direct` で直接実行し、その旨を出す。
 
 **Terminal のウィンドウは 1 枚を使い回す** … 初版は毎回 `do script` で新しいウィンドウを
 開いていたので、録音のたびに 1 枚ずつ溜まった。今は開いたウィンドウの id を
 `/tmp/rec-term-window` に覚えておき、次回はそこに流す（閉じられていたり別の作業で
 塞がっていたりしたら新しく開いて覚え直す）。録音プロセスは `rec-start.sh` が新しいセッションで
 （perl の `setsid` で tty から切り離して）起動するので、そのウィンドウを閉じても録音は止まらず、
-「プロセスを終了しますか」とも聞かれない。マイク権限の責任プロセスは Terminal のまま。
+「プロセスを終了しますか」とも聞かれない。権限の責任プロセスはヘルパーアプリで、ウィンドウではない。
 
 **nohup で即復帰する理由** … 文字起こしと要約は数分かかる。待つとメニュー操作が固まる。
 失敗は `/tmp/rec-stop.log` に残る。
@@ -912,7 +932,7 @@ PID ファイルを `~/.config` に移す手もあるが、「監視が死んだ
 
 - **ふだんは OFF にする理由** … 資料の出ない会議（1 対 1 の通話、雑談）では画像が増えるだけで、ノートが重くなる。
   自動録音の ON/OFF と同じく印ファイル（`SHOTS_FLAG`）で持ち、メニューで切り替える。録音中に ON にしたときは
-  SwiftBar が `rec-start-term.sh lib/rec-shots-start.sh` で Terminal 経由に監視を起こす（権限は Terminal に付いているため。
+  SwiftBar が `rec-start-term.sh lib/rec-shots-start.sh` で Terminal 経由に監視を起こす（出力は録音のウィンドウへ。監視は中で録音ヘルパーの下に入り直し、権限はそちらに付く。
   録音ごとに 1 回だけ試し、権限が無いときに Terminal のウィンドウを増やし続けない）。OFF にしたときは監視を止めるが、
   撮った分はそのまま停止時にノートへ入る。
 - **ウィンドウ単位で撮る理由** … 画面全体を撮るとメニューバー（SwiftBar の 🔴 と経過時間）、通知、
@@ -930,18 +950,38 @@ PID ファイルを `~/.config` に移す手もあるが、「監視が死んだ
   この判定は Teams のウィンドウ名の形（会議名 | 組織名 | アカウント）に依存するので、Zoom や Meet では効かない。
   画面全体を撮る `SHOT_TARGET=screen` と手動撮影では、`win-list --screens` のメニューバーの高さ（ポイント）に
   Retina の倍率を掛けたぶんを ffmpeg の `crop` で切り落とす（`sips` の `--cropOffset` は試した限り何も切らなかった）。
+- **選んだウィンドウ（`window`）を足した理由** … `front` は手前に来たものを追うので、会議中にメールやチャットを
+  読むとそちらが撮られ、資料が撮れない。スクショを ON にするときに画面全体か、いま開いているウィンドウのどれかを
+  選びたい、という要望（issue #14）に応えた。選択は設定ファイルに `SHOT_TARGET=window` と、そのウィンドウのアプリ名・
+  タイトル・`CGWindowID`（`SHOT_WINDOW_*`）として持ち、`bin/shots-target.sh window <id>` が書く。`CGWindowID` は
+  ウィンドウが閉じると無効になるので、監視は id（同じアプリが持っている間）→ 同じアプリの同じタイトル →
+  同じアプリの手前のウィンドウ の順に解決する。タブが替わってタイトルの変わったブラウザも追え、どの規則で
+  決めたかをログに残す。どれにも当たらなければ、`meeting` と同じくその回は撮らない。
+  SwiftBar のメニューに並ぶウィンドウは `shots-target.sh --list` が出す（監視と同じ `win-list` の絞り込み: layer 0・
+  300×200 以上・録音用の Terminal を除く。加えて、所有者名が「Service」で終わるシステムのパネルや自動入力のパネルも除く）。プラグインは 2 秒ごとに `VN_APP_RUN=0` で、録音ヘルパーを通さず SwiftBar の下で直接動かす（毎回アプリを起こさないため）。SwiftBar には意図して画面収録の権限を付けていないので `kCGWindowName` は
+  空で返り、メニューではアプリ名と大きさで並ぶ（表示中のウィンドウが先、他の Space や最小化中のものが後）。「Terminal で」の項目は `rec-start-term.sh` 経由で
+  `shots-target.sh --pick` を開き、そこではタイトルが読める。メニューから選んでもタイトルは保存されるので、
+  メニューに表示できなかったときでもタイトルによる探し直しは効く。
+  「撮る対象」の親の行には何もしない動作（`bash=/usr/bin/true`）を付けている。SwiftBar 2.1.1 は、動作を持たないサブメニューの親を、
+  更新でタイトルか子の数が変わった時点からそのセッションの間ずっとグレーアウトして開けなくする
+  （[swiftbar/SwiftBar#512](https://github.com/swiftbar/SwiftBar/issues/512)、[#515](https://github.com/swiftbar/SwiftBar/issues/515)。修正は 2.1.2 beta のみ）。
+  この親は対象を切り替えるたび、またウィンドウが開いたり閉じたりするたびに両方が変わる。動作を持つ親は影響を受けず、
+  その上の「📸 画面のスクショ」の切り替えが無事だったのも同じ理由。
+  監視は自動撮影のたびに設定ファイルから `SHOT_TARGET` と `SHOT_WINDOW_*` を読み直す（`vn_config_get`。数行のファイル）ので、
+  録音中にメニューで変えても監視を立ち上げ直さずに次の撮影から効く。読み直すのはファイルに書かれた値だけで、
+  環境変数で与えた値はファイルがその変数を持つまで残る。
 - **変わったときだけ残す理由** … 30 秒おきに全部残すと 1 時間で 120 枚になり、同じスライドが何枚も並ぶ。
   256×144 のグレーに縮めた SSIM で比べる。合成した文字スライドでは、小さな映像が動いただけなら 0.98、
   スライドが替われば 0.76 だったので初版は 0.90 にしたが、実機の Teams ウィンドウ（参加者の映像だけ）は
   映像の揺れで 0.84〜0.90 になり、30 分で 33 枚残った。資料の切り替わりは 0.65〜0.76 だったので、0.80 に下げた。
 - **手動は合図だけ** … SwiftBar の「📸 画面を撮る」（`bin/rec-shot.sh`）は `/tmp/rec-shot-now` を触るだけで、
-  撮るのは監視。SwiftBar に「画面収録」の権限を付けさせない（マイク権限を Terminal に寄せたのと同じ考え）のと、
+  撮るのは監視。SwiftBar に「画面収録」の権限を付けさせない（マイク権限を SwiftBar ではなく録音ヘルパーに寄せたのと同じ考え）のと、
   メニューが閉じてから撮るため。手動は類似度を見ずに必ず残す（`…m.png`）。
 - **⌘⇧3/4 のスクショも拾う** … 見せたい画面は人が一番よく分かっている。停止後に `collect-shots.sh` が
   macOS 標準の保存先（`defaults read com.apple.screencapture location`）から、更新時刻が録音の間にあって
   Spotlight の `kMDItemIsScreenCapture` が立っているファイルを `…u.png` として取り込む。元は消さない。
-- **権限** … `screencapture` も `kCGWindowName` も「画面収録」の権限が要る。監視は Terminal の中で動くので
-  Terminal に付ける。無いと `screencapture` が `could not create image` で失敗し、ウィンドウのタイトルは全部空になる。
+- **権限** … `screencapture` も `kCGWindowName` も「画面収録」の権限が要る。監視は `bin/voice-notes.app` の下で動くので
+  そのアプリ（システム設定では「voice-notes」）に付ける。無いと `screencapture` が `could not create image` で失敗し、ウィンドウのタイトルは全部空になる。
   その録音では 1 回だけ通知して黙る。録音には影響しない。
 - **片付け** … `<BASE>_shots/` は `cleanup-recordings.sh` が wav と一緒に消す。ノートに載せた画像は
   vault（`media/voice-notes/<録音ID>/`）に写しがあるので失われない。
@@ -997,6 +1037,7 @@ wav が要るのは whisper の設定や辞書を変えて処理し直すとき�
 | ノートが文字起こしで埋まる | 全文をノートに直接書いていた | `transcripts/` へ分離 |
 | LLM がタグを 1 つも選ばない | gemma4 の思考が出力枠を使い切り応答が空 | タグ選びでは `think: false` |
 | GUI から実行すると動かない | PATH が最小／マイク権限／ロケール | PATH明示・Terminal経由・Python処理 |
+| メニューから始めた録音に自分の声が入らない（macOS 27.2.1 から） | SwiftBar の `do script` で Terminal が動かしたコマンドを TCC が SwiftBar のものとして扱い、マイク権限を取れない | 自分が責任プロセスになるバンドル `bin/voice-notes.app` の下で録音プログラムを動かす |
 | Terminal のウィンドウが録音のたびに溜まる | 毎回 `do script` で新しく開いていた | 録音用の1枚を id で覚えて使い回す |
 | 録音が実経過より 1 割短い／単語が欠ける／mic と sys がずれる | ffmpeg の avfoundation 入力が音声バッファを取りこぼす | 録音を `rec-audio` に置き換え |
 | 相手の発言が「自分」としても出る | スピーカーの音がマイクに漏れる | 同じ時間帯の相手と同じ文を mic から落とす（スピーカーのときだけ） |

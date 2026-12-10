@@ -1,5 +1,6 @@
 #!/bin/bash
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
+[ -n "${VN_APP:-}" ] || exec "$ROOT/lib/app-run.sh" --wait --tty -- "$ROOT/bin/rec-start.sh" "$@"
 . "$ROOT/config.sh"
 
 for a in "$@"; do
@@ -56,8 +57,8 @@ if [ "$SYS_CAPTURE" = tap ]; then
   case "$TAP_RC" in
     0) : ;;
     2) echo "⚠ システムオーディオの録音が許可されていないため、相手の声を録れません"
-       echo "   システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可してください"
-       notify "相手の声を録るには、システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で ターミナル を許可してください"
+       echo "   システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で $(vn_perm_app) を許可してください"
+       notify "相手の声を録るには、システム設定 > プライバシーとセキュリティ > 画面収録とシステムオーディオ録音 で $(vn_perm_app) を許可してください"
        tap_fallback ;;
     *) echo "⚠ rec-tap が使えません（終了コード ${TAP_RC}）"; sed 's/^/   /' /tmp/rec-tap-probe.log
        tap_fallback ;;
@@ -230,7 +231,7 @@ if [ "$MEETING_TITLE" = "1" ]; then
   case "$MT_RC" in
     0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT"
        echo "結果: 取れた「${MT}」" >> "$MEETING_TITLE_LOG" ;;
-    2) echo "  会議名: 読めませんでした（Terminal にアクセシビリティの権限が要ります。要約からタイトルを作ります）"
+    2) echo "  会議名: 読めませんでした（$(vn_perm_app) にアクセシビリティの権限が要ります。要約からタイトルを作ります）"
        echo "結果: 読めない（アクセシビリティの権限）" >> "$MEETING_TITLE_LOG" ;;
     *) echo "  会議名: まだ見つかりません。録音中 ${MEETING_TITLE_RETRY_SEC} 秒おきに読み直します（取れなければ要約から作ります）"
        echo "結果: 見つからない → 録音中に読み直す" >> "$MEETING_TITLE_LOG"

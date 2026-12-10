@@ -160,6 +160,13 @@ build rec-audio rec-audio.swift /tmp/rec-build.log         -O
 build rec-tap   rec-tap.swift   /tmp/rec-tap-build.log     -O
 build speech-ja speech-ja.swift /tmp/rec-asr-build.log     -O -parse-as-library
 build win-list  win-list.swift  /tmp/rec-winlist-build.log -O
+if [ "$DRY" -eq 1 ]; then
+  printf '   [dry-run] lib/app-build.sh --if-needed（録音ヘルパー bin/voice-notes.app）\n'
+elif "$VN_HOME/lib/app-build.sh" --if-needed --quiet; then
+  note "✅ voice-notes.app（録音ヘルパー。マイクなどの権限はこのアプリに付きます）"
+else
+  note "⚠️ voice-notes.app のビルドに失敗しました。使うときにもう一度ビルドを試みます"
+fi
 
 step "7/9 voice-notes コマンドと SwiftBar のプラグイン"
 link() {

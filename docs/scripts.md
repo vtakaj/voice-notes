@@ -31,8 +31,8 @@ variables and functions.
 
 **`doctor`** prints one line per check — ✅ fine / ⚠️ works but something is unavailable or cannot be determined /
 ❌ must be fixed — with the fix on a `→` line. It always exits 0; read the output.
-Terminal's permissions (microphone, accessibility, screen recording) cannot be read from macOS directly, so they are
-inferred from the last recording's logs and from actually trying; what cannot be settled is reported as 未確認.
+The recording helper's permissions (`bin/voice-notes.app`: microphone, accessibility, screen recording) cannot be read from macOS directly, so they are
+inferred from the last recording's logs and from actually trying through the helper; what cannot be settled is reported as 未確認.
 `--report` collects **only** the diagnosis, the settings list (with API keys masked) and the last 200 lines of
 `/tmp/rec-*.log` into one `.txt` for sending to someone. With no filename it writes
 `voice-notes-report-<timestamp>.txt` to the Desktop (or `~/.config/voice-notes/`).
@@ -110,8 +110,10 @@ bin/rec-start-term.sh <script> [args…]          # run another script in the sa
 bin/rec-start-term.sh --front <command> [args…] # bring Terminal to the front as well
 ```
 
-For the SwiftBar menu: starts things through Terminal, because a recording process spawned directly by SwiftBar is a
-grandchild CLI and cannot obtain microphone permission. One Terminal window is reused (its id is remembered);
+For the SwiftBar menu: starts things in a Terminal window so that the output can be seen. Until macOS 27.2.1 this
+window was also what gave the recording its microphone permission (Terminal was the responsible process); now the
+permissions belong to `bin/voice-notes.app`, which `rec-start.sh` re-executes itself under (see `lib/app-run.sh`
+below), and Terminal is only the display. One Terminal window is reused (its id is remembered);
 `--front` is for the wizard and the diagnosis, which the person has to look at and type into — recording deliberately
 does not use it, so automatic recording never pushes Terminal in front of a meeting.
 
@@ -219,8 +221,9 @@ bin/teams-windows.sh --watch   # read every 2 seconds, print only on a change (C
 
 A diagnostic: shows every window name the conferencing app is publishing, read two ways (the AX window list, and the
 items of the "Window" menu), so you can see which one the meeting-name detection should pick.
-It affects nothing. Run it **from Terminal**, so the accessibility permission being tested is the same one
-`rec-start.sh` uses. Output is also appended to `TEAMS_WINDOWS_LOG`.
+It affects nothing. It calls osascript itself, not through the recording helper, so the accessibility permission being
+tested is the terminal's own, not the one `rec-start.sh` uses (voice-notes); a failure here does not mean recording lacks it.
+Output is also appended to `TEAMS_WINDOWS_LOG`.
 
 ### Menu helpers
 
@@ -229,6 +232,7 @@ It affects nothing. Run it **from Terminal**, so the accessibility permission be
 | `bin/auto-rec-toggle.sh [on\|off\|status]` | automatic recording on/off (the marker is `AUTO_REC_FLAG`) |
 | `bin/shots-toggle.sh [on\|off\|status]` | screenshots during a recording on/off (the marker is `SHOTS_FLAG`) |
 | `bin/rec-shot.sh` | "take a screenshot now" — only touches `SHOT_NOW_FLAG`; the watcher takes it |
+| `bin/shots-target.sh [status\|front\|screen\|meeting\|window <id>\|--list\|--pick]` | what the screenshots capture (`SHOT_TARGET`). `window <id>` records the app, title and id of that window (`SHOT_WINDOW_*`); `--list` prints the windows that can be picked as `id<TAB>label` for the menu; `--pick` chooses from a numbered list, in Terminal, where titles can be read |
 | `bin/open-note.sh [--today [DATE]] [FILE] [--print]` | open the last note written, a daily note, or a file |
 | `bin/open-daily-note.sh` | the old name; calls `open-note.sh --today` |
 | `bin/mic-watch.sh` | watch which app is using the microphone and write `MIC_WATCH_STATE` |
@@ -236,6 +240,8 @@ It affects nothing. Run it **from Terminal**, so the accessibility permission be
 `status` returns exit code 0 for on and 1 for off.
 `bin/rec-shot.sh` does not take the picture itself, so that SwiftBar never needs screen-recording permission and so
 that the closed menu is not in the shot.
+`bin/shots-target.sh --list` runs from SwiftBar, which has no screen-recording permission, so window titles come back
+empty there and a window shows as its app name and size; `--pick` runs in Terminal and shows the titles.
 `bin/open-note.sh` only opens the remembered last note if it still exists, is a regular file, and resolves to
 somewhere under `$VAULT`.
 
@@ -278,7 +284,7 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 | `lib/write-notes.sh` | write the notes. `--name` prints just the note's filename |
 | `lib/collect-shots.sh` | pick up ⌘⇧3/4 screenshots taken during the recording. `lib/collect-shots.sh <BASE> <end epoch>` |
 | `lib/rec-shots.sh` | the screenshot watcher. `lib/rec-shots.sh <BASE>` |
-| `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker |
+| `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker. A lock directory next to `SHOTS_PID` makes two starts in the same second (the menu's and `rec-start.sh`'s) leave one watcher |
 | `lib/meeting-title.sh` | print the current meeting's name. `--debug` explains the decision on stderr. Exit 0 got it / 1 none / 2 cannot read (no permission) |
 | `lib/meeting-title-watch.sh` | keep re-reading the meeting name while the recording continues. `lib/meeting-title-watch.sh <BASE>` |
 | `lib/build-whisper-prompt.sh` | build whisper's initial prompt from `vocab.txt`, truncating at the 224-token limit |
@@ -289,8 +295,9 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 
 Several of these have a test hook so they can run without the real thing:
 `MEETING_TITLE_INPUT=<file>` for `meeting-title.sh` and its watcher, `MIC_WATCH_INPUT=<file>` for `mic-watch.sh`,
-and `SHOTS_TEST=screen|front|meeting` for `rec-shots.sh` (take one picture and exit, for checking permissions and
-cropping).
+and `SHOTS_TEST=screen|front|meeting|window` for `rec-shots.sh` (take one picture and exit, for checking permissions and
+cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh` and the SwiftBar plugin use a stand-in for
+`bin/win-list`.
 
 **`lib/run-clean.sh`** exists because `config.sh` exports its settings, Terminal.app keeps the environment it was
 started with and hands it to every later window, and a Japanese value in there gets double-encoded as UTF-8 and
@@ -308,6 +315,7 @@ the binary is older than the source. `voice-notes update` rebuilds all of them.
 | `bin/rec-tap` | `lib/rec-tap.swift` | record what the Mac plays, with no BlackHole. `rec-tap <out.wav>`, `rec-tap --probe`, `rec-tap --list` |
 | `bin/speech-ja` | `lib/speech-ja.swift` | transcribe with the macOS recognizer, writing whisper-shaped JSON. `speech-ja <wav> <out.json>` |
 | `bin/win-list` | `lib/win-list.swift` | list on-screen windows with their `CGWindowID`. `win-list`, `win-list --screens` |
+| `bin/voice-notes.app` | `lib/app-run.swift` | the recording helper app: runs one command as its child so that macOS judges the permissions against the app. Built by `lib/app-build.sh`, launched through `lib/app-run.sh` (below), never by hand |
 | (temporary) | `lib/make-multi-output.swift` | create a multi-output device containing BlackHole. Called by the wizard |
 
 `rec-tap --probe` returns 0 (recorded), 2 (no permission) or 3 (cannot create a tap).
@@ -320,6 +328,26 @@ process tap, which needs screen-recording permission rather than system-audio-re
 Both recorders fill a detected gap with silence of the same length rather than leaving a hole, because mic and sys are
 merged by timestamp and a time shift does more harm than missing audio. They print how many gaps they filled, and how
 long, when they exit.
+
+### `lib/app-run.sh` and `lib/app-build.sh`
+
+```sh
+lib/app-run.sh [--wait] [--tty] [--log FILE] [--pid-file FILE] [--env K=V]... -- <command> [args…]
+lib/app-build.sh [--if-needed] [--quiet]
+```
+
+`app-run.sh` runs a command under the recording helper `bin/voice-notes.app`, so that the microphone, system-audio,
+screen-recording and accessibility permissions are asked for and granted to "voice-notes" rather than to whatever
+started the chain (SwiftBar, Terminal, an editor's shell). Without `--wait` it only launches and returns 0; with it, it
+waits and exits with the command's exit code. `--tty` connects the command to the current terminal (without one, the
+output is spooled and printed afterwards), `--log` appends everything to a file, `--env` adds variables on top of the
+settings variables that are already in the environment. It builds the app first (`app-build.sh --if-needed`), and falls
+back to running the command directly, with `VN_APP=direct` and one line of explanation, when `VN_APP_RUN=0`, when the
+app cannot be built, or when `open` fails. `rec-start.sh` and `lib/rec-shots-start.sh` call it on themselves;
+`shots-target.sh`, the wizard and `doctor` call it on `win-list`, `rec-tap --probe` and `osascript`.
+`app-build.sh` compiles `lib/app-run.swift`, writes the Info.plist (bundle id `local.voice-notes.helper`, the usage
+descriptions, `LSBackgroundOnly`) and signs the bundle ad hoc; `install.sh` and `voice-notes update` run it. A rebuild
+changes the signature's hash, so macOS asks for the permissions again.
 
 ## Tests
 
@@ -337,6 +365,7 @@ temporary directory, so they run in a sandbox and never touch `~/.config` or the
 
 | Test | What it covers |
 |---|---|
+| `sh/app-run.sh` | `lib/app-build.sh` builds the helper into a temporary directory; the executable's usage, exit codes, status/pid files, environment and signal forwarding; `lib/app-run.sh` through a stub `open`, and its direct-run fallbacks |
 | `sh/cli-commands.sh` | `config` / `templates` / `profiles` / `migrate` / `version` / `setup`, against a fake repository |
 | `sh/cli-doctor.sh` | `doctor` exits 0 and prints to the end; `--report` collects only what it should and masks keys |
 | `sh/config-layering.sh` | environment > user settings > defaults; `~` and `$HOME` expansion; per-provider defaults; the old `YOMIYASU` |

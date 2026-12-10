@@ -29,11 +29,11 @@ step_options() {
 
   echo
   say "■ 会議名の取得（Teams のウィンドウから会議名を読み、ノートの見出しにする）"
-  note "Terminal に「アクセシビリティ」の権限が要ります（システム設定 > プライバシーとセキュリティ）。"
+  note "$(vn_perm_app) に「アクセシビリティ」の権限が要ります（システム設定 > プライバシーとセキュリティ）。"
   def=Y; [ "$MEETING_TITLE" = 0 ] && def=N
   if ask_yn "会議名を取得しますか" "$def"; then
     setv MEETING_TITLE 1
-    todo "（会議名を使うなら）Terminal に「アクセシビリティ」を許可する（システム設定 > プライバシーとセキュリティ > アクセシビリティ）"
+    todo "（会議名を使うなら）$(vn_perm_app) に「アクセシビリティ」を許可する（システム設定 > プライバシーとセキュリティ > アクセシビリティ）"
   else
     setv MEETING_TITLE 0
   fi

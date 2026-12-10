@@ -22,7 +22,7 @@ vn() {
   local envs=()
   while [ "$1" != "--" ]; do envs[${#envs[@]}]="$1"; shift; done
   shift
-  env -i HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin VN_CONFIG_DIR="$T/cfg" VN_LOG_DIR="$T/logs" \
+  env -i VN_APP_RUN=0 HOME="$H" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin VN_CONFIG_DIR="$T/cfg" VN_LOG_DIR="$T/logs" \
     DOCTOR_LLM_TIMEOUT=5 ${envs[@]+"${envs[@]}"} /bin/bash "$root/bin/voice-notes" "$@"
 }
 

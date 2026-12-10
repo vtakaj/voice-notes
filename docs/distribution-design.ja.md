@@ -354,7 +354,7 @@ Ollama を選んだ場合はモデルの取得（9.6GB）に時間がかかる�
 - **LLM（B）** … anthropic には `temperature` を送らない（Sonnet 5.5 が 400 を返す）。本家 anthropic には `fallbacks: "default"` を付ける。API のモデルは `max_tokens` の下限 2048、要約は ollama 8192 / API 16000。OpenAI 本家は `max_completion_tokens`、互換サーバは `max_tokens`+`temperature`。`generate()` に `think`（ollama）・`json_schema`・`timeout` を追加。ollama の要約は `LLM_TIMEOUT` 未設定なら従来どおり 3600 秒。`title: false` のテンプレートではタイトルを作らない。タスク表は minutes / oneonone / sales にあり、lecture / simple には無い。`POLISH` は `0`/`none`→off、`1`/`yomiyasu`→claude-cli も受け付ける。
 - **出力（C）** … `meeting` のときの Obsidian リンクは `[[transcripts/名前]]`・`[[meetings/名前]]` と vault からのパスで書く（会議ファイルと文字起こしが同名のため）。会議ファイルに `_2` が付いたら文字起こしも同じ名前にそろえる。`OUTPUT_TRANSCRIPT=0` でも画像は要約ノートに入れる（`### 画面に出た資料` → `#### mm:ss`）。`folder` の相対リンクは空白・`(`・`)`・`%` だけを `%xx` にする。`open-daily-note.sh` のラッパは `readlink -f` で実体を解決する（`~/bin` の symlink から呼ばれるため）。追加: `open-note.sh --print`、`open-note.sh <ファイル>`、`open-note.sh --today YYYY-MM-DD`、`write-notes.sh --name`（ノートのファイル名を決める唯一の場所）、`VN_NOTIFY=0`（テスト用）。name-speakers の退避先は vault からの相対パスにする（同名の衝突を避ける）。
 - **ASR（C）** … whisper-cli が無いときは `ASR_ENGINE=whisper` でも、単一 WAV の古い録音でも、通知して exit 1。
-- **録音（G）** … `bin/rec-tap` は Core Audio のプロセスタップに加え、第 2 の方式として ScreenCaptureKit の音声キャプチャ（`REC_TAP_ENGINE=sck`、権限は「画面収録」）を持つ。`--probe` は自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで判定する（権限が無くても 0 のデータが届き、無音と見分けられないため）。`TapAutoStart` は 0（1 だと最初の音まで開始を待ち、mic と頭がずれる）。`rec-start.sh` は tap が使えないとき sck → BlackHole（あれば）→ mic だけ、の順に退避する。**権限の判定は rec-tap ではなく起動元の責任プロセス（Terminal）に対して行われる**。Claude Code のシェルから起こすと、`NSAudioCaptureUsageDescription` の無いアプリとしてダイアログ無しで拒否された（実測。tccd のログ）。Info.plist をバイナリに埋め込んでも判定の対象は変わらなかった。Terminal.app の Info.plist にもこのキーは無いので、Terminal からも拒否される恐れがある（**未確認**。確認用のスクリプトを用意済み）。拒否されれば rec-start.sh が sck（画面収録の権限）に自動で切り替える。根本的な解決は rec-tap を `.app` にして `open` で起こし、自分を責任プロセスにすること（v1.1 の候補）。
+- **録音（G）** … `bin/rec-tap` は Core Audio のプロセスタップに加え、第 2 の方式として ScreenCaptureKit の音声キャプチャ（`REC_TAP_ENGINE=sck`、権限は「画面収録」）を持つ。`--probe` は自分で -80dBFS の音を鳴らし、自分のプロセスだけを mute で取るタップで判定する（権限が無くても 0 のデータが届き、無音と見分けられないため）。`TapAutoStart` は 0（1 だと最初の音まで開始を待ち、mic と頭がずれる）。`rec-start.sh` は tap が使えないとき sck → BlackHole（あれば）→ mic だけ、の順に退避する。**権限の判定は rec-tap ではなく起動元の責任プロセス（Terminal）に対して行われる**。Claude Code のシェルから起こすと、`NSAudioCaptureUsageDescription` の無いアプリとしてダイアログ無しで拒否された（実測。tccd のログ）。Info.plist をバイナリに埋め込んでも判定の対象は変わらなかった。Terminal.app の Info.plist にもこのキーは無いので、Terminal からも拒否される恐れがある（**未確認**。確認用のスクリプトを用意済み）。拒否されれば rec-start.sh が sck（画面収録の権限）に自動で切り替える。根本的な解決は rec-tap を `.app` にして `open` で起こし、自分を責任プロセスにすること（v1.1 の候補。25 節で実施）。
 - **インストーラ・ウィザード（D）** … `setup --only 手順,…`（メニューの「変更する」は `--only llm`）。辞書の初期化は `.example` の架空の社名・人名の行を `# ` でコメントにして写す（`vocab-ignore.txt` だけはそのまま）。`--probe` が 2/3 でもウィザードは止めず「もう一度 / BlackHole / このまま」を選ばせる。API の同意の既定は、新しいプロバイダは N、前回と同じなら Y。URL が localhost の OpenAI 互換は同意を聞かない。ログイン項目への追加の既定は Y。任意の機能に「自動録音の ON/OFF」と「話者分離を断ったら DIARIZE=0」を追加。install.sh は clone 済みの中から実行したときは pull しない（更新は `voice-notes update`）、`brew bundle --no-upgrade`、brew 以外で入れた SwiftBar があれば cask を飛ばす。uninstall は消さずに `~/.Trash` へ移し、既定はすべて「残す」。SwiftBar のテンプレート・AI・設定・診断の項目は停止中だけ出す。`lib/make-multi-output.swift` はビルドのみ確認（実機で装置を作る動作は未確認。作る装置の名前は内蔵スピーカーなら「Mac と BlackHole」）。
 - **レビュー後の修正と、設計書に無かった実装（PM）** … `$VN_CONFIG_DIR/processed.tsv`（write-notes.sh が「録音 ID<TAB>ノートのパス」を追記し、cleanup-recordings.sh が `OUTPUT_TRANSCRIPT=0` のときの「処理済み」の判定に使う）。rec-start.sh は SwitchAudioSource が無いとき `rec-tap --list` から出力名を読む。install.sh は `VN_HOME` に手で直した変更があれば pull を飛ばす。uninstall.sh はキーチェーンのキーとリポジトリ本体も片付けるか聞く。doctor が BlackHole と複数出力装置を検査するのは `SYS_CAPTURE=blackhole` のときだけ。migrate は `whisper-prompt.txt` も移す。`BLEED_OUTPUTS` の既定に `Speakers`（英語表示の Mac）を足した。blackhole の出力切替の対応表に `Speakers` と「それ以外は `<出力名>とBlackHole`」（make-multi-output.swift が作る名前）を足した。tap が使えないときの sck への退避は終了コード 2 だけでなく 3 やビルド失敗でも試す。tap / off の録音開始時に古い `/tmp/rec-prev-output` を消す。`POLISH` の別名は config.sh で一度だけ正規化する。録音フォルダがまだ無い Mac で SwiftBar が cleanup を 2 秒おきに起こし続けないよう、cleanup は印を残し、プラグインはフォルダがあるときだけ呼ぶ。全角文字の直前の `$VAR` は `${VAR}` に統一した（既存コードの分も）。
 - **採らなかった指摘** … `install.sh` 全体を `main()` で包む（正式手順をダウンロード→実行の 2 段階にしたので、パイプ実行の問題は起きにくい。対話は /dev/tty から読む）。rec-start.sh の分岐のテスト（/tmp に固定で書くパスを変数にする必要があり、状態ファイルの移動（別タスク）と一緒に行う）。
@@ -679,3 +679,35 @@ PR を必須にしていたが**ステータスチェックを必須にしてい
 あえてやらなかったこと: コメントに `TMP_BASELINE` のような基準値を置くこと。状態ファイルを移すのと違って
 コメントを消すのはただなので、関門はゼロから始める。pre-commit フックは引き続きドキュメントの対だけを見る。
 ここで lint を走らせるには shellcheck も要るし、CI が 1 分以内に同じ結果を返す。
+
+## 25. 録音ヘルパーのアプリ `bin/voice-notes.app`（2026-12-09）
+
+macOS 27.2.1 への更新（2026-12-08 08:11）からこの変更までの間、SwiftBar のメニューから始めた録音はすべてマイクが
+無音で、相手の声だけが録れていた。原因は tccd のログにある。27.2.1 では、Terminal が AppleScript の `do script` で
+動かしたコマンドが、イベントを送ったアプリのものとして扱われる（`AttributionChain: responsible={com.ameba.SwiftBar}`）。
+SwiftBar には `NSMicrophoneUsageDescription` が無いので、マイクの要求は `Unknown (None)` でダイアログも出ずに終わり、
+rec-audio が終了し、rec-start.sh が ffmpeg に落ち、ffmpeg は 0 のデータを録る。この属性は fork・exec・`setsid` を
+越えて引き継がれ、親が終わっても残る。26.6.2 では同じ経路が Terminal に帰属していて、10 節と 15 節はそれに
+依っていた。
+
+直し方は、10 節で「本当の解決」と書いたもの。自分が責任プロセスになるバンドルを作る。
+
+- `lib/app-run.swift` → `bin/voice-notes.app`（bundle id `local.voice-notes.helper`、ad-hoc 署名、`LSBackgroundOnly`、
+  マイク・システムオーディオ・Apple Events・音声認識の用途説明）。コマンド 1 つを `posix_spawn` して待ち、
+  SIGINT/SIGTERM/SIGHUP を転送し、終了コードを status ファイルに書く。入出力は tty、ログ、または一時ファイルの対に
+  向ける。`lib/app-build.sh` が作る（`install.sh`、`voice-notes update`、必要時に `--if-needed`）。バンドルは
+  `.gitignore` に入れた。
+- `lib/app-run.sh [--wait] [--tty] [--log] [--pid-file] [--env]… -- cmd` が `open -n -g -a`（待つなら `-W`）で起こし、
+  環境にある設定の変数を渡す。`VN_APP_RUN=0`、ビルドの失敗、`open` の失敗のときは `VN_APP=direct` で直接実行に落ちる。
+- `rec-start.sh` と `lib/rec-shots-start.sh` は `VN_APP` が無ければ自分をこの下で exec し直す。`shots-target.sh`、
+  `setup` の音の試し録り、`doctor` は `win-list`・`rec-tap --probe`・System Events の確認をこれ経由で動かす。
+  `doctor` の「Terminal から動かせ」の関門（15 節）は無くし、代わりにアプリが要る。`lib/config-lib.sh` の
+  `vn_perm_app` が、権限のメッセージすべてで「voice-notes」と名指しする（アプリが使えないときだけ端末の名前）。
+- Terminal は、人が見るもののために残す。録音のウィンドウ、ウィザード、`doctor`、ウィンドウの選択。
+
+変更後の実測: アプリ経由で起こした `win-list` と System Events の確認は `responsible={identifier=local.voice-notes.helper}`。
+`tests/sh/app-run.sh` がビルド・実行ファイル・ラッパーの切り替えを確かめる。他のテストはすべて `VN_APP_RUN=0` を
+置き、本物のアプリを起こさない。ad-hoc 署名はバイナリのハッシュで識別するので、作り直すと権限をもう一度聞かれる。
+1 人が自分の Mac で動かす道具なので受け入れ、`--if-needed` がソースの変更時だけ作り直す理由でもある。
+やっていないこと: `bin/teams-windows.sh` は osascript を直接呼ぶままで、確かめているのは端末の権限で、ヘルパーの
+権限ではない。
