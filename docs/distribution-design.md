@@ -691,3 +691,11 @@ every other test sets `VN_APP_RUN=0` so it never launches the real app. An ad-ho
 its hash, so a rebuild re-asks the permissions — acceptable for a tool one person runs on their own Mac, and the
 reason `--if-needed` only rebuilds when the source changed. Not done: `bin/teams-windows.sh` still calls osascript
 directly, so it tests the terminal's permission, not the helper's.
+
+Follow-up (2026-12-10): after the merge the helper never appeared in the Screen Recording or Accessibility list, so
+there was nothing to switch on. macOS adds an app to those lists only when it asks through the official call; a
+`screencapture` or `osascript` that fails for lack of the permission leaves no trace. `win-list --request-access
+[screen] [accessibility]` now calls `CGRequestScreenCaptureAccess` and `AXIsProcessTrustedWithOptions(prompt)`;
+`doctor` runs it when a check fails, the wizard when meeting titles are turned on, and the watcher on its first
+failed capture — each through the helper, so the entry that appears is voice-notes. Until then the way in was the
+＋ button with the bundle's path.

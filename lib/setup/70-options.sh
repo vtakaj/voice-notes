@@ -33,7 +33,12 @@ step_options() {
   def=Y; [ "$MEETING_TITLE" = 0 ] && def=N
   if ask_yn "会議名を取得しますか" "$def"; then
     setv MEETING_TITLE 1
-    todo "（会議名を使うなら）$(vn_perm_app) に「アクセシビリティ」を許可する（システム設定 > プライバシーとセキュリティ > アクセシビリティ）"
+    if { [ "${VN_APP:-}" = "1" ] || vn_app_available; } && [ -x "$ROOT/bin/win-list" ] \
+       && _vn_to 12 "$LIB/app-run.sh" --wait -- "$ROOT/bin/win-list" --request-access accessibility 2>/dev/null | grep -q '^accessibility.1$'; then
+      okay "アクセシビリティは許可済みです"
+    else
+      todo "（会議名を使うなら）$(vn_perm_app) に「アクセシビリティ」を許可する（システム設定 > プライバシーとセキュリティ > アクセシビリティ。一覧に載せてあります）"
+    fi
   else
     setv MEETING_TITLE 0
   fi

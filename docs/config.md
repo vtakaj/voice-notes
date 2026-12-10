@@ -197,6 +197,7 @@ Whatever makes polishing fail — a missing command, a timeout, a failed validat
 | `VN_NOTIFY` | `1` | `0` suppresses notifications (for tests) |
 | `VN_APP_BUNDLE` | `bin/voice-notes.app` in the repository | Where the recording helper app is built and launched from. **Environment only** |
 | `VN_APP_OPEN` | `/usr/bin/open` | The command that launches the helper (the tests substitute a stub). **Environment only** |
+| `VN_OSASCRIPT` | `/usr/bin/osascript` | What `doctor` runs for the accessibility check (the tests substitute a stub). **Environment only** |
 | `REC_PROCESS_LOCK` | `/tmp/rec-process.lock` | The marker that processing is under way. When two stops overlap, the later one waits for this to disappear |
 | `LOCK_WAIT_MAX` | `5400` | How long to wait for it (seconds) |
 

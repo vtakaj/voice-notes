@@ -165,6 +165,7 @@
 | メニューバーに 🎙️ が出ない | SwiftBar が起動していない、プラグインのフォルダが違う、ノッチの裏に隠れている | アプリケーション フォルダの SwiftBar を開く。フォルダを聞かれたら `~/.config/swiftbar/plugins` を選ぶ。ノッチのある Mac では、他のメニューバーのアイコンを減らす |
 | 🎙️ のメニューに「⚙️ まず初期設定を行ってください」 | ノートの保存先（VAULT）が未設定 | その項目をクリックするか、ターミナルで `voice-notes setup` |
 | 相手の声が入らない（ノートに `相手` の行が無い） | voice-notes にシステムオーディオ録音の許可が無い | 手順 22 で許可して再録音する。駄目なら画面収録の欄も ON にする（代わりの方式で録る）。それでも駄目なら `voice-notes setup --only audio` で `blackhole` を選ぶ（管理者パスワードと Mac の再起動が要ることがある） |
+| 画面収録やアクセシビリティの一覧に voice-notes が出てこない | macOS は、ヘルパーが正式な API で許可を要求したときだけ一覧に載せる。`screencapture` や `osascript` が失敗しただけでは載らない | `voice-notes doctor` を実行する。要求が出て、スイッチ OFF の状態で一覧に載る。または一覧の下の ＋ で `~/.local/share/voice-notes/bin/voice-notes.app` を選ぶ（⌘⇧G でパスを入力） |
 | 自分の声が入らない | voice-notes にマイクの許可が無い | システム設定 > プライバシーとセキュリティ > マイク で voice-notes を ON にして再録音する。一覧に無ければ `voice-notes doctor` の `→` の行に従う |
 | 要約 AI に接続できない | Ollama が起動していない、モデルが無い、API キーやモデル名の誤り | `voice-notes doctor` の `→` の行に従う。選び直すなら `voice-notes setup --only llm` |
 | 通知が来ず、ノートもできない | 処理の途中で失敗した | `tail -50 /tmp/rec-stop.log` で原因を見る。直したら、`ls ~/recordings` で録音の名前（`20261202-140000` のような日時）を調べ、`voice-notes process ~/recordings/20261202-140000` のように処理し直す |

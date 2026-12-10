@@ -127,7 +127,8 @@ PERM_WARNED=0
 perm_warn() {
   [ "$PERM_WARNED" -eq 1 ] && return
   PERM_WARNED=1
-  log "⚠ 画面を撮れない。この監視を動かしているアプリ（$(vn_perm_app)）に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ > 画面収録）。録音はそのまま続く"
+  [ "$WIN_OK" -eq 1 ] && "$WIN_BIN" --request-access screen >/dev/null 2>&1
+  log "⚠ 画面を撮れない。この監視を動かしているアプリ（$(vn_perm_app)）に「画面収録」の権限が要る（システム設定 > プライバシーとセキュリティ > 画面収録。一覧に載せた）。録音はそのまま続く"
   notify "画面を撮れません。$(vn_perm_app) に「画面収録」の権限を付けてください（録音は続いています）"
 }
 

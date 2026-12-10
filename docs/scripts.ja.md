@@ -32,6 +32,8 @@
 直し方は `→` の行に添える。終了コードは常に 0 なので、結果は出力で見る。
 録音ヘルパー（`bin/voice-notes.app`）の権限（マイク・アクセシビリティ・画面収録）は macOS から直接は読めないので、前回の録音のログや
 ヘルパー経由で実際に触ってみた結果から間接的に判断し、確定できないものは「未確認」と出す。
+アクセシビリティか画面収録が無いと分かったときは、ヘルパー経由で許可を要求し（`win-list --request-access`）、voice-notes が
+システム設定の一覧にスイッチ OFF で載るようにして、`→` の行でそう伝える。テストでは `VN_OSASCRIPT` が `/usr/bin/osascript` の代わりになる。
 `--report` は「診断結果」「設定の一覧（API キーの値は伏せる）」「`/tmp/rec-*.log` の末尾 200 行」**だけ**を
 1 つの txt にまとめる（問い合わせ用）。ファイル名を省くとデスクトップ（無ければ `~/.config/voice-notes/`）に
 `voice-notes-report-日時.txt` を作る。
@@ -279,7 +281,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `lib/describe-shots.py` | スクショの中身を書き出す。`lib/describe-shots.py <shots_dir> [--stats] [--force] [--no-llm]` |
 | `lib/write-notes.sh` | ノートを書き出す。`--name` はファイル名だけを出す |
 | `lib/collect-shots.sh` | 録音中に ⌘⇧3/4 で撮ったスクショを取り込む。`lib/collect-shots.sh <BASE> <終了エポック秒>` |
-| `lib/rec-shots.sh` | スクショの監視。`lib/rec-shots.sh <BASE>` |
+| `lib/rec-shots.sh` | スクショの監視。`lib/rec-shots.sh <BASE>`。画面収録の権限が無くて撮れなかったときは一度だけ許可を要求し（`win-list --request-access screen`）、ヘルパーをシステム設定の一覧に載せてから警告する |
 | `lib/rec-shots-start.sh` | いまの録音に対して上の監視を起こす。`--force` は ON/OFF を見ない。`SHOTS_PID` の隣のロックディレクトリで、同じ秒に重なった起動（メニューと `rec-start.sh`）を1本にする |
 | `lib/meeting-title.sh` | いまの会議名を 1 行出す。`--debug` は判断を stderr に出す。終了コード 0=取れた 1=無い 2=読めない |
 | `lib/meeting-title-watch.sh` | 録音が続く間、会議名を読み直す。`lib/meeting-title-watch.sh <BASE>` |
@@ -308,7 +310,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `bin/rec-audio` | `lib/rec-audio.swift` | 入力デバイス 1 つを 16kHz mono WAV に録る。`rec-audio <デバイス名> <出力.wav>`、`rec-audio --list` |
 | `bin/rec-tap` | `lib/rec-tap.swift` | BlackHole なしで Mac が鳴らす音を録る。`rec-tap <出力.wav>`、`rec-tap --probe`、`rec-tap --list` |
 | `bin/speech-ja` | `lib/speech-ja.swift` | macOS の音声認識で文字起こしし、whisper と同じ形の JSON を書く。`speech-ja <wav> <出力.json>` |
-| `bin/win-list` | `lib/win-list.swift` | 画面に出ているウィンドウを `CGWindowID` 付きで並べる。`win-list`、`win-list --screens` |
+| `bin/win-list` | `lib/win-list.swift` | 画面に出ているウィンドウを `CGWindowID` 付きで並べる。`win-list`、`win-list --screens`。`win-list --request-access [screen] [accessibility]` は正式な API でその権限を macOS に要求し（これでヘルパーがシステム設定の一覧に載る）、`screen`／`accessibility` と 1 か 0 を出す |
 | `bin/voice-notes.app` | `lib/app-run.swift` | 録音ヘルパーのアプリ。コマンド 1 つを子として動かし、macOS に権限をこのアプリで判定させる。`lib/app-build.sh` が作り、`lib/app-run.sh`（後述）から起こす。手では起こさない |
 | （一時） | `lib/make-multi-output.swift` | BlackHole 入りの複数出力装置を作る。ウィザードが呼ぶ |
 

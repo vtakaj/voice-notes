@@ -14,7 +14,7 @@ hasnt() { if grep -qF -- "$3" "$2"; then ng "$1（「$3」がある）"; else ok
 R="$T/root"
 mkdir -p "$R/bin" "$R/lib" "$R/data"
 cp "$SRC/bin/voice-notes" "$R/bin/"; cp "$SRC/config.sh" "$R/"; cp "$SRC/lib/config-lib.sh" "$R/lib/"
-cp -R "$SRC/lib/cli" "$R/lib/cli"
+cp -R "$SRC/lib/cli" "$R/lib/cli"; cp "$SRC/lib/app-run.sh" "$R/lib/"
 H="$T/home"; mkdir -p "$H" "$T/logs"
 
 vn() {
@@ -81,6 +81,24 @@ hasnt "設定ファイルの生のコメントは集めない（許可リスト�
 has "ログは末尾 200 行" "$T/out/report.txt" "行 300"
 grep -qx '行 100' "$T/out/report.txt" && ng "ログの 200 行より前は入れない（行 100 がある）" || ok "ログの 200 行より前は入れない（行 100 が無い）"
 eq "レポートは 0600" "600" "$(stat -f %Lp "$T/out/report.txt" 2>/dev/null)"
+
+echo "[権限が無いとき、ヘルパー経由で許可を要求して一覧に載せる]"
+WLOG="$T/win-list.calls"
+cat > "$R/bin/win-list" <<EOF
+#!/bin/bash
+echo "\$*" >> "$WLOG"
+case "\${1:-}" in --request-access) printf '%s\\t0\\n' "\$2"; exit 0 ;; esac
+printf '1\\t2\\tApp\\t0\\t0\\t0\\t10\\t10\\t\\t1\\n'
+EOF
+printf '%s\n' '#!/bin/bash' 'echo "execution error: System Events got an error: osascript is not allowed assistive access. (-25211)" >&2' 'exit 1' > "$T/osascript"
+chmod +x "$R/bin/win-list" "$T/osascript"
+vn "$R" VN_APP=1 VN_OSASCRIPT="$T/osascript" -- doctor > "$T/perm.txt" 2>&1; rc=$?
+eq "終了コード 0" "0" "$rc"
+has "アクセシビリティは ❌" "$T/perm.txt" "❌ アクセシビリティ: 許可されていません"
+has "アクセシビリティを要求する" "$WLOG" "--request-access accessibility"
+has "一覧に載せたと伝える" "$T/perm.txt" "一覧に voice-notes を載せました"
+has "画面収録は ❌（タイトルが読めない）" "$T/perm.txt" "❌ 画面収録: 許可されていないようです"
+has "画面収録を要求する" "$WLOG" "--request-access screen"
 
 echo
 echo "合計: ok ${PASS} / NG ${FAIL}"

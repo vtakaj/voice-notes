@@ -267,8 +267,12 @@ vn_doctor_run() {
   fi
 
   section "権限（録音ヘルパー voice-notes.app に付けるもの。システム設定 > プライバシーとセキュリティ）"
-  local mlog="${VN_LOG_DIR:-/tmp}/rec-audio-mic.log" app
+  local mlog="${VN_LOG_DIR:-/tmp}/rec-audio-mic.log" app listed
   app="$(vn_perm_app)"
+  request_perm() {
+    [ -x "$ROOT/bin/win-list" ] || return 1
+    _vn_to 12 "$LIB/app-run.sh" --wait -- "$ROOT/bin/win-list" --request-access "$1" >/dev/null 2>&1
+  }
   if grep -q '許可されていません\|許可されませんでした' "$mlog" 2>/dev/null; then
     ng "マイク: 前回の録音で許可されていませんでした" "システム設定 > プライバシーとセキュリティ > マイク で $app を ON にする（一覧に無ければ、もう一度録音を始めると許可のダイアログが出る）"
   elif grep -q '録音終了' "$mlog" 2>/dev/null; then
@@ -281,13 +285,14 @@ vn_doctor_run() {
     warn "画面収録: 未確認（同上）"
   else
   local osa orc
-  osa="$(_vn_to 12 "$LIB/app-run.sh" --wait -- /usr/bin/osascript -e 'tell application "System Events" to count (menu bar items of menu bar 1 of (first process whose frontmost is true))' 2>&1)"; orc=$?
+  osa="$(_vn_to 12 "$LIB/app-run.sh" --wait -- "${VN_OSASCRIPT:-/usr/bin/osascript}" -e 'tell application "System Events" to count (menu bar items of menu bar 1 of (first process whose frontmost is true))' 2>&1)"; orc=$?
   if [ "$orc" -eq 0 ]; then
     ok "アクセシビリティ（会議名の取得に使う）"
   else
     case "$osa" in
       *-25211*|*-1719*|*"assistive access"*|*補助アクセス*)
-        ng "アクセシビリティ: 許可されていません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で $app を ON（要らなければ voice-notes config set MEETING_TITLE 0）" ;;
+        listed=""; request_perm accessibility && listed="一覧に $app を載せました。ダイアログが出ていれば「システム設定を開く」。"
+        ng "アクセシビリティ: 許可されていません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で $app を ON。${listed}要らなければ voice-notes config set MEETING_TITLE 0" ;;
       *-1743*)
         ng "オートメーション: $app から System Events を操作する許可がありません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > オートメーション で $app の System Events を ON" ;;
       *)
@@ -305,7 +310,8 @@ vn_doctor_run() {
     elif [ "$titled" -gt 0 ]; then
       ok "画面収録（ウィンドウのタイトルが読めました）"
     else
-      ng "画面収録: 許可されていないようです（ウィンドウのタイトルが読めません。スクショが撮れません）" "システム設定 > プライバシーとセキュリティ > 画面収録 で $app を ON（スクショを使わないなら不要）"
+      listed=""; request_perm screen && listed="一覧に $app を載せました。"
+      ng "画面収録: 許可されていないようです（ウィンドウのタイトルが読めません。スクショが撮れません）" "システム設定 > プライバシーとセキュリティ > 画面収録 で $app を ON。${listed}スクショを使わないなら不要"
     fi
   else
     warn "画面収録: 未確認（bin/win-list がまだありません。スクショを ON にした最初の録音でビルドされます）"

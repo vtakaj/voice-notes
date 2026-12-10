@@ -33,6 +33,9 @@ variables and functions.
 ❌ must be fixed — with the fix on a `→` line. It always exits 0; read the output.
 The recording helper's permissions (`bin/voice-notes.app`: microphone, accessibility, screen recording) cannot be read from macOS directly, so they are
 inferred from the last recording's logs and from actually trying through the helper; what cannot be settled is reported as 未確認.
+When accessibility or screen recording turns out to be missing, `doctor` requests it through the helper (`win-list --request-access`),
+so voice-notes appears in the System Settings list with its switch off and the `→` line says so. `VN_OSASCRIPT` replaces
+`/usr/bin/osascript` in the tests.
 `--report` collects **only** the diagnosis, the settings list (with API keys masked) and the last 200 lines of
 `/tmp/rec-*.log` into one `.txt` for sending to someone. With no filename it writes
 `voice-notes-report-<timestamp>.txt` to the Desktop (or `~/.config/voice-notes/`).
@@ -283,7 +286,7 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 | `lib/describe-shots.py` | write out what is in each screenshot. `lib/describe-shots.py <shots_dir> [--stats] [--force] [--no-llm]` |
 | `lib/write-notes.sh` | write the notes. `--name` prints just the note's filename |
 | `lib/collect-shots.sh` | pick up ⌘⇧3/4 screenshots taken during the recording. `lib/collect-shots.sh <BASE> <end epoch>` |
-| `lib/rec-shots.sh` | the screenshot watcher. `lib/rec-shots.sh <BASE>` |
+| `lib/rec-shots.sh` | the screenshot watcher. `lib/rec-shots.sh <BASE>`. When a capture fails for lack of screen recording it requests the permission once (`win-list --request-access screen`), so the helper appears in the System Settings list, and warns |
 | `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker. A lock directory next to `SHOTS_PID` makes two starts in the same second (the menu's and `rec-start.sh`'s) leave one watcher |
 | `lib/meeting-title.sh` | print the current meeting's name. `--debug` explains the decision on stderr. Exit 0 got it / 1 none / 2 cannot read (no permission) |
 | `lib/meeting-title-watch.sh` | keep re-reading the meeting name while the recording continues. `lib/meeting-title-watch.sh <BASE>` |
@@ -314,7 +317,7 @@ the binary is older than the source. `voice-notes update` rebuilds all of them.
 | `bin/rec-audio` | `lib/rec-audio.swift` | record one input device to 16 kHz mono WAV. `rec-audio <device> <out.wav>`, `rec-audio --list` |
 | `bin/rec-tap` | `lib/rec-tap.swift` | record what the Mac plays, with no BlackHole. `rec-tap <out.wav>`, `rec-tap --probe`, `rec-tap --list` |
 | `bin/speech-ja` | `lib/speech-ja.swift` | transcribe with the macOS recognizer, writing whisper-shaped JSON. `speech-ja <wav> <out.json>` |
-| `bin/win-list` | `lib/win-list.swift` | list on-screen windows with their `CGWindowID`. `win-list`, `win-list --screens` |
+| `bin/win-list` | `lib/win-list.swift` | list on-screen windows with their `CGWindowID`. `win-list`, `win-list --screens`. `win-list --request-access [screen] [accessibility]` asks macOS for those permissions through the official calls, which is what puts the helper into the System Settings lists, and prints `screen`/`accessibility` with 1 or 0 |
 | `bin/voice-notes.app` | `lib/app-run.swift` | the recording helper app: runs one command as its child so that macOS judges the permissions against the app. Built by `lib/app-build.sh`, launched through `lib/app-run.sh` (below), never by hand |
 | (temporary) | `lib/make-multi-output.swift` | create a multi-output device containing BlackHole. Called by the wizard |
 
