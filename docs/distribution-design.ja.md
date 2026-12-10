@@ -711,3 +711,10 @@ rec-audio が終了し、rec-start.sh が ffmpeg に落ち、ffmpeg は 0 のデ
 1 人が自分の Mac で動かす道具なので受け入れ、`--if-needed` がソースの変更時だけ作り直す理由でもある。
 やっていないこと: `bin/teams-windows.sh` は osascript を直接呼ぶままで、確かめているのは端末の権限で、ヘルパーの
 権限ではない。
+
+追補（2026-12-10）: マージ後、ヘルパーが「画面収録」「アクセシビリティ」の一覧に一度も現れず、ON にするものが無かった。
+macOS がアプリをその一覧に載せるのは、正式な API で要求したときだけで、権限が無くて失敗した `screencapture` や
+`osascript` は痕跡を残さない。`win-list --request-access [screen] [accessibility]` が `CGRequestScreenCaptureAccess` と
+プロンプト付きの `AXIsProcessTrustedWithOptions` を呼ぶようにし、`doctor` は確認が ❌ のとき、ウィザードは会議名を ON に
+したとき、監視は最初に撮れなかったときに、いずれもヘルパー経由でこれを呼ぶ。載る項目は voice-notes になる。それまでは
+一覧の ＋ にバンドルのパスを入れるのが唯一の入口だった。

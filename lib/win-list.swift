@@ -5,6 +5,25 @@ func tsv(_ v: Any) -> String {
     String(describing: v).replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
 }
 
+if let i = CommandLine.arguments.firstIndex(of: "--request-access") {
+    var which = Array(CommandLine.arguments[(i + 1)...])
+    if which.isEmpty { which = ["screen", "accessibility"] }
+    for w in which {
+        switch w {
+        case "screen":
+            let ok = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+            print("screen\t\(ok ? 1 : 0)")
+        case "accessibility":
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            print("accessibility\t\(AXIsProcessTrustedWithOptions(opts) ? 1 : 0)")
+        default:
+            FileHandle.standardError.write("使い方: win-list --request-access [screen] [accessibility]\n".data(using: .utf8)!)
+            exit(64)
+        }
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--screens") {
     let mainID = NSScreen.main.flatMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID }
     let primaryH = NSScreen.screens.first?.frame.height ?? 0

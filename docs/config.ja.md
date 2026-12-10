@@ -197,6 +197,7 @@ voice-notes config unset SUM_TEMPLATE   # 既定値に戻す
 | `VN_NOTIFY` | `1` | `0` で通知を出さない（テスト用） |
 | `VN_APP_BUNDLE` | リポジトリの `bin/voice-notes.app` | 録音ヘルパーのアプリを作り、起こす場所。**環境変数でだけ** |
 | `VN_APP_OPEN` | `/usr/bin/open` | ヘルパーを起こすコマンド（テストはスタブに差し替える）。**環境変数でだけ** |
+| `VN_OSASCRIPT` | `/usr/bin/osascript` | `doctor` がアクセシビリティの確認に使うコマンド（テストはスタブに差し替える）。**環境変数でだけ** |
 | `REC_PROCESS_LOCK` | `/tmp/rec-process.lock` | 処理中の印。停止処理が重なったとき、後の処理はこれが消えるまで待つ |
 | `LOCK_WAIT_MAX` | `5400` | ↑を待つ上限（秒） |
 

@@ -814,7 +814,7 @@ Claude Code）自分自身に帰属するので、権限は「voice-notes」の�
 exec し直し、`shots-target.sh`・ウィザードの音の試し録り・`doctor` は `win-list`・`rec-tap --probe`・
 System Events の確認をこれ経由で動かす。ad-hoc 署名はバイナリのハッシュで識別するので、作り直すと macOS が
 もう一度聞く（`app-build.sh --if-needed` はソースが変わったときだけ作り直す）。`VN_APP_RUN=0` でアプリを
-通さない（テストが使う）。アプリを作れないか `open` が失敗したときは、`VN_APP=direct` で直接実行し、その旨を出す。
+通さない（テストが使う）。アプリを作れないか `open` が失敗したときは、`VN_APP=direct` で直接実行し、その旨を出す。 `screencapture` や `osascript` が失敗しても、ヘルパーはシステム設定の「画面収録」「アクセシビリティ」の一覧に載らない。載るのは正式な要求（`CGRequestScreenCaptureAccess`、プロンプト付きの `AXIsProcessTrustedWithOptions`）をしたときだけなので、`win-list --request-access` がそれを行い、`doctor`・ウィザードの会議名の質問・監視の最初の撮影失敗がヘルパー経由でこれを呼ぶ。
 
 **Terminal のウィンドウは 1 枚を使い回す** … 初版は毎回 `do script` で新しいウィンドウを
 開いていたので、録音のたびに 1 枚ずつ溜まった。今は開いたウィンドウの id を
