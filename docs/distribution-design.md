@@ -11,7 +11,7 @@ If one of them needs to change, change this document first.
 
 | Question | Decision |
 |---|---|
-| Menu bar UI | **Keep SwiftBar.** Keep the plugin thin, leaving room to go native later |
+| Menu bar UI | **Keep SwiftBar.** Keep the plugin thin, leaving room to go native later. Superseded on 2026-12-11 by our own menu bar app (section 26) |
 | Distribution | `install.sh` clones and updates `vtakaj/voice-notes` on GitHub. No Homebrew tap, no .pkg |
 | Locations | Repository: `~/.local/share/voice-notes` (or wherever it is already cloned). User settings and data: `~/.config/voice-notes/` |
 | Settings precedence | Environment variables > `~/.config/voice-notes/config.sh` > the defaults in the repository's `config.sh` |
@@ -288,7 +288,7 @@ The sandbox cannot write to `~/.config`, so tests use `VN_CONFIG_DIR=$TMPDIR/…
 
 ## 10. Alternatives considered
 
-- **A native menu bar app** — permissions for the microphone, accessibility and screen recording could be granted to the app itself, removing the detour through Terminal. But it means rewriting the UI layer, and distribution needs signing and notarization (the Apple Developer Program). When the users are colleagues who are engineers, SwiftBar plus Terminal's permissions is enough. A candidate for the next stage.
+- **A native menu bar app** — permissions for the microphone, accessibility and screen recording could be granted to the app itself, removing the detour through Terminal. But it means rewriting the UI layer, and distribution needs signing and notarization (the Apple Developer Program). When the users are colleagues who are engineers, SwiftBar plus Terminal's permissions is enough. A candidate for the next stage. (Taken up in section 26, without notarization: the app is built and signed ad hoc on the user's Mac.)
 - **A Homebrew tap** — `brew install vtakaj/tap/voice-notes` looks good, but there is the formula to maintain and the problem of where user data lives (the Cellar gets replaced). `install.sh` plus `voice-notes update` is enough.
 - **Keeping whisper.cpp** — to match the request that "speech recognition from macOS is enough", it is dropped from the installer. The code stays, as `ASR_ENGINE=whisper` (cheaper than deleting it).
 - **Making polishing mandatory** — yomiyasu is a Claude Code skill of the author's and does not exist on other people's Macs. `POLISH=api` carries a simplified prompt, and the default is off.
@@ -699,3 +699,41 @@ there was nothing to switch on. macOS adds an app to those lists only when it as
 `doctor` runs it when a check fails, the wizard when meeting titles are turned on, and the watcher on its first
 failed capture — each through the helper, so the entry that appears is voice-notes. Until then the way in was the
 ＋ button with the bundle's path.
+
+## 26. Our own menu bar app replaces SwiftBar (2026-12-11, issue #17)
+
+Section 25 moved the permissions to `bin/voice-notes.app`, which left the menu that drives it belonging to another
+app. SwiftBar's part was small — run `swiftbar/recording.2s.sh` every 2 seconds, draw what it prints, run the clicked
+command — and installing it took a cask, a `defaults write` for its plugin folder, a symlink into that folder and a
+login item added through System Events. The request ([issue #17](https://github.com/vtakaj/voice-notes/issues/17))
+was to do that part ourselves.
+
+- `lib/menubar.swift` → `bin/voice-notes-menu.app` (bundle id `local.voice-notes.menu`, ad-hoc signed, `LSUIElement`,
+  the Apple Events usage description for driving Terminal). An `NSStatusItem` whose title is the script's first line
+  and whose `NSMenu` is built from the rest. `lib/menubar-build.sh` builds it (`install.sh`, `voice-notes update`,
+  `voice-notes menubar start`, with `--if-needed`); the bundle is in `.gitignore`.
+- **The menu script did not move and keeps SwiftBar's line format.** The alternative was to rewrite the menu in Swift;
+  that would have taken the menu text out of reach of `tests/sh/install-swiftbar-menu.sh` and moved the reading of
+  every state file into Swift. The app parses only what the script uses: `--` nesting, separators, and `bash`,
+  `param1`…, `refresh`, `checked`, `href`, `color`, `font`, `size`. The script still runs under SwiftBar, which is
+  what lets an existing install keep working until its owner switches.
+- **A second bundle, not a mode of the recording helper.** One bundle would have put the menu and the permissions under
+  one name, but an ad-hoc signature identifies a bundle by its hash, so every menu change would make macOS ask for the
+  microphone again.
+- **A LaunchAgent, not a login item.** `voice-notes menubar start|stop|restart|status` (`lib/cli/menubar.sh`) writes
+  `~/Library/LaunchAgents/local.voice-notes.menu.plist` and loads it with `launchctl bootstrap`: it can be written,
+  checked and removed from the shell, the tests can stub `launchctl`, and `KeepAlive` restarts the app after a crash
+  but not after "メニューバーの voice-notes を終了". `SMAppService` was the alternative; it was not tried.
+- **Switching over.** `menubar start` deletes a SwiftBar plugin symlink that points at this repository before it
+  starts the app, because two menus would both run the automatic-recording decisions. `voice-notes update` builds the
+  app and, when such a symlink is still there, says how to switch; it does not switch by itself. `doctor` warns about a
+  leftover plugin. SwiftBar itself is never uninstalled.
+- `install.sh` no longer installs or configures SwiftBar (the Brewfile has no cask left), the wizard's last step asks
+  one question instead of two, and `uninstall.sh` unloads the agent and deletes its plist.
+
+What was checked: `tests/sh/menubar.sh` (the build, the parser through `--dump` including the real script's output,
+and the CLI against a stub `launchctl`). On the author's Mac (macOS 27.2) with a stand-in menu script: the title with
+its colour and font, the 2-second refresh, and that the menu opens. Not checked on a real machine: clicking the items,
+`voice-notes menubar start` against the real `launchctl`, and the Automation dialog for Terminal in the app's name.
+Not done: the detour through Terminal is unchanged — whether this app could start a recording that gets the microphone
+directly is untested — and the folder is still called `swiftbar/`.

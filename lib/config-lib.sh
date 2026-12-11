@@ -89,6 +89,27 @@ vn_app_available() {
   [ "${VN_APP_RUN:-1}" != "0" ] && [ -x "${VN_APP_BUNDLE:-$ROOT/bin/voice-notes.app}/Contents/MacOS/voice-notes" ]
 }
 
+vn_swiftbar_links() {
+  local dir f want
+  dir="$("${VN_DEFAULTS:-defaults}" read com.ameba.SwiftBar PluginDirectory 2>/dev/null)"
+  # shellcheck disable=SC2088  # this side expands a literal ~ that SwiftBar stored, so the pattern it matches must stay unexpanded
+  case "$dir" in '~') dir="$HOME" ;; '~/'*) dir="$HOME/${dir#\~/}" ;; esac
+  [ -n "$dir" ] || dir="$HOME/.config/swiftbar/plugins"
+  want="$(/usr/bin/readlink -f "$ROOT/swiftbar/recording.2s.sh" 2>/dev/null)"
+  [ -n "$want" ] || return 0
+  for f in "$dir"/*; do
+    [ -L "$f" ] || continue
+    [ "$(/usr/bin/readlink -f "$f" 2>/dev/null)" = "$want" ] && printf '%s\n' "$f"
+  done
+  return 0
+}
+
+vn_menubar_label() { printf '%s' "${VN_MENU_ID:-local.voice-notes.menu}"; }
+
+vn_menubar_running() {
+  "${VN_LAUNCHCTL:-/bin/launchctl}" print "gui/$(id -u)/$(vn_menubar_label)" 2>/dev/null | grep -q 'state = running'
+}
+
 vn_perm_app() {
   if [ "${VN_APP:-}" = "1" ] || { [ "${VN_APP:-}" != "direct" ] && vn_app_available; }; then
     printf 'voice-notes'; return 0

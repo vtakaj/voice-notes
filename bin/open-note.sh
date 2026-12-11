@@ -1,5 +1,5 @@
 #!/bin/bash
-# ノートを開く（SwiftBar メニュー用）。
+# ノートを開く（メニューバーのメニュー用）。
 #   bin/open-note.sh                    最後に書いたノート（$VN_CONFIG_DIR/last-note。lib/write-notes.sh が残す）
 #                                       中身が実在する通常ファイルで、$VAULT の下にあるときだけ開く
 #   bin/open-note.sh --today            今日の日付ノート（$VAULT/$NOTES_DAILY_DIR/YYYY-MM-DD.md）

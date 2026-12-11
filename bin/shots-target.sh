@@ -8,7 +8,7 @@ usage() {
   echo "使い方: $0 [status | front | screen | meeting | window <ウィンドウID> | --list | --pick]"
   echo "  front / screen / meeting  撮る対象を変える（録音中なら次の撮影から）"
   echo "  window <ID>               いま開いているウィンドウを 1 枚選ぶ（ID は --list か bin/win-list の 1 列目）"
-  echo "  --list                    選べるウィンドウを「ID<TAB>表示名」で出す（SwiftBar のメニュー用）"
+  echo "  --list                    選べるウィンドウを「ID<TAB>表示名」で出す（メニューバーのメニュー用）"
   echo "  --pick                    一覧から番号で選ぶ（ウィンドウ名が読める）"
 }
 

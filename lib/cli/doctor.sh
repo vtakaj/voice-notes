@@ -137,23 +137,18 @@ vn_doctor_run() {
       ng "SYS_CAPTURE=$SYS_CAPTURE は使えません" "voice-notes config set SYS_CAPTURE tap（または blackhole / off）" ;;
   esac
 
-  section "メニューバー（SwiftBar）"
-  if [ -d /Applications/SwiftBar.app ] || [ -d "$HOME/Applications/SwiftBar.app" ]; then
-    ok "SwiftBar"
+  section "メニューバー"
+  if vn_menubar_running; then
+    ok "メニューバーのアプリ（voice-notes-menu.app）"
+  elif [ -x "${VN_MENU_BUNDLE:-$ROOT/bin/voice-notes-menu.app}/Contents/MacOS/voice-notes-menu" ]; then
+    warn "メニューバーのアプリが動いていません（メニューバーから操作できません。voice-notes start / stop は使えます）" "voice-notes menubar start"
   else
-    warn "SwiftBar が見つかりません（メニューバーから操作できません。voice-notes start / stop は使えます）" "brew install --cask swiftbar"
+    warn "メニューバーのアプリがまだありません（メニューバーから操作できません。voice-notes start / stop は使えます）" "voice-notes menubar start"
   fi
-  local pdir found="" f
-  pdir="$(defaults read com.ameba.SwiftBar PluginDirectory 2>/dev/null)"
-  [ -n "$pdir" ] || pdir="$HOME/.config/swiftbar/plugins"
-  for f in "$pdir"/*; do
-    [ -e "$f" ] || continue
-    [ "$(/usr/bin/readlink -f "$f" 2>/dev/null)" = "$ROOT/swiftbar/recording.2s.sh" ] && { found="$f"; break; }
-  done
-  if [ -n "$found" ]; then
-    ok "SwiftBar のプラグイン（${found}）"
-  else
-    warn "SwiftBar のプラグインが $pdir にありません" "ln -s \"$ROOT/swiftbar/recording.2s.sh\" \"$pdir/recording.2s.sh\""
+  local old
+  old="$(vn_swiftbar_links | head -1)"
+  if [ -n "$old" ]; then
+    warn "SwiftBar に以前のプラグインが残っています（${old}）。メニューが 2 つ出て、自動録音の判断が二重に動きます" "voice-notes menubar start（プラグインを外してから出し直します）"
   fi
 
   section "保存先"

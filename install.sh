@@ -5,7 +5,7 @@
 #   clone 済みなら、その中で ./install.sh
 # 何度実行してもよい（入っているものは飛ばし、リポジトリは git pull --ff-only で更新する）。
 #
-#   --dry-run    何をするかだけを表示する（brew・git・swiftc・ln・defaults write・ウィザードは実行しない）
+#   --dry-run    何をするかだけを表示する（brew・git・swiftc・ln・ウィザードは実行しない）
 #   --no-setup   最後に初期設定ウィザード（voice-notes setup）を起動しない
 #
 # 環境変数:
@@ -14,22 +14,18 @@
 #   VN_BIN_DIR   voice-notes コマンドの symlink を置く場所（既定 ~/.local/bin）
 #
 # 手順: 1 macOS 26 以降か → 2 Xcode Command Line Tools → 3 Homebrew（無ければ止める。勝手には入れない）
-#   → 4 リポジトリを clone / 更新 → 5 brew bundle（ffmpeg・jq・switchaudio-osx・SwiftBar）
-#   → 6 swift の補助プログラムをビルド → 7 symlink（voice-notes コマンド、SwiftBar のプラグイン）
+#   → 4 リポジトリを clone / 更新 → 5 brew bundle（ffmpeg・jq・switchaudio-osx）
+#   → 6 swift の補助プログラムとメニューバーのアプリをビルド → 7 symlink（voice-notes コマンド）
 #   → 8 初期設定ウィザード → 9 残っている手作業の表示
 # BlackHole と Ollama はここでは入れない（ウィザードでそれを選んだときだけ入れる）。
 # パイプで実行されても（stdin が端末でなくても）壊れないよう、ウィザードへの入力は /dev/tty から渡す。
 
 VN_REPO_URL="${VN_REPO_URL:-https://github.com/vtakaj/voice-notes.git}"
 VN_BIN_DIR="${VN_BIN_DIR:-$HOME/.local/bin}"
-SWIFTBAR_DOMAIN="com.ameba.SwiftBar"
-SWIFTBAR_DEFAULT_PLUGINS="$HOME/.config/swiftbar/plugins"
 VN_BREW="${VN_BREW:-}"
 VN_SW_VERS="${VN_SW_VERS:-sw_vers}"
 VN_XCODE_SELECT="${VN_XCODE_SELECT:-xcode-select}"
-VN_DEFAULTS="${VN_DEFAULTS:-defaults}"
 VN_TTY="${VN_TTY:-/dev/tty}"
-VN_SWIFTBAR_APP="${VN_SWIFTBAR_APP:-/Applications/SwiftBar.app}"
 
 DRY=0; SETUP=1
 for a in "$@"; do
@@ -121,23 +117,10 @@ else
   fi
 fi
 
-step "5/9 Homebrew のパッケージ（ffmpeg・jq・switchaudio-osx・SwiftBar）"
-BUNDLE_ENV=""
-if [ -d "$VN_SWIFTBAR_APP" ]; then
-  if [ "$DRY" -eq 1 ]; then
-    note "SwiftBar.app が既にあります（brew で入れたものでなければ、brew bundle では入れ直しません）"
-  elif ! "$BREW" list --cask swiftbar >/dev/null 2>&1; then
-    BUNDLE_ENV="HOMEBREW_BUNDLE_CASK_SKIP=swiftbar"
-    note "SwiftBar は brew 以外で入っているので、そのまま使います"
-  fi
-fi
-if [ -n "$BUNDLE_ENV" ]; then
-  run env "$BUNDLE_ENV" "$BREW" bundle --no-upgrade --file="$VN_HOME/Brewfile" || die "brew bundle に失敗しました（上の表示を確かめてください）"
-else
-  run "$BREW" bundle --no-upgrade --file="$VN_HOME/Brewfile" || die "brew bundle に失敗しました（上の表示を確かめてください）"
-fi
+step "5/9 Homebrew のパッケージ（ffmpeg・jq・switchaudio-osx）"
+run "$BREW" bundle --no-upgrade --file="$VN_HOME/Brewfile" || die "brew bundle に失敗しました（上の表示を確かめてください）"
 
-step "6/9 補助プログラムのビルド（録音・音声認識・ウィンドウ一覧）"
+step "6/9 補助プログラムのビルド（録音・音声認識・ウィンドウ一覧・メニューバー）"
 build() {
   local name="$1" src="$VN_HOME/lib/$2" log="$3"; shift 3
   local bin="$VN_HOME/bin/$name"
@@ -167,8 +150,15 @@ elif "$VN_HOME/lib/app-build.sh" --if-needed --quiet; then
 else
   note "⚠️ voice-notes.app のビルドに失敗しました。使うときにもう一度ビルドを試みます"
 fi
+if [ "$DRY" -eq 1 ]; then
+  printf '   [dry-run] lib/menubar-build.sh --if-needed（メニューバーのアプリ bin/voice-notes-menu.app）\n'
+elif "$VN_HOME/lib/menubar-build.sh" --if-needed --quiet; then
+  note "✅ voice-notes-menu.app（メニューバーの 🎙️。ウィザードの最後か voice-notes menubar start で出します）"
+else
+  note "⚠️ voice-notes-menu.app のビルドに失敗しました。voice-notes menubar start でもう一度ビルドを試みます"
+fi
 
-step "7/9 voice-notes コマンドと SwiftBar のプラグイン"
+step "7/9 voice-notes コマンド"
 link() {
   local target="$1" at="$2" cur
   if [ -L "$at" ]; then
@@ -190,26 +180,6 @@ case ":$PATH:" in
   *) note "💡 $VN_BIN_DIR が PATH に入っていません。~/.zshrc に次の 1 行を足すと、voice-notes コマンドをそのまま使えます:"
      note "   export PATH=\"$VN_BIN_DIR:\$PATH\"" ;;
 esac
-
-PLUGIN_DIR="$("$VN_DEFAULTS" read "$SWIFTBAR_DOMAIN" PluginDirectory 2>/dev/null)"
-# shellcheck disable=SC2088  # this side expands a literal ~ that SwiftBar stored, so the pattern it matches must stay unexpanded
-case "$PLUGIN_DIR" in '~') PLUGIN_DIR="$HOME" ;; '~/'*) PLUGIN_DIR="$HOME/${PLUGIN_DIR#\~/}" ;; esac
-if [ -z "$PLUGIN_DIR" ]; then
-  PLUGIN_DIR="$SWIFTBAR_DEFAULT_PLUGINS"
-  note "SwiftBar のプラグインフォルダを $PLUGIN_DIR にします"
-  run "$VN_DEFAULTS" write "$SWIFTBAR_DOMAIN" PluginDirectory "$PLUGIN_DIR"
-fi
-PLUGIN_SRC="$VN_HOME/swiftbar/recording.2s.sh"
-found=""
-for f in "$PLUGIN_DIR"/*; do
-  [ -L "$f" ] || continue
-  [ "$(/usr/bin/readlink -f "$f" 2>/dev/null)" = "$(/usr/bin/readlink -f "$PLUGIN_SRC" 2>/dev/null)" ] && { found="$f"; break; }
-done
-if [ -n "$found" ]; then
-  note "✅ ${found}（済み）"
-else
-  link "$PLUGIN_SRC" "$PLUGIN_DIR/recording.2s.sh"
-fi
 
 step "8/9 初期設定（voice-notes setup）"
 SETUP_RAN=0
@@ -233,7 +203,7 @@ if [ "$SETUP_RAN" -eq 1 ]; then
 else
   say "✅ インストールが終わりました。残っている手作業:"
   say "  1. Terminal で voice-notes setup を実行する（ノートの保存先・マイク・要約 AI を決める）"
-  say "  2. SwiftBar を起動し、ログイン時に起動するようにする（ウィザードが手伝います）"
+  say "  2. メニューバーに 🎙️ を出す: voice-notes menubar start（ウィザードが手伝います。ログイン時にも自動で出ます）"
   say "  3. 最初の録音で出る許可のダイアログ（マイク、システムオーディオの録音）で「許可」を押す"
   say "  4. BlackHole で録ることにしたときだけ: Audio MIDI 設定で BlackHole 入りの「複数出力装置」を作る（自動で作れなかったとき）"
   say "  5. 任意: 会議名の取得（アクセシビリティ）、画面のスクショ（画面収録）を Terminal に許可する"

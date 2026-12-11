@@ -12,6 +12,7 @@ cat <<'TXT'
                               業種・役割のプリセット（use は profile.txt に写す）
   start [--no-mic]            録音を始める
   stop                        録音を止めて、文字起こしと要約を作る
+  menubar start|stop|status   メニューバーの 🎙️ を出す・消す・確かめる（start はログイン時の起動も設定する）
   process <録音>              録音を処理し直す（例: ~/recordings/20261120-140034）
   update                      最新版に更新し（git pull --ff-only）、補助プログラムを作り直す
   migrate [--dry-run]         リポジトリの data/ にある辞書をユーザーデータ（~/.config/voice-notes/）へ移す

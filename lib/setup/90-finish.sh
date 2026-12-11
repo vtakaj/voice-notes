@@ -1,39 +1,23 @@
 
-setup_swiftbar() {
-  local items
-  if [ ! -d "$VN_SWIFTBAR_APP" ]; then
-    warn "SwiftBar が見つかりません（${VN_SWIFTBAR_APP}）"
-    todo "SwiftBar を入れる: brew install --cask swiftbar（メニューバーから録音を操作するのに使う）"
+menubar_start() {
+  if [ -n "$VN_MENUBAR" ]; then "$VN_MENUBAR" start; else "$VN_CLI" menubar start; fi
+}
+
+setup_menubar() {
+  if vn_menubar_running; then
+    okay "メニューバーに 🎙️ が出ています"
     return 0
   fi
-  if "$VN_PGREP" -xq SwiftBar 2>/dev/null; then
-    okay "SwiftBar は起動しています"
-  elif ask_yn "SwiftBar を起動しますか（メニューバーに 🎙️ が出ます）" Y; then
-    if "$VN_OPEN" -a "$VN_SWIFTBAR_APP" >/dev/null 2>&1; then
-      okay "SwiftBar を起動しました（初回はプラグインのフォルダを聞かれることがあります。$(short_path "$HOME/.config/swiftbar/plugins") を選んでください）"
+  note "メニューバーの 🎙️ から、録音の開始と停止、設定の変更ができます。Mac にログインしたときも自動で出ます。"
+  if ask_yn "メニューバーに 🎙️ を出しますか" Y; then
+    if menubar_start >/dev/null 2>&1; then
+      okay "メニューバーに 🎙️ を出しました"
     else
-      warn "SwiftBar を起動できませんでした"
-      todo "SwiftBar を起動する（アプリケーション フォルダの SwiftBar を開く）"
+      warn "メニューバーに出せませんでした"
+      todo "メニューバーに 🎙️ を出す: voice-notes menubar start"
     fi
   else
-    todo "SwiftBar を起動する（アプリケーション フォルダの SwiftBar を開く）"
-  fi
-
-  items="$("$VN_OSASCRIPT" -e 'tell application "System Events" to get the name of every login item' 2>/dev/null)"
-  case "$items" in
-    *SwiftBar*) okay "SwiftBar はログイン項目に入っています"; return 0 ;;
-  esac
-  note "Mac にログインしたとき SwiftBar が自動で起動するよう、ログイン項目に足せます。"
-  note "（「\"ターミナル\"が\"System Events\"を制御しようとしています」と出たら「許可」を押してください）"
-  if ask_yn "ログイン項目に SwiftBar を足しますか" Y; then
-    if "$VN_OSASCRIPT" -e "tell application \"System Events\" to make login item at end with properties {path:\"$VN_SWIFTBAR_APP\", hidden:false}" >/dev/null 2>&1; then
-      okay "ログイン項目に足しました"
-    else
-      warn "足せませんでした"
-      todo "SwiftBar をログイン時に起動する（システム設定 > 一般 > ログイン項目と機能拡張 で SwiftBar を足す）"
-    fi
-  else
-    todo "SwiftBar をログイン時に起動する（システム設定 > 一般 > ログイン項目と機能拡張 で SwiftBar を足す）"
+    todo "メニューバーに 🎙️ を出す: voice-notes menubar start"
   fi
 }
 
@@ -63,7 +47,7 @@ EOF
 
 step_finish() {
   step_header "仕上げ"
-  setup_swiftbar
+  setup_menubar
   echo
   say "設定を確かめます（voice-notes doctor）…"
   if [ -n "$VN_DOCTOR" ]; then

@@ -11,7 +11,7 @@
 
 | 論点 | 決定 |
 |---|---|
-| メニューバー UI | **SwiftBar を続ける**。プラグインは薄く保ち、後でネイティブ化できる余地を残す |
+| メニューバー UI | **SwiftBar を続ける**。プラグインは薄く保ち、後でネイティブ化できる余地を残す。2026-12-11 に自前のメニューバーのアプリに置き換えた（26 節） |
 | 配布 | GitHub の `vtakaj/voice-notes` を `install.sh` で clone/更新する。Homebrew tap・.pkg は作らない |
 | 置き場所 | リポジトリ: `~/.local/share/voice-notes`（既に clone 済みならその場所）。ユーザー設定とデータ: `~/.config/voice-notes/` |
 | 設定の優先順位 | 環境変数 ＞ `~/.config/voice-notes/config.sh` ＞ リポジトリの `config.sh` の既定値 |
@@ -289,7 +289,7 @@ voice-notes version                 git describe か短い SHA
 
 ## 10. 検討した代替案
 
-- **ネイティブのメニューバーアプリ** … マイク・アクセシビリティ・画面収録の権限をアプリ自身に付けられ、Terminal 経由の回り道が要らなくなる。だが UI 層の書き直しと、配布に署名と公証（Apple Developer Program）が要る。利用者が同僚のエンジニアなら SwiftBar と Terminal の権限で足りる。次の段階の候補。
+- **ネイティブのメニューバーアプリ** … マイク・アクセシビリティ・画面収録の権限をアプリ自身に付けられ、Terminal 経由の回り道が要らなくなる。だが UI 層の書き直しと、配布に署名と公証（Apple Developer Program）が要る。利用者が同僚のエンジニアなら SwiftBar と Terminal の権限で足りる。次の段階の候補。（26 節で取り上げた。公証はしていない。アプリは利用者の Mac でビルドし、ad-hoc 署名する。）
 - **Homebrew tap** … `brew install vtakaj/tap/voice-notes` は格好がよいが、formula の保守と、ユーザーデータの置き場所の問題（Cellar は書き換わる）がある。`install.sh` + `voice-notes update` で足りる。
 - **whisper.cpp を残す** … 「音声認識は macOS のものだけで良い」との要望に合わせ、インストーラから外す。コードは `ASR_ENGINE=whisper` として残す（消すより安い）。
 - **推敲を必須にする** … yomiyasu は作者の Claude Code のスキルで、他の人の Mac には無い。`POLISH=api` に簡略版のプロンプトを持たせ、既定は off。
@@ -718,3 +718,39 @@ macOS がアプリをその一覧に載せるのは、正式な API で要求し
 プロンプト付きの `AXIsProcessTrustedWithOptions` を呼ぶようにし、`doctor` は確認が ❌ のとき、ウィザードは会議名を ON に
 したとき、監視は最初に撮れなかったときに、いずれもヘルパー経由でこれを呼ぶ。載る項目は voice-notes になる。それまでは
 一覧の ＋ にバンドルのパスを入れるのが唯一の入口だった。
+
+## 26. SwiftBar を自前のメニューバーのアプリに置き換える（2026-12-11、issue #17）
+
+25 節で権限は `bin/voice-notes.app` に移ったが、それを操作するメニューは別のアプリのものとして残った。SwiftBar の
+役目は小さい。`swiftbar/recording.2s.sh` を 2 秒ごとに実行し、出力を描き、クリックされたコマンドを実行するだけだった。
+一方で、入れるには cask、プラグインフォルダの `defaults write`、そのフォルダへの symlink、System Events で足す
+ログイン項目が要った。要望（[issue #17](https://github.com/vtakaj/voice-notes/issues/17)）は、この役目を自前で行うこと。
+
+- `lib/menubar.swift` → `bin/voice-notes-menu.app`（bundle id `local.voice-notes.menu`、ad-hoc 署名、`LSUIElement`、
+  Terminal を操作するための Apple Events の用途説明）。`NSStatusItem` の表示がスクリプトの 1 行目で、残りから `NSMenu` を
+  組み立てる。`lib/menubar-build.sh` が作る（`install.sh`、`voice-notes update`、`voice-notes menubar start` が
+  `--if-needed` で呼ぶ）。バンドルは `.gitignore` に入れた。
+- **メニューのスクリプトは場所を変えず、SwiftBar の行の書式のままにした。** 代わりの案は、メニューを Swift で書き直すこと
+  だった。そうすると、メニューの文言が `tests/sh/install-swiftbar-menu.sh` で確かめられなくなり、状態ファイルの読み取りも
+  すべて Swift に移る。アプリが読むのはスクリプトが使っているものだけ。`--` の階層、区切り線、`bash`・`param1`…・
+  `refresh`・`checked`・`href`・`color`・`font`・`size`。スクリプトは SwiftBar の下でも動くので、既存のインストールは
+  持ち主が切り替えるまでそのまま使える。
+- **録音ヘルパーの動作の 1 つにせず、2 つ目のバンドルにした。** 1 つにすればメニューと権限が同じ名前になるが、ad-hoc 署名は
+  バンドルをハッシュで識別するので、メニューを直すたびに macOS がマイクの権限をもう一度聞く。
+- **ログイン項目ではなく LaunchAgent にした。** `voice-notes menubar start|stop|restart|status`（`lib/cli/menubar.sh`）が
+  `~/Library/LaunchAgents/local.voice-notes.menu.plist` を書き、`launchctl bootstrap` で読み込む。シェルから書けて、
+  確かめられて、消せる。テストでは `launchctl` をスタブにできる。`KeepAlive` は、異常終了の後にはアプリを起こし直すが、
+  「メニューバーの voice-notes を終了」の後には起こし直さない。代わりの案は `SMAppService` で、これは試していない。
+- **切り替え。** `menubar start` は、このリポジトリを指す SwiftBar のプラグインの symlink を消してからアプリを起動する。
+  メニューが 2 つあると、自動録音の判断が両方で動くため。`voice-notes update` はアプリをビルドし、その symlink が
+  まだあれば切り替え方を知らせる。自分では切り替えない。`doctor` は残っているプラグインを警告する。SwiftBar 自体は
+  アンインストールしない。
+- `install.sh` は SwiftBar を入れず、設定もしない（Brewfile に cask は無くなった）。ウィザードの最後の手順の質問は
+  2 つから 1 つになった。`uninstall.sh` はエージェントの読み込みを外し、plist を消す。
+
+確かめたこと: `tests/sh/menubar.sh`（ビルド、`--dump` を通した解釈（実際のスクリプトの出力を含む）、スタブの
+`launchctl` に対する CLI）。作者の Mac（macOS 27.2）で、確認用のメニューのスクリプトを使って確かめたこと:
+メニューバーの表示とその色・フォント、2 秒ごとの更新、メニューが開くこと。実機で確かめていないこと: 項目のクリック、
+本物の `launchctl` に対する `voice-notes menubar start`、アプリの名前で出る Terminal へのオートメーションのダイアログ。
+していないこと: Terminal を経由する回り道は変えていない（このアプリから始めた録音がマイクの権限を直接取れるかは
+試していない）。フォルダの名前も `swiftbar/` のまま。

@@ -3,7 +3,7 @@
 [日本語版はこちら](README.ja.md) · **Documentation: <https://vtakaj.github.io/voice-notes/>**
 
 Record a meeting on your Mac, transcribe it with the on-device speech recognizer, summarize it into minutes with an LLM, and write the result as a note into an Obsidian vault or a plain folder.
-Day to day you only touch 🔴 and ⏹ in the menu bar (SwiftBar). It can also start and stop recording by itself, following your Teams meetings.
+Day to day you only touch 🔴 and ⏹ in the menu bar. It can also start and stop recording by itself, following your Teams meetings.
 
 ```
 🎤 Microphone (your voice) ─────┐                                                         ┌→ Summary note

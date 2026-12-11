@@ -24,5 +24,5 @@ detach() { /usr/bin/perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die "
 { echo; echo "===== $(date '+%F %T') 監視を起こす $BASE ====="; } >> "$SHOTS_LOG"
 detach "$LIB/rec-shots.sh" "$BASE" </dev/null >>"$SHOTS_LOG" 2>&1 &
 WHAT="$(vn_shot_target_label)"
-echo "  画面: ${SHOT_INTERVAL}秒おきに${WHAT}を撮り、変わったものだけ残す（SwiftBar の 📸 でいつでも 1 枚。記録 ${SHOTS_LOG}）"
+echo "  画面: ${SHOT_INTERVAL}秒おきに${WHAT}を撮り、変わったものだけ残す（メニューバーの 📸 でいつでも 1 枚。記録 ${SHOTS_LOG}）"
 exit 0

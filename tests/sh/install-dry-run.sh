@@ -20,6 +20,7 @@ mkstub sw_vers 'echo "${STUB_MACOS:-26.1}"'
 mkstub xcode-select 'case "$1" in -p) [ "${STUB_NO_CLT:-0}" = 1 ] && exit 2; echo /Library/Developer/CommandLineTools ;; esac; exit 0'
 mkstub defaults 'f="'"$T"'/defaults.txt"; case "$1" in read) [ -f "$f" ] && cat "$f" || exit 1 ;; write) printf "%s\n" "$4" > "$f" ;; esac; exit 0'
 mkstub security 'exit 44'
+mkstub launchctl 'case "$1" in print) [ -f "'"$T"'/menu-loaded" ] || exit 113 ;; bootout) command rm -f "'"$T"'/menu-loaded" ;; esac; exit 0'
 
 inst() {
   local script="$1"; shift
@@ -28,7 +29,7 @@ inst() {
   shift
   env -i HOME="$T/home" TMPDIR="${TMPDIR:-/tmp}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" LANG=ja_JP.UTF-8 \
     VN_BREW="$S/brew" VN_SW_VERS="$S/sw_vers" VN_XCODE_SELECT="$S/xcode-select" VN_DEFAULTS="$S/defaults" \
-    VN_SECURITY="$S/security" VN_TTY=/dev/null VN_SWIFTBAR_APP="$T/no-SwiftBar.app" \
+    VN_SECURITY="$S/security" VN_TTY=/dev/null VN_LAUNCHCTL="$S/launchctl" \
     ${envs[@]+"${envs[@]}"} /bin/bash "$script" "$@"
 }
 
@@ -36,12 +37,13 @@ echo "[install.sh --dry-run（clone 済みの中から）]"
 inst "$SRC/install.sh" -- --dry-run > "$T/dry1.txt" 2>&1; rc=$?
 eq "終了コード 0" "0" "$rc"
 hasnt "brew を実行しない" "$CALLS" "brew "
-hasnt "defaults write を実行しない" "$CALLS" "defaults write"
+hasnt "SwiftBar の設定に触らない" "$CALLS" "defaults "
 has "brew bundle の計画を出す" "$T/dry1.txt" "[dry-run] $S/brew bundle --no-upgrade --file=$SRC/Brewfile"
 has "この clone を使う" "$T/dry1.txt" "この clone を使います: $SRC"
 has "voice-notes の symlink の計画" "$T/dry1.txt" "[dry-run] ln -s $SRC/bin/voice-notes $T/home/.local/bin/voice-notes"
-has "プラグインフォルダの設定の計画" "$T/dry1.txt" "[dry-run] $S/defaults write com.ameba.SwiftBar PluginDirectory $T/home/.config/swiftbar/plugins"
-has "プラグインの symlink の計画" "$T/dry1.txt" "$T/home/.config/swiftbar/plugins/recording.2s.sh"
+has "メニューバーのアプリのビルドの計画" "$T/dry1.txt" "[dry-run] lib/menubar-build.sh --if-needed"
+hasnt "SwiftBar のプラグインは張らない" "$T/dry1.txt" "swiftbar/plugins"
+hasnt "SwiftBar を入れない" "$T/dry1.txt" "SwiftBar"
 has "ウィザードの計画" "$T/dry1.txt" "[dry-run] $SRC/bin/voice-notes setup < /dev/null"
 has "PATH の案内" "$T/dry1.txt" "PATH に入っていません"
 if [ -e "$T/home/.local/bin/voice-notes" ] || [ -e "$T/home/.config/swiftbar" ]; then ng "何も作らない"; else ok "何も作らない"; fi
@@ -52,7 +54,7 @@ has "--no-setup ならウィザードを飛ばす" "$T/dry1b.txt" "飛ばしま�
 
 echo "[Brewfile]"
 eq "Brewfile の brew は ffmpeg jq switchaudio-osx" "ffmpeg jq switchaudio-osx" "$(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$SRC/Brewfile" | tr '\n' ' ' | sed 's/ $//')"
-eq "Brewfile の cask は swiftbar だけ" "swiftbar" "$(sed -n 's/^cask "\([^"]*\)".*/\1/p' "$SRC/Brewfile" | tr '\n' ' ' | sed 's/ $//')"
+eq "Brewfile に cask は無い（SwiftBar を入れない）" "" "$(sed -n 's/^cask "\([^"]*\)".*/\1/p' "$SRC/Brewfile" | tr '\n' ' ' | sed 's/ $//')"
 
 echo "[lib/make-multi-output.swift のビルド（実行はしない。複数出力装置を作ってしまうため）]"
 if command -v swiftc >/dev/null 2>&1; then
@@ -100,19 +102,15 @@ git -C "$C" init -q 2>/dev/null
 inst "$C/install.sh" -- --no-setup > "$T/real1.txt" 2>&1; rc=$?
 eq "終了コード 0" "0" "$rc"
 has "brew bundle を呼ぶ（スタブ）" "$CALLS" "brew bundle --no-upgrade --file=$C/Brewfile"
-has "プラグインフォルダを決める（スタブ）" "$CALLS" "defaults write com.ameba.SwiftBar PluginDirectory $T/home/.config/swiftbar/plugins"
+hasnt "SwiftBar の設定に触らない" "$CALLS" "defaults "
 eq "voice-notes の symlink" "$C/bin/voice-notes" "$(readlink "$T/home/.local/bin/voice-notes")"
-eq "プラグインの symlink" "$C/swiftbar/recording.2s.sh" "$(readlink "$T/home/.config/swiftbar/plugins/recording.2s.sh")"
+[ -e "$T/home/.config/swiftbar" ] && ng "SwiftBar のプラグインフォルダを作らない" || ok "SwiftBar のプラグインフォルダを作らない"
+has "メニューバーの出し方を手作業に載せる" "$T/real1.txt" "voice-notes menubar start"
 has "swift のソースが無ければ飛ばす" "$T/real1.txt" "ソースが無いので飛ばします"
 has "残っている手作業を出す（ウィザードを飛ばしたとき）" "$T/real1.txt" "残っている手作業"
 inst "$C/install.sh" -- --no-setup > "$T/real2.txt" 2>&1; rc=$?
 eq "2 回目も終了コード 0" "0" "$rc"
 has "2 回目は symlink を張り直さない" "$T/real2.txt" "$T/home/.local/bin/voice-notes（済み）"
-eq "プラグインは 1 つだけ" "1" "$(find "$T/home/.config/swiftbar/plugins" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
-command rm -f "$T/home/.config/swiftbar/plugins/recording.2s.sh"
-ln -s "$C/swiftbar/recording.2s.sh" "$T/home/.config/swiftbar/plugins/voice.2s.sh"
-inst "$C/install.sh" -- --no-setup > "$T/real3.txt" 2>&1
-eq "別名のプラグインがあれば足さない" "voice.2s.sh" "$(ls "$T/home/.config/swiftbar/plugins")"
 command rm -f "$T/home/.local/bin/voice-notes"; echo "自作" > "$T/home/.local/bin/voice-notes"
 inst "$C/install.sh" -- --no-setup > "$T/real4.txt" 2>&1
 eq "symlink でないファイルは触らない" "自作" "$(cat "$T/home/.local/bin/voice-notes")"
@@ -125,16 +123,22 @@ if [ -f /tmp/rec-pid ]; then while read -r p; do [ -n "$p" ] && kill -0 "$p" 2>/
 if [ "$REC_ALIVE" -eq 1 ]; then
   echo "  （録音中なので uninstall のテストを飛ばします）"
 else
-  mkdir -p "$T/home/.config/voice-notes" "$T/other"
+  mkdir -p "$T/home/.config/voice-notes" "$T/other" "$T/home/.config/swiftbar/plugins" "$T/home/Library/LaunchAgents"
+  ln -s "$C/swiftbar/recording.2s.sh" "$T/home/.config/swiftbar/plugins/voice.2s.sh"
+  AGENT="$T/home/Library/LaunchAgents/local.voice-notes.menu.plist"
+  echo '<plist/>' > "$AGENT"; : > "$T/menu-loaded"; : > "$CALLS"
   echo 'VAULT="/x"' > "$T/home/.config/voice-notes/config.sh"
   ln -s "$T/other/elsewhere.sh" "$T/home/.config/swiftbar/plugins/other.2s.sh"
   inst "$C/uninstall.sh" REC_DIR="$T/rec" -- --dry-run > "$T/un0.txt" 2>&1; rc=$?
   eq "--dry-run は終了コード 0" "0" "$rc"
-  [ -L "$T/home/.local/bin/voice-notes" ] && ok "--dry-run は何も消さない" || ng "--dry-run は何も消さない"
+  [ -L "$T/home/.local/bin/voice-notes" ] && [ -f "$AGENT" ] && [ -f "$T/menu-loaded" ] && ok "--dry-run は何も消さない" || ng "--dry-run は何も消さない"
+  has "--dry-run はメニューバーを止める計画を出す" "$T/un0.txt" "[dry-run] $S/launchctl bootout gui/$(id -u)/local.voice-notes.menu"
   inst "$C/uninstall.sh" REC_DIR="$T/rec" -- > "$T/un1.txt" 2>&1; rc=$?
   eq "終了コード 0" "0" "$rc"
   [ -e "$T/home/.local/bin/voice-notes" ] && ng "voice-notes の symlink を外す" || ok "voice-notes の symlink を外す"
-  [ -e "$T/home/.config/swiftbar/plugins/voice.2s.sh" ] && ng "このリポジトリを指すプラグインを外す" || ok "このリポジトリを指すプラグインを外す"
+  has "メニューバーのアプリを止める（スタブ）" "$CALLS" "launchctl bootout gui/$(id -u)/local.voice-notes.menu"
+  [ -e "$AGENT" ] && ng "ログイン時の起動の設定を消す" || ok "ログイン時の起動の設定を消す"
+  [ -e "$T/home/.config/swiftbar/plugins/voice.2s.sh" ] && ng "このリポジトリを指す以前のプラグインを外す" || ok "このリポジトリを指す以前のプラグインを外す"
   [ -L "$T/home/.config/swiftbar/plugins/other.2s.sh" ] && ok "別の場所を指すプラグインは残す" || ng "別の場所を指すプラグインは残す"
   [ -f "$T/home/.config/voice-notes/config.sh" ] && ok "答えなければ設定を残す" || ng "答えなければ設定を残す"
   [ -d "$C" ] && ok "install.sh が clone した場所でなければリポジトリを残す" || ng "リポジトリを残す"

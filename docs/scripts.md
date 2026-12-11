@@ -22,8 +22,9 @@ variables and functions.
 | `voice-notes profiles list [--names] \| show NAME \| use NAME` | industry/role presets (`use` copies one to `profile.txt`) |
 | `voice-notes start [--no-mic]` | start recording |
 | `voice-notes stop` | stop, then transcribe and summarize |
+| `voice-notes menubar start \| stop \| restart \| status` | put 🎙️ in the menu bar and keep it there across logins, remove it, or say whether it is there |
 | `voice-notes process <recording>` | reprocess an existing recording |
-| `voice-notes update` | `git pull --ff-only`, then rebuild the Swift helpers |
+| `voice-notes update` | `git pull --ff-only`, then rebuild the Swift helpers and the menu bar app (restarting it if it is running) |
 | `voice-notes migrate [--dry-run]` | move dictionaries from the repository's `data/` into `~/.config/voice-notes/` |
 | `voice-notes uninstall` | run `uninstall.sh` |
 | `voice-notes version` | `git describe`, or the short SHA when there is no tag |
@@ -45,6 +46,14 @@ so voice-notes appears in the System Settings list with its switch off and the `
 
 **`templates`** resolves a name as `$VN_USER_DATA/templates/<name>.md` first, then `data/templates/<name>.md`;
 a user template of the same name wins. `check` validates the front matter.
+
+**`menubar`** manages the menu bar app `bin/voice-notes-menu.app` through a LaunchAgent
+(`~/Library/LaunchAgents/local.voice-notes.menu.plist`). `start` builds the app if needed, removes an earlier SwiftBar
+plugin symlink that points at this repository (two menus would both run the automatic-recording decisions), writes the
+plist and loads it with `launchctl bootstrap`; from then on the app starts at every login and is restarted if it
+crashes. `stop` unloads it and deletes the plist. `status` exits 0 when it is running and 1 when it is not.
+`VN_LAUNCHCTL`, `VN_LAUNCH_AGENTS`, `VN_MENU_BUNDLE` and `VN_MENU_ID` replace `launchctl`, the LaunchAgents folder, the
+bundle path and the label, for the tests. The app's standard error goes to `~/.config/voice-notes/menubar.log`.
 
 **`update`** stops without doing anything if `git status --porcelain` is not empty, so local edits are never lost.
 On failure it prints the SHA you were on and how to go back.
@@ -101,7 +110,7 @@ starting day's note and reprocessing later still gets it right.
 
 ### `bin/rec-stop-bg.sh`
 
-For the SwiftBar menu: runs the stop and the processing in the background and returns at once, so the menu does not
+For the menu bar: runs the stop and the processing in the background and returns at once, so the menu does not
 freeze for the minutes transcription and summarizing take. The log is appended to, not overwritten, because two
 meetings ending back to back produce two stop runs.
 
@@ -113,7 +122,7 @@ bin/rec-start-term.sh <script> [args…]          # run another script in the sa
 bin/rec-start-term.sh --front <command> [args…] # bring Terminal to the front as well
 ```
 
-For the SwiftBar menu: starts things in a Terminal window so that the output can be seen. Until macOS 27.2.1 this
+For the menu bar: starts things in a Terminal window so that the output can be seen. Until macOS 27.2.1 this
 window was also what gave the recording its microphone permission (Terminal was the responsible process); now the
 permissions belong to `bin/voice-notes.app`, which `rec-start.sh` re-executes itself under (see `lib/app-run.sh`
 below), and Terminal is only the display. One Terminal window is reused (its id is remembered);
@@ -133,7 +142,7 @@ Deletes transcribed recordings older than `REC_KEEP_DAYS`, and untranscribed one
 `REC_KEEP_DAYS_UNPROCESSED`. "When was it recorded" comes from the file name, not the modification time, which shifts
 on a copy or a reprocess. It touches only `$REC_DIR/YYYYmmdd-HHMMSS{,_mic,_sys,_clean}.wav` and that recording's
 `_out.txt` / `_title.txt` / `_shots/`; subfolders and differently named files are left alone, as is whatever is being
-recorded right now. The SwiftBar plugin calls it once a day in the background.
+recorded right now. The menu bar script calls it once a day in the background.
 
 ### `bin/dedup-notes.sh`
 
@@ -241,9 +250,9 @@ Output is also appended to `TEAMS_WINDOWS_LOG`.
 | `bin/mic-watch.sh` | watch which app is using the microphone and write `MIC_WATCH_STATE` |
 
 `status` returns exit code 0 for on and 1 for off.
-`bin/rec-shot.sh` does not take the picture itself, so that SwiftBar never needs screen-recording permission and so
+`bin/rec-shot.sh` does not take the picture itself, so that the menu bar app never needs screen-recording permission and so
 that the closed menu is not in the shot.
-`bin/shots-target.sh --list` runs from SwiftBar, which has no screen-recording permission, so window titles come back
+`bin/shots-target.sh --list` runs from the menu bar app, which has no screen-recording permission, so window titles come back
 empty there and a window shows as its app name and size; `--pick` runs in Terminal and shows the titles.
 `bin/open-note.sh` only opens the remembered last note if it still exists, is a regular file, and resolves to
 somewhere under `$VAULT`.
@@ -299,7 +308,7 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 Several of these have a test hook so they can run without the real thing:
 `MEETING_TITLE_INPUT=<file>` for `meeting-title.sh` and its watcher, `MIC_WATCH_INPUT=<file>` for `mic-watch.sh`,
 and `SHOTS_TEST=screen|front|meeting|window` for `rec-shots.sh` (take one picture and exit, for checking permissions and
-cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh` and the SwiftBar plugin use a stand-in for
+cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh` and the menu bar script use a stand-in for
 `bin/win-list`.
 
 **`lib/run-clean.sh`** exists because `config.sh` exports its settings, Terminal.app keeps the environment it was
@@ -319,6 +328,7 @@ the binary is older than the source. `voice-notes update` rebuilds all of them.
 | `bin/speech-ja` | `lib/speech-ja.swift` | transcribe with the macOS recognizer, writing whisper-shaped JSON. `speech-ja <wav> <out.json>` |
 | `bin/win-list` | `lib/win-list.swift` | list on-screen windows with their `CGWindowID`. `win-list`, `win-list --screens`. `win-list --request-access [screen] [accessibility]` asks macOS for those permissions through the official calls, which is what puts the helper into the System Settings lists, and prints `screen`/`accessibility` with 1 or 0 |
 | `bin/voice-notes.app` | `lib/app-run.swift` | the recording helper app: runs one command as its child so that macOS judges the permissions against the app. Built by `lib/app-build.sh`, launched through `lib/app-run.sh` (below), never by hand |
+| `bin/voice-notes-menu.app` | `lib/menubar.swift` | the menu bar app: runs `swiftbar/recording.2s.sh` every 2 seconds and shows what it prints as the 🎙️ menu. Built by `lib/menubar-build.sh`, started by `voice-notes menubar start` (below) |
 | (temporary) | `lib/make-multi-output.swift` | create a multi-output device containing BlackHole. Called by the wizard |
 
 `rec-tap --probe` returns 0 (recorded), 2 (no permission) or 3 (cannot create a tap).
@@ -341,7 +351,7 @@ lib/app-build.sh [--if-needed] [--quiet]
 
 `app-run.sh` runs a command under the recording helper `bin/voice-notes.app`, so that the microphone, system-audio,
 screen-recording and accessibility permissions are asked for and granted to "voice-notes" rather than to whatever
-started the chain (SwiftBar, Terminal, an editor's shell). Without `--wait` it only launches and returns 0; with it, it
+started the chain (the menu bar app, Terminal, an editor's shell). Without `--wait` it only launches and returns 0; with it, it
 waits and exits with the command's exit code. `--tty` connects the command to the current terminal (without one, the
 output is spooled and printed afterwards), `--log` appends everything to a file, `--env` adds variables on top of the
 settings variables that are already in the environment. It builds the app first (`app-build.sh --if-needed`), and falls
@@ -351,6 +361,30 @@ app cannot be built, or when `open` fails. `rec-start.sh` and `lib/rec-shots-sta
 `app-build.sh` compiles `lib/app-run.swift`, writes the Info.plist (bundle id `local.voice-notes.helper`, the usage
 descriptions, `LSBackgroundOnly`) and signs the bundle ad hoc; `install.sh` and `voice-notes update` run it. A rebuild
 changes the signature's hash, so macOS asks for the permissions again.
+
+### `lib/menubar.swift` and `lib/menubar-build.sh`
+
+```sh
+bin/voice-notes-menu.app/Contents/MacOS/voice-notes-menu [--plugin FILE] [--interval SECONDS] [--timeout SECONDS]
+bin/voice-notes-menu.app/Contents/MacOS/voice-notes-menu --dump < menu-output
+lib/menubar-build.sh [--if-needed] [--quiet]
+```
+
+The menu bar app replaces SwiftBar. It runs the menu script (`--plugin`, by default `swiftbar/recording.2s.sh` beside
+the bundle) with `/bin/bash` every `--interval` seconds (2), and renders its output: the first line is the menu bar
+title, everything after the first `---` is the menu. It reads the part of SwiftBar's line format that the script uses —
+`--` prefixes for nesting, a line of dashes for a separator, and after ` | ` the parameters `bash`, `param1`…, `refresh`,
+`checked`, `href`, `color`, `font` and `size` (`terminal` is accepted and ignored; nothing is ever run in a terminal by
+the app itself). A line with no action is shown greyed. Clicking an item runs its `bash` command detached and, with
+`refresh=true`, reruns the script when the command exits. While the menu is open the script keeps running, so the
+automatic-recording decisions are not delayed, and the menu is rebuilt when it closes. A script still running after
+`--timeout` seconds (60) is terminated; one instance runs per menu script (a lock file in the temporary directory).
+The last item, "メニューバーの voice-notes を終了", quits the app until the next login or `voice-notes menubar start`.
+`--dump` parses standard input and prints one tab-separated line per entry (`title`, `sep`, `item` with level, title,
+on/off, checked, refresh, style and the command), which is how the tests check the parser without a window server.
+`menubar-build.sh` compiles the source, writes the Info.plist (bundle id `local.voice-notes.menu`, `LSUIElement`, the
+Apple Events usage description for driving Terminal) and signs the bundle ad hoc. It is a separate bundle from the
+recording helper on purpose: rebuilding the helper changes its signature and makes macOS ask for the microphone again.
 
 ## Tests
 
@@ -374,9 +408,10 @@ temporary directory, so they run in a sandbox and never touch `~/.config` or the
 | `sh/config-layering.sh` | environment > user settings > defaults; `~` and `$HOME` expansion; per-provider defaults; the old `YOMIYASU` |
 | `sh/config-lib.sh` | `vn_config_get` / `set` / `unset` / `path`, `vn_user_file`, `vn_template_path`, `vn_secret_*` (the keychain is stubbed) |
 | `sh/docs-i18n-sync.sh` | every document has its Japanese twin and the pair is recorded |
-| `sh/install-dry-run.sh` | `install.sh --dry-run` plans without acting; the version/CLT/Homebrew gates; symlinks are idempotent; `uninstall.sh` removes only this repository's links |
-| `sh/install-swiftbar-menu.sh` | the plugin's output keeps SwiftBar's line format and starts no Python every 2 seconds |
+| `sh/install-dry-run.sh` | `install.sh --dry-run` plans without acting; the version/CLT/Homebrew gates; symlinks are idempotent; SwiftBar is neither installed nor configured; `uninstall.sh` stops the menu bar app and removes only this repository's links |
+| `sh/install-swiftbar-menu.sh` | the menu script's output keeps SwiftBar's line format and starts no Python every 2 seconds |
 | `sh/lint-conventions.sh` | this repository's own conventions: BSD `sed -i`, `NOTES_*_DIR`, no author-specific values, the `/tmp` baseline, no comments in the source, the `--help` header ranges, `command rm`, and ruff when it is installed (sections 17 and 24 of the distribution design) |
+| `sh/menubar.sh` | `lib/menubar-build.sh` builds the menu bar app into a temporary directory; `--dump` parses the line format, including the real menu script's output; `voice-notes menubar start/stop/status` against a stub `launchctl`, including removing an earlier SwiftBar plugin |
 | `sh/rec-tap-build.sh` | `lib/rec-tap.swift` builds and prints its usage. It never touches the Core Audio HAL, so it runs in a sandbox |
 | `sh/setup-defaults.sh` | the wizard with `--defaults` and with answers on stdin; every external command is stubbed |
 | `sh/write-notes.sh` | all four `OUTPUT_TARGET` × `OUTPUT_LAYOUT` combinations, compared byte for byte against the output from before the code was split out |
@@ -424,7 +459,7 @@ It never installs Homebrew for you, and it installs BlackHole and Ollama only if
 ./uninstall.sh --dry-run   # show what it would do, changing nothing
 ```
 
-`uninstall.sh` removes the `voice-notes` symlink and the SwiftBar plugin symlink, and only those that actually point
-into this repository. Your settings, dictionaries, recordings, keychain entry and the repository itself are kept
+`uninstall.sh` stops the menu bar app and deletes its LaunchAgent, then removes the `voice-notes` symlink and any
+earlier SwiftBar plugin symlink, and only those that actually point into this repository. Your settings, dictionaries, recordings, keychain entry and the repository itself are kept
 unless you say otherwise, and even then they are moved to the Trash rather than deleted.
 Homebrew packages are never removed, since something else may be using them.

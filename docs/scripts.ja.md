@@ -21,8 +21,9 @@
 | `voice-notes profiles list [--names] \| show NAME \| use NAME` | 業種・役割のプリセット（`use` は `profile.txt` に写す） |
 | `voice-notes start [--no-mic]` | 録音を始める |
 | `voice-notes stop` | 録音を止めて、文字起こしと要約を作る |
+| `voice-notes menubar start \| stop \| restart \| status` | メニューバーに 🎙️ を出してログイン後も出るようにする・消す・出ているかを確かめる |
 | `voice-notes process <録音>` | 録音を処理し直す |
-| `voice-notes update` | `git pull --ff-only` のあと swift の補助プログラムを作り直す |
+| `voice-notes update` | `git pull --ff-only` のあと swift の補助プログラムとメニューバーのアプリを作り直す（出ていれば出し直す） |
 | `voice-notes migrate [--dry-run]` | リポジトリの `data/` にある辞書を `~/.config/voice-notes/` へ移す |
 | `voice-notes uninstall` | `uninstall.sh` を呼ぶ |
 | `voice-notes version` | `git describe`（タグが無ければ短い SHA） |
@@ -43,6 +44,14 @@
 
 **`templates`** は名前を `$VN_USER_DATA/templates/<名前>.md` → `data/templates/<名前>.md` の順に探す。
 同じ名前ならユーザーのものが勝つ。`check` はフロントマターを検証する。
+
+**`menubar`** は、メニューバーのアプリ `bin/voice-notes-menu.app` を LaunchAgent
+（`~/Library/LaunchAgents/local.voice-notes.menu.plist`）で管理する。`start` は必要ならアプリを作り、このリポジトリを指す
+以前の SwiftBar のプラグインの symlink を外し（メニューが 2 つあると、自動録音の判断が両方で動く）、plist を書いて
+`launchctl bootstrap` で読み込む。以後はログインのたびに起動し、異常終了すれば起こし直される。`stop` は読み込みを外して
+plist を消す。`status` の終了コードは、動いていれば 0、いなければ 1。
+`VN_LAUNCHCTL`・`VN_LAUNCH_AGENTS`・`VN_MENU_BUNDLE`・`VN_MENU_ID` は、テスト用に `launchctl`、LaunchAgents のフォルダ、
+バンドルの場所、ラベルを差し替える。アプリの標準エラーは `~/.config/voice-notes/menubar.log` に出る。
 
 **`update`** は `git status --porcelain` が空でなければ何もせずに止まるので、手で直した変更を失わない。
 失敗したら、更新前の SHA と戻し方を表示する。
@@ -98,7 +107,7 @@ SHOT_DESCRIBE=1    bin/process-audio.sh ~/recordings/20261021-130000   # 画面�
 
 ### `bin/rec-stop-bg.sh`
 
-SwiftBar メニュー用。停止と処理をバックグラウンドで走らせてすぐ戻るので、文字起こしと要約にかかる数分のあいだ
+メニューバー用。停止と処理をバックグラウンドで走らせてすぐ戻るので、文字起こしと要約にかかる数分のあいだ
 メニューが固まらない。ログは上書きではなく追記する（会議が続けて終わると停止処理が 2 つ走るため）。
 
 ### `bin/rec-start-term.sh`
@@ -109,7 +118,7 @@ bin/rec-start-term.sh <スクリプト> [引数…]          # 別のスクリ�
 bin/rec-start-term.sh --front <コマンド> [引数…]    # Terminal を前面にも出す
 ```
 
-SwiftBar メニュー用。出力が見えるように Terminal のウィンドウで起こす。macOS 27.2.1 までは、このウィンドウが
+メニューバー用。出力が見えるように Terminal のウィンドウで起こす。macOS 27.2.1 までは、このウィンドウが
 録音にマイク権限を与える場所でもあった（Terminal が責任プロセス）。今は権限は `bin/voice-notes.app` に付き
 （`rec-start.sh` が自分をその下で実行し直す。後述の `lib/app-run.sh`）、Terminal は表示だけを担う。
 ウィンドウは 1 枚を使い回す（id を覚えておく）。
@@ -129,7 +138,7 @@ bin/cleanup-recordings.sh --dry-run   # 何を消すかを出すだけ
 録音を消す。「いつの録音か」はファイル名で見る。更新時刻だとコピーや処理し直しでずれるため。
 触るのは `$REC_DIR` 直下の `YYYYmmdd-HHMMSS{,_mic,_sys,_clean}.wav` と、その録音の `_out.txt` / `_title.txt` /
 `_shots/` だけ。サブフォルダや別名のファイル、録音中のファイルには触らない。
-ふだんは SwiftBar プラグインが 1 日 1 回これを裏で呼ぶ。
+ふだんはメニューバーのスクリプトが 1 日 1 回これを裏で呼ぶ。
 
 ### `bin/dedup-notes.sh`
 
@@ -237,9 +246,9 @@ osascript を録音ヘルパー経由ではなく自分で呼ぶので、確か�
 | `bin/mic-watch.sh` | どのアプリがマイクを使っているかを見張り、`MIC_WATCH_STATE` に書く |
 
 `status` の終了コードは 0=ON、1=OFF。
-`bin/rec-shot.sh` が自分で撮らないのは、SwiftBar に画面収録の権限を付けさせないためと、閉じたメニューを
+`bin/rec-shot.sh` が自分で撮らないのは、メニューバーのアプリに画面収録の権限を付けさせないためと、閉じたメニューを
 写さないため。
-`bin/shots-target.sh --list` は画面収録の権限が無い SwiftBar から走るので、ウィンドウのタイトルは空で返り、
+`bin/shots-target.sh --list` は画面収録の権限が無いメニューバーのアプリから走るので、ウィンドウのタイトルは空で返り、
 アプリ名と大きさで表示される。`--pick` は Terminal で走り、タイトルが出る。
 `bin/open-note.sh` は、覚えている最後のノートが実在する通常ファイルで、`$VAULT` の下にあるときだけ開く。
 
@@ -294,7 +303,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 本物が無くても動かせるよう、いくつかにテスト用の口がある。`meeting-title.sh` とその監視は
 `MEETING_TITLE_INPUT=<ファイル>`、`mic-watch.sh` は `MIC_WATCH_INPUT=<ファイル>`、`rec-shots.sh` は
 `SHOTS_TEST=screen|front|meeting|window`（1 枚撮って終わる。権限と切り抜きの確認用）。`WIN_BIN=<パス>` を与えると
-`rec-shots.sh`・`shots-target.sh`・SwiftBar のプラグインは `bin/win-list` の代わりにそれを使う。
+`rec-shots.sh`・`shots-target.sh`・メニューバーのスクリプトは `bin/win-list` の代わりにそれを使う。
 
 **`lib/run-clean.sh`** が要る理由: `config.sh` は設定を export し、Terminal.app は起動時の環境変数を持ち続けて
 後のウィンドウにも渡す。その中で日本語の値が UTF-8 として二重に符号化されて壊れる。壊れた環境変数が設定
@@ -312,6 +321,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `bin/speech-ja` | `lib/speech-ja.swift` | macOS の音声認識で文字起こしし、whisper と同じ形の JSON を書く。`speech-ja <wav> <出力.json>` |
 | `bin/win-list` | `lib/win-list.swift` | 画面に出ているウィンドウを `CGWindowID` 付きで並べる。`win-list`、`win-list --screens`。`win-list --request-access [screen] [accessibility]` は正式な API でその権限を macOS に要求し（これでヘルパーがシステム設定の一覧に載る）、`screen`／`accessibility` と 1 か 0 を出す |
 | `bin/voice-notes.app` | `lib/app-run.swift` | 録音ヘルパーのアプリ。コマンド 1 つを子として動かし、macOS に権限をこのアプリで判定させる。`lib/app-build.sh` が作り、`lib/app-run.sh`（後述）から起こす。手では起こさない |
+| `bin/voice-notes-menu.app` | `lib/menubar.swift` | メニューバーのアプリ。`swiftbar/recording.2s.sh` を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。`lib/menubar-build.sh` が作り、`voice-notes menubar start` が起動する（下記） |
 | （一時） | `lib/make-multi-output.swift` | BlackHole 入りの複数出力装置を作る。ウィザードが呼ぶ |
 
 `rec-tap --probe` の終了コードは 0（録れた）・2（権限なし）・3（タップを作れない）。
@@ -332,7 +342,7 @@ lib/app-build.sh [--if-needed] [--quiet]
 ```
 
 `app-run.sh` はコマンドを録音ヘルパー `bin/voice-notes.app` の下で動かす。マイク・システムオーディオ・画面収録・
-アクセシビリティの権限が、起点（SwiftBar、Terminal、エディタのシェル）ではなく「voice-notes」に聞かれ、付くようにするため。
+アクセシビリティの権限が、起点（メニューバーのアプリ、Terminal、エディタのシェル）ではなく「voice-notes」に聞かれ、付くようにするため。
 `--wait` が無ければ起動だけして 0 で終わり、あれば待ってコマンドの終了コードで終わる。`--tty` はいまの端末に入出力を
 つなぐ（端末が無ければ終了後にまとめて出す）。`--log` は全部をファイルに追記する。`--env` は、環境にある設定の変数に
 加えて渡す変数。先にアプリを作り（`app-build.sh --if-needed`）、`VN_APP_RUN=0` のとき、アプリを作れないとき、`open` が
@@ -341,6 +351,30 @@ lib/app-build.sh [--if-needed] [--quiet]
 `app-build.sh` は `lib/app-run.swift` をコンパイルし、Info.plist（bundle id `local.voice-notes.helper`、用途説明、
 `LSBackgroundOnly`）を書き、ad-hoc 署名する。`install.sh` と `voice-notes update` が呼ぶ。作り直すと署名のハッシュが
 変わるので、macOS は権限をもう一度聞く。
+
+### `lib/menubar.swift` と `lib/menubar-build.sh`
+
+```sh
+bin/voice-notes-menu.app/Contents/MacOS/voice-notes-menu [--plugin FILE] [--interval 秒] [--timeout 秒]
+bin/voice-notes-menu.app/Contents/MacOS/voice-notes-menu --dump < メニューの出力
+lib/menubar-build.sh [--if-needed] [--quiet]
+```
+
+メニューバーのアプリは SwiftBar の代わりになる。メニューのスクリプト（`--plugin`。既定はバンドルの隣の
+`swiftbar/recording.2s.sh`）を `--interval` 秒（2）ごとに `/bin/bash` で実行し、その出力を表示する。1 行目がメニューバーの
+表示で、最初の `---` より後がメニューになる。SwiftBar の行の書式のうち、スクリプトが使っている部分を読む。階層を表す
+`--` の接頭辞、区切り線を表すダッシュだけの行、` | ` の後ろのパラメータ `bash`・`param1`…・`refresh`・`checked`・`href`・
+`color`・`font`・`size`（`terminal` は受け取って無視する。アプリ自身が端末で何かを実行することはない）。動作のない行は
+薄く表示される。項目をクリックすると、その `bash` のコマンドを切り離して実行し、`refresh=true` ならコマンドの終了後に
+スクリプトを実行し直す。メニューを開いているあいだもスクリプトは走り続けるので、自動録音の判断は遅れない。メニューは
+閉じたときに作り直す。`--timeout` 秒（60）たっても終わらないスクリプトは止める。メニューのスクリプト 1 つにつき 1 つだけ
+動く（一時ディレクトリのロックファイル）。最後の項目「メニューバーの voice-notes を終了」は、次のログインか
+`voice-notes menubar start` までアプリを終了する。
+`--dump` は標準入力を解釈し、1 件を 1 行のタブ区切りで出す（`title`、`sep`、`item` と段・題・on/off・checked・refresh・
+書式・コマンド）。テストはこれで、ウィンドウサーバーなしに解釈を確かめる。
+`menubar-build.sh` はソースをコンパイルし、Info.plist（bundle id `local.voice-notes.menu`、`LSUIElement`、Terminal を
+操作するための Apple Events の用途説明）を書き、ad-hoc 署名する。録音ヘルパーとは別のバンドルにしてある。ヘルパーを
+作り直すと署名が変わり、macOS がマイクの権限をもう一度聞くため。
 
 ## テスト
 
@@ -364,9 +398,10 @@ KEEP=1 bash tests/sh/<名前>.sh   # 作業ディレクトリを消さずに残�
 | `sh/config-layering.sh` | 環境変数 ＞ ユーザー設定 ＞ 既定の順。`~` と `$HOME` の展開。provider ごとの既定。旧 `YOMIYASU` |
 | `sh/config-lib.sh` | `vn_config_get` / `set` / `unset` / `path`、`vn_user_file`、`vn_template_path`、`vn_secret_*`（キーチェーンはスタブ） |
 | `sh/docs-i18n-sync.sh` | すべてのドキュメントに日本語の対があり、対が記録されていること |
-| `sh/install-dry-run.sh` | `install.sh --dry-run` が実行せず計画だけ出すこと。版・CLT・Homebrew の関門。symlink が冪等なこと。`uninstall.sh` がこのリポジトリを指すリンクだけを外すこと |
-| `sh/install-swiftbar-menu.sh` | プラグインの出力が SwiftBar の書式を崩さず、2 秒ごとに Python を起こさないこと |
+| `sh/install-dry-run.sh` | `install.sh --dry-run` が実行せず計画だけ出すこと。版・CLT・Homebrew の関門。symlink が冪等なこと。SwiftBar を入れず、設定もしないこと。`uninstall.sh` がメニューバーのアプリを止め、このリポジトリを指すリンクだけを外すこと |
+| `sh/install-swiftbar-menu.sh` | メニューのスクリプトの出力が SwiftBar の書式を崩さず、2 秒ごとに Python を起こさないこと |
 | `sh/lint-conventions.sh` | この repo 独自の規約: BSD 形式の `sed -i`、`NOTES_*_DIR`、作者固有の値を残さない、`/tmp` の基準値、ソースにコメントを書かない、`--help` の見出しの範囲、`command rm`、入っていれば ruff（配布の設計の 17 節と 24 節） |
+| `sh/menubar.sh` | `lib/menubar-build.sh` がメニューバーのアプリを一時ディレクトリに作れること。`--dump` が行の書式（実際のメニューのスクリプトの出力を含む）を解釈すること。スタブの `launchctl` に対する `voice-notes menubar start/stop/status`（以前の SwiftBar のプラグインを外すことを含む） |
 | `sh/rec-tap-build.sh` | `lib/rec-tap.swift` がビルドでき、使い方を表示すること。Core Audio の HAL に触らないのでサンドボックスでも動く |
 | `sh/setup-defaults.sh` | ウィザードの `--defaults` と、標準入力で答えたとき。外部コマンドはすべてスタブ |
 | `sh/write-notes.sh` | `OUTPUT_TARGET` × `OUTPUT_LAYOUT` の 4 通り。既定の出力は切り出す前のコードの出力とバイト単位で比べる |
@@ -413,7 +448,7 @@ Homebrew は勝手に入れない。BlackHole と Ollama はウィザードで�
 ./uninstall.sh --dry-run   # 何をするかだけを表示する
 ```
 
-`uninstall.sh` が外すのは `voice-notes` の symlink と SwiftBar のプラグインの symlink で、どちらも
-このリポジトリを指すものだけ。設定・辞書・録音・キーチェーンの項目・リポジトリ本体は、答えなければ残り、
+`uninstall.sh` はメニューバーのアプリを止めて LaunchAgent を消し、`voice-notes` の symlink と以前の SwiftBar の
+プラグインの symlink を外す。symlink はこのリポジトリを指すものだけ。設定・辞書・録音・キーチェーンの項目・リポジトリ本体は、答えなければ残り、
 片付けるときもゴミ箱へ移すだけで消さない。
 Homebrew のパッケージは消さない（他で使っている可能性があるため）。

@@ -29,7 +29,7 @@ Install voice-notes on a Mac that has nothing on it, make one recording, and con
 - Entry condition: everything above is in place
 - Exit condition: all three items under "Confirming you are done" match their expected result
 
-> **Note**: what gets installed is the repository (`~/.local/share/voice-notes`), the Homebrew packages ffmpeg, jq, switchaudio-osx and SwiftBar, and the `voice-notes` command (`~/.local/bin/voice-notes`). Settings and dictionaries live in `~/.config/voice-notes/`. BlackHole is not installed.
+> **Note**: what gets installed is the repository (`~/.local/share/voice-notes`), the Homebrew packages ffmpeg, jq and switchaudio-osx, and the `voice-notes` command (`~/.local/bin/voice-notes`). The menu bar app (`bin/voice-notes-menu.app`) is built inside the repository. Settings and dictionaries live in `~/.config/voice-notes/`. BlackHole is not installed.
 
 ### How to read the screen
 
@@ -117,9 +117,8 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
     - "cover Zoom as well as Teams?": `y` if you hold meetings in Zoom, otherwise Return (N)
     - "detect meeting titles?": Return (Y). You grant Accessibility in step 22. Answer `n` if you would rather not
     - "set it up now?" (speaker separation): Return (N)
-18. `[8/9] 辞書` needs no input. At the following `[9/9] 仕上げ`, press Return (Y) to both of these. → 🎙️ appears in the menu bar.
-    - "start SwiftBar?": if SwiftBar asks for its plugin folder, choose `~/.config/swiftbar/plugins` (press ⌘⇧G in the Finder dialog and paste that path)
-    - "add SwiftBar to login items?": if a dialog asks to let Terminal control System Events, click Allow
+18. `[8/9] 辞書` needs no input. At the following `[9/9] 仕上げ`, press Return (Y) to this question. → 🎙️ appears in the menu bar.
+    - "メニューバーに 🎙️ を出しますか": this starts the menu bar app and registers it to start when you log in (the same as `voice-notes menubar start`)
     - Check: look at the right-hand side of the menu bar for 🎙️. Expected: 🎙️ is visible. If not: go to "No 🎙️ in the menu bar" under "Exceptions and failures".
     - Diagnostics and `━━━ 残っている手作業 ━━━` follow, ending with `✅ インストールが終わりました。`. For any `❌` line, follow the `→` fix below it. `⚠️ 未確認` for microphone and screen recording is normal at this point. The permissions among the remaining manual steps are handled in step 22.
     - [Condition] If you noted the PATH line in step 6, run it now, then quit Terminal and open it again.
@@ -131,7 +130,7 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
     > **Caution**: the first time, permission dialogs appear one after another, in the name of "voice-notes" (the recording helper). Click Allow on all of them. If you are asked to quit and reopen, choose Later. The button names are unverified on real hardware.
 
     These dialogs may appear (inferred from the order the code runs; whether they appear and their wording are unverified on real hardware).
-    1. SwiftBar asking to control Terminal (Automation)
+    1. voice-notes メニュー (the menu bar app) asking to control Terminal (Automation)
     2. voice-notes asking to record system audio (if you did not grant it in step 10). If you denied it, it may ask for screen recording instead
     3. voice-notes asking for the microphone
     4. voice-notes asking to control System Events, and Accessibility (if you chose to detect meeting titles in step 17)
@@ -161,7 +160,8 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
 | macOS is older than 26 | Transcription uses a macOS 26 API | Update to 26 or later in System Settings > General > Software Update, then go to step 1 |
 | `brew bundle に失敗しました` | Network, or an app of the same name installed outside Homebrew | Look at the package name in the few lines above. If it is the network, redo step 4 (anything already installed is skipped). If you cannot tell, copy the output into an Issue |
 | `voice-notes: command not found` | `~/.local/bin` is not on PATH | Run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` and open Terminal again |
-| No 🎙️ in the menu bar | SwiftBar is not running, the plugin folder is wrong, or it is hidden behind the notch | Open SwiftBar from the Applications folder. If it asks for a folder, choose `~/.config/swiftbar/plugins`. On a Mac with a notch, remove some other menu bar icons |
+| No 🎙️ in the menu bar | The menu bar app is not running, or it is hidden behind the notch | Run `voice-notes menubar start` in Terminal (`voice-notes menubar status` says whether it is running). On a Mac with a notch, remove some other menu bar icons |
+| Two 🎙️ in the menu bar | An earlier install left the SwiftBar plugin in place | Run `voice-notes menubar start`, which removes the plugin. Quit SwiftBar if you use it for nothing else |
 | The 🎙️ menu says "⚙️ まず初期設定を行ってください" | The note destination (VAULT) is not set | Click that item, or run `voice-notes setup` in Terminal |
 | No audio from the far side (no `相手` lines in the note) | voice-notes lacks system-audio-recording permission | Grant it in step 22 and record again. If that fails, also turn on the screen-recording section (it records by the other method). If it still fails, run `voice-notes setup --only audio` and choose `blackhole` (this may need an administrator password and a restart) |
 | voice-notes is not in the Screen Recording or Accessibility list | macOS creates the entry only when the helper asks for the permission through the official call; a failed `screencapture` or `osascript` does not | Run `voice-notes doctor`: it asks, and the entry appears with its switch off. Or press ＋ under the list and choose `~/.local/share/voice-notes/bin/voice-notes.app` (⌘⇧G to type the path) |
@@ -175,7 +175,7 @@ After the installer's `▶ 8/9`, `🎙️ voice-notes の初期設定` follows (
 - Features in detail: [usage.md](usage.md)
 - Every setting: [config.md](config.md)
 - Design: [architecture.md](architecture.md), [distribution-design.md](distribution-design.md)
-- Uninstalling: `voice-notes uninstall` (removes the symlink and asks whether to clear settings, recordings and API keys; anything it clears goes to the Trash)
+- Uninstalling: `voice-notes uninstall` (stops the menu bar app, removes the symlink and asks whether to clear settings, recordings and API keys; anything it clears goes to the Trash)
 
 ## Revision history
 

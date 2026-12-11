@@ -1,7 +1,7 @@
 # voice-notes
 
 Record a meeting on your Mac, transcribe it with the on-device speech recognizer, summarize it into minutes with an LLM, and write the result as a note into an Obsidian vault or a plain folder.
-Day to day you only touch 🔴 and ⏹ in the menu bar (SwiftBar). It can also start and stop recording by itself, following your Teams meetings.
+Day to day you only touch 🔴 and ⏹ in the menu bar. It can also start and stop recording by itself, following your Teams meetings.
 
 ```
 🎤 Microphone (your voice) ─────┐                                                         ┌→ Summary note
@@ -49,7 +49,7 @@ Step-by-step instructions, from a brand-new Mac to your first note: [Install](in
 6. The summary template
 7. Optional features (automatic recording of Teams meetings, meeting-title detection, speaker separation)
 8. Creating starter dictionaries
-9. Finishing up (starting SwiftBar, running diagnostics, listing whatever is left for you to do by hand)
+9. Finishing up (putting 🎙️ in the menu bar, running diagnostics, listing whatever is left for you to do by hand)
 
 It takes a few minutes if you summarize through an API. With Ollama, downloading the model (about 10 GB) takes 10–30 minutes.
 

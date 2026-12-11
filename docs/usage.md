@@ -82,7 +82,7 @@ Turn on "🤖 Teams 会議の自動録音" in the menu and recording starts the 
 - **Only recordings that started automatically stop automatically.** A recording you started by hand is still stopped by hand.
   If you stop by hand in the middle of a call, it does not restart for that call.
 - Add apps with `AUTO_REC_APPS` (bundle ids, space-separated). Zoom is `us.zoom.xos` (the "optional features" step of `voice-notes setup` can add it too).
-- SwiftBar looks after the watcher (starting it when on, stopping it when off). Quitting SwiftBar also stops automatic recording. The on/off marker is the presence of `~/.config/voice-notes/auto-rec`, which survives a restart.
+- The menu bar app looks after the watcher (starting it when on, stopping it when off). Quitting it (the last item of the menu, or `voice-notes menubar stop`) also stops automatic recording. The on/off marker is the presence of `~/.config/voice-notes/auto-rec`, which survives a restart.
 
 ```sh
 bin/auto-rec-toggle.sh on|off|status   # toggle without the menu
@@ -116,9 +116,9 @@ Leave it off normally and turn on "📸 画面のスクショ" in the menu only 
 
 - When it is on, `lib/rec-shots.sh` runs in the background from the start of the recording and captures **the frontmost window alone** every 30 seconds (`SHOT_TARGET=front`, `SHOT_INTERVAL`). A capture is kept in `~/recordings/<recording id>_shots/` only when it looks different from the last one kept (SSIM below `SHOT_SIMILAR`=0.80). Participants' video merely moving does not keep one.
 - The frontmost window is captured because **when you are the one sharing, the material does not appear in the Teams meeting window**. When you are watching someone else share, that Teams window is frontmost, so the same rule captures it. The same holds for Zoom, Meet, and in person. `SHOT_TARGET=meeting` (fixed to the Teams meeting window) and `screen` (the whole display, with the menu bar cropped off) are also available.
-- **To capture something other than the frontmost window, pick it under "撮る対象" in the menu**, below "📸 画面のスクショ": the whole screen, the Teams meeting window, or **one of the windows open right now** (`SHOT_TARGET=window`). SwiftBar cannot read window titles, so that list shows each window as its app name and size, the ones on screen first; "ウィンドウ名を見て選ぶ（Terminal で）" opens a numbered list with the titles in Terminal (`bin/shots-target.sh --pick`). The choice is written to the settings file, so it stays until you change it, and a change made during a recording applies from the next capture. If the picked window is closed, the watcher looks for a window of the same app with the same title, then for that app's frontmost window, and logs which one it took.
-- Because it captures per window (`screencapture -l`), **neither the menu bar nor SwiftBar's 🔴 appears**.
-- To keep what is on screen right now, use "📸 画面を撮る（まとめに入れる）" in the menu. SwiftBar only sends a signal; the watcher does the capturing, after the menu has closed.
+- **To capture something other than the frontmost window, pick it under "撮る対象" in the menu**, below "📸 画面のスクショ": the whole screen, the Teams meeting window, or **one of the windows open right now** (`SHOT_TARGET=window`). The menu bar app has no screen-recording permission and cannot read window titles, so that list shows each window as its app name and size, the ones on screen first; "ウィンドウ名を見て選ぶ（Terminal で）" opens a numbered list with the titles in Terminal (`bin/shots-target.sh --pick`). The choice is written to the settings file, so it stays until you change it, and a change made during a recording applies from the next capture. If the picked window is closed, the watcher looks for a window of the same app with the same title, then for that app's frontmost window, and logs which one it took.
+- Because it captures per window (`screencapture -l`), **neither the menu bar nor its 🔴 appears**.
+- To keep what is on screen right now, use "📸 画面を撮る（まとめに入れる）" in the menu. The menu only sends a signal; the watcher does the capturing, after the menu has closed.
 - **Standard macOS screenshots taken with ⌘⇧3/4/5 during the recording are also collected on stop** (only for recordings where this is on). The location is read from `defaults read com.apple.screencapture location` (default ~/Desktop).
 - Images are stored under `$VAULT/media/voice-notes/<recording id>/` and embedded with timestamps at the end of the transcript note under "## 画面に出た資料" (or in the summary note when `OUTPUT_TRANSCRIPT=0`). The count is added to the "文字起こし:" line in the date note.
 - **To fold the material's content into the summary too, set `SHOT_DESCRIBE=1`.** After stopping, `lib/describe-shots.py` has an image-capable LLM (`SHOT_PROVIDER` / `SHOT_MODEL`, the same as the summary by default) write out what each image shows (10–30 seconds per image) and inserts it into the transcript at the matching time as a `[12:34 画面] …` line before summarizing. Screens that only show participants' video are discarded as "no material". This is off by default, because it makes post-stop processing long. With an API provider, the images are sent too.
@@ -166,7 +166,7 @@ The old name `bin/open-daily-note.sh` remains as a wrapper that calls `open-note
 An hour-long meeting produces about 230 MB of wav across mic and sys, and left alone this eats the disk. The transcript stays in `$VAULT/transcripts/`, so the wav is only needed if you reprocess.
 So **transcribed recordings older than 7 days are deleted automatically**.
 
-- The SwiftBar plugin calls `bin/cleanup-recordings.sh` in the background once a day. You can also run it now from "🧹 古い録音を片付ける" in the menu, which shows the last result underneath.
+- The menu bar script calls `bin/cleanup-recordings.sh` in the background once a day. You can also run it now from "🧹 古い録音を片付ける" in the menu, which shows the last result underneath.
 - "How old" is decided from the file name (`YYYYmmdd-HHMMSS`). "Transcribed" is decided by whether a file beginning with the same timestamp exists in `$VAULT/$NOTES_TRANSCRIPT_DIR/`.
 - Recordings with no transcript (processing failed, or they were skipped as silent) are not deleted but reported as held, and deleted once they are older than 60 days. `--dry-run` shows what is being held.
 - Only recording files directly under `$REC_DIR` are deleted. Subfolders, differently named files, and the recording in progress are left alone.
@@ -187,6 +187,7 @@ To change the number of days: `voice-notes config set REC_KEEP_DAYS 14` (0 stops
 voice-notes start                     # start recording (bin/rec-start.sh)
 voice-notes start --no-mic            # start without your microphone, recording only the far side
 voice-notes stop                      # stop, then transcribe → summarize → write the note (bin/rec-stop.sh)
+voice-notes menubar start             # put 🎙️ in the menu bar, now and at every login (stop removes it, status says whether it is there)
 voice-notes process ~/recordings/20261021-130000   # reprocess an existing recording (bin/process-audio.sh)
 ASR_ENGINE=whisper voice-notes process ~/recordings/20261021-130000   # reprocess with whisper to compare (needs whisper-cli)
 ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # reprocess an English meeting: transcript and summary both in English (see "Meetings in English")
@@ -359,7 +360,7 @@ What `install.sh` installs, what is installed only if you choose it, and what yo
 | macOS 26 or later | — | Speech recognition (SpeechAnalyzer). macOS fetches the Japanese model itself on first use |
 | Xcode Command Line Tools (`swiftc`) | `xcode-select --install` (install.sh triggers it) | Building the helper programs for recording, the tap, speech recognition and the window list. Without them the microphone is recorded with ffmpeg (about 10% of the audio is lost) |
 | Homebrew | You install it (install.sh does not) | Installs the four below |
-| ffmpeg / jq / switchaudio-osx / SwiftBar | install.sh (`Brewfile`) | Preprocessing and listing input devices / the transcription JSON / reading and switching the output device / the menu bar UI |
+| ffmpeg / jq / switchaudio-osx | install.sh (`Brewfile`) | Preprocessing and listing input devices / the transcription JSON / reading and switching the output device |
 | Ollama | When you choose `ollama` in the wizard (`brew install --cask ollama`) | Summarizing on this Mac (`http://localhost:11434`). The `gemma4:latest` model is about 9.6 GB |
 | BlackHole 2ch | When you choose `blackhole` in the wizard (`brew install --cask blackhole-2ch`; needs an administrator password) | The old way of capturing the far side. It also needs a multi-output device with BlackHole as primary, made in Audio MIDI Setup |
 | Claude Code (`claude`) + the yomiyasu skill | You install it | Only for `POLISH=claude-cli` |
@@ -384,23 +385,23 @@ bin/           Entry points
   rec-tap               The "what the Mac plays" recorder the above builds (not in git)
   speech-ja             The speech recognizer process-audio.sh builds (not in git)
   rec-stop.sh           Stop → process-audio.sh
-  rec-start-term.sh     Starts the above in a Terminal window (for SwiftBar, so the output is visible; reuses a single window)
-  rec-stop-bg.sh        Runs the above under nohup and returns at once (for SwiftBar)
+  rec-start-term.sh     Starts the above in a Terminal window (for the menu bar, so the output is visible; reuses a single window)
+  rec-stop-bg.sh        Runs the above under nohup and returns at once (for the menu bar)
   mic-watch.sh          Watches the unified log for which app is using the microphone and writes a state file
-  auto-rec-toggle.sh    Turns automatic recording on and off (for SwiftBar; the decisions and the start/stop happen in the plugin)
+  auto-rec-toggle.sh    Turns automatic recording on and off (for the menu bar; the decisions and the start/stop happen in the menu script)
   process-audio.sh      Transcribe → correct → summarize → write the note. The core
-  cleanup-recordings.sh Deletes old recordings (wav). SwiftBar calls it once a day (--dry-run only looks)
+  cleanup-recordings.sh Deletes old recordings (wav). The menu bar script calls it once a day (--dry-run only looks)
   suggest-corrections.sh  Scans transcripts/ for frequent words not yet in a dictionary (the way into terms.tsv)
   retag-notes.sh          Re-tags past transcript notes (use after growing a dictionary)
   dedup-notes.sh          Drops the "自分" duplicates caused by speaker bleed from past transcript notes
   setup-diarize.sh        Prepares the Python environment and models needed for speaker separation (DIARIZE=1)
   name-speakers.sh        Tells it that "相手A is Kawachi". Puts real names in the note and remembers the voice (the front end for lib/name-speakers.py). "話者A=自分" learns your own
   diarize-mic.sh          Splits only the mic side of a recording by voice and keeps each speaker's characteristics (the step before learning your own voice; it does not touch notes)
-  open-note.sh            Opens the latest note or today's date note (for SwiftBar; the old open-daily-note.sh is a wrapper)
+  open-note.sh            Opens the latest note or today's date note (for the menu bar; the old open-daily-note.sh is a wrapper)
   teams-windows.sh        [diagnostic] Prints every Teams window name, for when the meeting name cannot be read
-  rec-shot.sh             "📸 画面を撮る" (for SwiftBar). It only signals the screenshot watcher
-  shots-toggle.sh         Turns screenshots on and off (for SwiftBar; turning it on mid-recording makes the plugin start the watcher)
-  shots-target.sh         Chooses what the screenshots capture: the frontmost window, the whole screen, the meeting window, or one window you pick (for SwiftBar; --pick lists them in Terminal)
+  rec-shot.sh             "📸 画面を撮る" (for the menu bar). It only signals the screenshot watcher
+  shots-toggle.sh         Turns screenshots on and off (for the menu bar; turning it on mid-recording makes the menu script start the watcher)
+  shots-target.sh         Chooses what the screenshots capture: the frontmost window, the whole screen, the meeting window, or one window you pick (for the menu bar; --pick lists them in Terminal)
   win-list                The window-listing program lib/rec-shots.sh builds (not in git)
 lib/           Parts
   config-lib.sh         Reading and writing the settings file, finding user data, the keychain
@@ -418,6 +419,8 @@ lib/           Parts
   rec-shots-start.sh    Starts the above for the current recording, detached, under the recording helper app
   app-run.sh            Runs a command under bin/voice-notes.app, the app the permissions belong to (rec-start.sh and others call it)
   app-build.sh          Builds bin/voice-notes.app from app-run.swift (install.sh and voice-notes update call it)
+  menubar.swift         The menu bar app: runs swiftbar/recording.2s.sh every 2 seconds and shows its output as the 🎙️ menu. The source of bin/voice-notes-menu.app
+  menubar-build.sh      Builds bin/voice-notes-menu.app from menubar.swift (install.sh, voice-notes update and voice-notes menubar start call it)
   win-list.swift        Prints the on-screen window list (CGWindowID, title, position). The source of bin/win-list
   collect-shots.sh      Collects the standard macOS screenshots taken with ⌘⇧3/4 during a recording into <BASE>_shots/ (called by process-audio.sh)
   describe-shots.py     Has an image-capable LLM write out what each screenshot shows, accumulating into desc.tsv
@@ -434,7 +437,7 @@ lib/           Parts
   build-whisper-prompt.sh  vocab.txt → whisper's initial prompt
 data/          Shipped data (templates/, profiles/, polish-prompt.txt, noise.tsv, the dictionaries' *.example)
 docs/          Design documents
-swiftbar/      The menu bar plugin (symlinked from SwiftBar's plugin folder)
+swiftbar/      The script that prints the menu. bin/voice-notes-menu.app runs it every 2 seconds; the output keeps SwiftBar's line format
 tests/         unittest and the sh smoke tests (tests/run.sh)
 ```
 
@@ -474,7 +477,7 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               The meeting name read from Team
 ~/.config/voice-notes/speakers/<recording id>.mic.json   The same for the mic side (in-person meetings, or made by bin/diarize-mic.sh)
 /tmp/rec-current       The base name of the file being recorded
 /tmp/rec-prev-output   The output device to return to (only with SYS_CAPTURE=blackhole)
-/tmp/rec-stop.log      The stop processing log (it runs in the background from SwiftBar, so failures land here; appended, with a dated separator per stop)
+/tmp/rec-stop.log      The stop processing log (it runs in the background from the menu bar, so failures land here; appended, with a dated separator per stop)
 /tmp/rec-process.lock  The marker that processing is under way (a pid). When meetings end back to back and two stops overlap, the later one waits for this to disappear
 /tmp/rec-warned-*      Markers that a forgotten-to-stop notification was shown
 /tmp/rec-auto          The marker that the current recording started automatically (call_since/started_at). Automatic stopping acts only when it is present
@@ -484,7 +487,7 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               The meeting name read from Team
 /tmp/auto-rec.log      The automatic start/stop decision log (what it acted on)
 ~/.config/voice-notes/auto-rec   The marker that automatic recording is on (survives a restart)
 ~/.config/voice-notes/cleanup.log    A record of deleted old recordings (what, and when)
-~/.config/voice-notes/cleanup-last   When the last cleanup ran, and its result. SwiftBar uses it to decide whether today's has already run
+~/.config/voice-notes/cleanup-last   When the last cleanup ran, and its result. The menu bar script uses it to decide whether today's has already run
 
 ~/.cache/voice-notes/yomiyasu/   The workspace for polishing (POLISH=claude-cli): summary.md (before) and summary.final.md (after),
                                  plus yomiyasu's inspection record (.yomiyasu/). Cleared before each use
@@ -529,11 +532,11 @@ If you change `REC_DIR` to a different directory name, you have to change that p
 
 At 00:00:01, when the date changed, a new watcher started while the old one stayed, and on 2026-11-10 three were running at once (`/tmp/mic-watch.log` held more than ten thousand `mv: rename …: No such file or directory` lines, and recording did not start when Teams took the microphone for the morning stand-up).
 
-The cause was macOS's `/usr/libexec/tmp_cleaner` (daily at 0:00). It deletes files directly under `/tmp` that have not been touched for more than three days, and because macOS does not advance atime on reads, `/tmp/mic-watch-pid` — written once at startup and never again — was deleted on the fourth day at 0:00. SwiftBar took that as the watcher having died and started another one, and the old one did not stop because it was not the one named in the PID file.
+The cause was macOS's `/usr/libexec/tmp_cleaner` (daily at 0:00). It deletes files directly under `/tmp` that have not been touched for more than three days, and because macOS does not advance atime on reads, `/tmp/mic-watch-pid` — written once at startup and never again — was deleted on the fourth day at 0:00. The menu bar script took that as the watcher having died and started another one, and the old one did not stop because it was not the one named in the PID file.
 
-The fix: the watcher `touch`es the PID file every 5 minutes, rewrites it if it has disappeared, and exits if another watcher has become its owner. The state file's temporary name now carries the PID too. On the SwiftBar side, a watcher that wrote the state but is not the PID file's owner is stopped. Section 8 of `architecture.md` has the details.
+The fix: the watcher `touch`es the PID file every 5 minutes, rewrites it if it has disappeared, and exits if another watcher has become its owner. The state file's temporary name now carries the PID too. On the menu bar side, a watcher that wrote the state but is not the PID file's owner is stopped. Section 8 of `architecture.md` has the details.
 
-**It does not help a watcher that was already running before the fix**, so rebuild it once after taking the fix (SwiftBar starts a new one within 2 seconds; a recording in progress continues):
+**It does not help a watcher that was already running before the fix**, so rebuild it once after taking the fix (the menu bar starts a new one within 2 seconds; a recording in progress continues):
 
 ```sh
 kill $(cat /tmp/mic-watch-pid)

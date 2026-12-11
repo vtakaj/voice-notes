@@ -5,14 +5,14 @@
 #
 # 外すもの:
 #   ・voice-notes コマンドの symlink（~/.local/bin/voice-notes）
-#   ・SwiftBar のプラグインの symlink（プラグインフォルダの中で、このリポジトリを指すもの）
-#   どちらも readlink でリンク先を確かめ、このリポジトリを指すものだけを消す。
+#   ・メニューバーのアプリ（止めて、ログイン時の起動の設定を消す）と、以前の SwiftBar のプラグインの symlink
+#   symlink は readlink でリンク先を確かめ、このリポジトリを指すものだけを消す。
 # 聞いてから片付けるもの（既定は「残す」。片付けるときもゴミ箱へ移すだけで、消しはしない）:
 #   ・ユーザー設定とデータ（~/.config/voice-notes: 設定・辞書・プロファイル・テンプレート・声の特徴）
 #   ・録音（REC_DIR の YYYYmmdd-HHMMSS* のファイルだけ）
 #   ・キーチェーンの API キー（service voice-notes）
 #   ・リポジトリ本体（install.sh が clone した ~/.local/share/voice-notes のときだけ）
-# Homebrew のパッケージ（ffmpeg・jq・switchaudio-osx・SwiftBar・BlackHole・Ollama）は消さない（他で使っている可能性がある）。
+# Homebrew のパッケージ（ffmpeg・jq・switchaudio-osx・BlackHole・Ollama）は消さない（他で使っている可能性がある）。
 ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 . "$ROOT/config.sh"
 
@@ -75,6 +75,23 @@ if [ -f /tmp/rec-pid ]; then
 fi
 
 echo
+echo "▶ メニューバーのアプリ"
+MB_LABEL="$(vn_menubar_label)"
+MB_PLIST="${VN_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}/$MB_LABEL.plist"
+MB_TARGET="gui/$(id -u)/$MB_LABEL"
+VN_LAUNCHCTL="${VN_LAUNCHCTL:-/bin/launchctl}"
+if "$VN_LAUNCHCTL" print "$MB_TARGET" >/dev/null 2>&1; then
+  run "$VN_LAUNCHCTL" bootout "$MB_TARGET"
+else
+  note "（動いていません）"
+fi
+if [ -f "$MB_PLIST" ]; then
+  run command rm -f "$MB_PLIST"
+else
+  note "（ログイン時の起動の設定 $MB_PLIST はありません）"
+fi
+
+echo
 echo "▶ symlink"
 if [ -L "$VN_BIN_DIR/voice-notes" ]; then
   if points_here "$VN_BIN_DIR/voice-notes"; then
@@ -95,7 +112,7 @@ for f in "$PLUGIN_DIR"/*; do
   points_here "$f" || continue
   run command rm -f "$f"; n=$((n + 1))
 done
-[ "$n" -eq 0 ] && note "（SwiftBar のプラグインフォルダ $PLUGIN_DIR に、このリポジトリを指すものはありません）"
+[ "$n" -eq 0 ] && note "（以前の SwiftBar のプラグインフォルダ $PLUGIN_DIR に、このリポジトリを指すものはありません）"
 
 echo
 echo "▶ ユーザー設定とデータ（${VN_CONFIG_DIR}）"
@@ -160,8 +177,7 @@ fi
 
 echo
 echo "✅ アンインストールしました。必要なら手で片付けてください:"
-echo "  ・SwiftBar のログイン項目（システム設定 > 一般 > ログイン項目と機能拡張）"
-echo "  ・Homebrew のパッケージ（他で使っていなければ）: brew uninstall ffmpeg jq switchaudio-osx; brew uninstall --cask swiftbar"
+echo "  ・Homebrew のパッケージ（他で使っていなければ）: brew uninstall ffmpeg jq switchaudio-osx"
 echo "  ・BlackHole を入れた人: brew uninstall --cask blackhole-2ch（Audio MIDI 設定の「複数出力装置」も消す）"
 echo "  ・Ollama を入れた人: brew uninstall --cask ollama（モデルは ~/.ollama/models に残ります）"
 echo "  ・話者分離を用意した人: ~/.cache/voice-notes（Python の環境とモデル、約 1GB）"
