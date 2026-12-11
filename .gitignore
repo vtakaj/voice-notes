@@ -39,3 +39,5 @@ site/
 
 # lib/app-run.swift から lib/app-build.sh がビルドする録音ヘルパー（SwiftBar から起こしても権限が自分に付くアプリ）
 bin/voice-notes.app
+# lib/menubar.swift から lib/menubar-build.sh がビルドするメニューバーのアプリ
+bin/voice-notes-menu.app

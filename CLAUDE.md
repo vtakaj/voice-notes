@@ -1,15 +1,15 @@
 # Working on voice-notes
 
 A macOS meeting recorder and note generator: shell + Python + a little Swift.
-`bin/` is the commands, `lib/` the implementation, `swiftbar/` the menu bar plugin, `data/` the templates.
-Nothing is built ahead of time: the shell and Python run from the checkout, and the five `.swift` helpers are
+`bin/` is the commands, `lib/` the implementation, `swiftbar/` the script that prints the menu bar menu, `data/` the templates.
+Nothing is built ahead of time: the shell and Python run from the checkout, and the seven `.swift` helpers are
 compiled on demand with `swiftc` by `install.sh`, `lib/cli/update.sh`, `lib/setup/20-audio.sh` and the scripts
 that use them, which cache the binary under `bin/`.
 
 ## Commands
 
 ```sh
-bash tests/run.sh                        # the whole suite: 12 shell tests, then the Python unittests (12 entries)
+bash tests/run.sh                        # the whole suite: 14 shell tests, then the Python unittests (15 entries)
 bash tests/run.sh --sh-only              # the shell tests only
 bash tests/run.sh -v                     # show every test's output, not only the failures
 bash tests/sh/lint-conventions.sh        # this repository's own conventions (runs ruff too when it is installed)
@@ -85,7 +85,7 @@ what each script does and its options in `scripts.md`.
   has `README.ja.md`; `tools/i18n-sync.tsv` is the list. Change one side and you must change the other, then
   run `tools/docs-sync.sh --accept` to re-record the pair. The pre-commit hook refuses a half-updated pair.
   English is the source of truth. This file is not in the pair list and has no Japanese twin.
-- **Everything the tool says to the person using it stays Japanese**: CLI output, the SwiftBar menu,
+- **Everything the tool says to the person using it stays Japanese**: CLI output, the menu bar menu,
   `voice-notes help`, the summarizing prompts and templates, and the test assertions that compare them.
   This tool summarizes Japanese meetings; its prompts have to be in the language it is reading.
 - Commit messages and pull requests are English.

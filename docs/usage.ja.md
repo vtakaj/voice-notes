@@ -93,8 +93,8 @@ cd ~/.local/share/voice-notes     # clone した場所で使っているなら�
   同じ通話の途中で手で止めた場合、その通話では再開しない。
 - 対象アプリは `AUTO_REC_APPS`（bundle id、空白区切り）で増やせる。Zoom なら `us.zoom.xos`
   （`voice-notes setup` の「任意の機能」でも足せる）。
-- 監視は SwiftBar が面倒を見る（ON なら起動し、OFF なら止める）。SwiftBar を終了すると
-  自動録音も止まる。ON/OFF の印は `~/.config/voice-notes/auto-rec` の有無で、再起動後も残る。
+- 監視はメニューバーのアプリが面倒を見る（ON なら起動し、OFF なら止める）。これを終了すると
+  （メニューの最後の項目か `voice-notes menubar stop`）自動録音も止まる。ON/OFF の印は `~/.config/voice-notes/auto-rec` の有無で、再起動後も残る。
 
 ```sh
 bin/auto-rec-toggle.sh on|off|status   # メニューを使わずに切り替える
@@ -146,13 +146,13 @@ tail /tmp/rec-meeting-title.log   # 録音ごとの会議名の取得結果と�
   `SHOT_TARGET=meeting`（Teams の会議ウィンドウ固定）、`screen`（画面全体、メニューバーは切り落とす）も選べる。
 - **手前のウィンドウ以外を撮りたいときは、メニューの「📸 画面のスクショ」の下にある「撮る対象」で選ぶ**。
   画面全体、Teams の会議ウィンドウ、**いま開いているウィンドウのどれか 1 枚**（`SHOT_TARGET=window`）から選べる。
-  SwiftBar はウィンドウのタイトルを読めないので、その一覧ではアプリ名と大きさで並ぶ（表示中のウィンドウが先）。「ウィンドウ名を見て選ぶ（Terminal で）」は
+  メニューバーのアプリは画面収録の権限を持たず、ウィンドウのタイトルを読めないので、その一覧ではアプリ名と大きさで並ぶ（表示中のウィンドウが先）。「ウィンドウ名を見て選ぶ（Terminal で）」は
   Terminal にタイトル付きの番号一覧を開く（`bin/shots-target.sh --pick`）。選んだ対象は設定ファイルに書かれるので
   変えるまで残り、録音中に変えれば次の撮影から効く。選んだウィンドウが閉じられたら、監視は同じアプリの同じタイトル → 
   同じアプリの手前のウィンドウ の順に探し、どれを採ったかをログに残す。
-- ウィンドウ単位で撮る（`screencapture -l`）ので、**メニューバーも SwiftBar の 🔴 も写らない**。
+- ウィンドウ単位で撮る（`screencapture -l`）ので、**メニューバーもその 🔴 も写らない**。
 - いま見ている画面を残したいときは、メニューの「📸 画面を撮る（まとめに入れる）」。
-  SwiftBar は合図を送るだけで、撮るのは監視側（メニューが閉じてから撮る）。
+  メニューは合図を送るだけで、撮るのは監視側（メニューが閉じてから撮る）。
 - **録音中に ⌘⇧3/4/5 で撮った macOS 標準のスクショも、停止時に取り込まれる**（ON の録音だけ）。
   保存先は `defaults read com.apple.screencapture location`（既定 ~/Desktop）から読む。
 - 画像は `$VAULT/media/voice-notes/<録音ID>/` に置き、文字起こしノートの末尾「## 画面に出た資料」に
@@ -207,7 +207,7 @@ bin/open-note.sh --print              # 開かずに、open へ渡すもの（UR
 食いつぶす。文字起こしは `$VAULT/transcripts/` に残るので、wav は処理し直すときにしか要らない。
 そこで、**文字起こし済みの録音は 7 日より前のものを自動で消す**。
 
-- SwiftBar のプラグインが 1 日 1 回、裏で `bin/cleanup-recordings.sh` を呼ぶ。
+- メニューバーのスクリプトが 1 日 1 回、裏で `bin/cleanup-recordings.sh` を呼ぶ。
   メニューの「🧹 古い録音を片付ける」から今すぐ走らせることもでき、前回の結果がその下に出る。
 - 「いつの録音か」はファイル名（`YYYYmmdd-HHMMSS`）で決める。文字起こし済みかどうかは
   `$VAULT/$NOTES_TRANSCRIPT_DIR/` に同じ日時で始まるファイルがあるかで決める。
@@ -231,6 +231,7 @@ REC_KEEP_DAYS=14 bin/cleanup-recordings.sh  # 一時的に 14 日まで残す
 voice-notes start                     # 録音開始（bin/rec-start.sh）
 voice-notes start --no-mic            # 自分のマイクを録らず、相手の声（Mac が鳴らす音）だけで録音開始
 voice-notes stop                      # 停止して文字起こし→要約→ノートへの書き出しまで（bin/rec-stop.sh）
+voice-notes menubar start             # メニューバーに 🎙️ を出す（ログイン時にも出る。stop で消し、status で出ているかを確かめる）
 voice-notes process ~/recordings/20261021-130000   # 既存の録音を処理し直す（bin/process-audio.sh）
 ASR_ENGINE=whisper voice-notes process ~/recordings/20261021-130000   # whisper で処理し直して比べる（whisper-cli が要る）
 ASR_LANG=en voice-notes process ~/recordings/20261120-140034      # 英語の会議を処理し直す。文字起こしも要約も英語（「英語の会議」を参照）
@@ -418,7 +419,7 @@ efTIP	EFTIP	自社商品
 | macOS 26 以降 | — | 音声認識（SpeechAnalyzer）。日本語モデルは初回に macOS が自動で取る |
 | Xcode Command Line Tools (`swiftc`) | `xcode-select --install`（install.sh が起こす） | 録音・タップ・音声認識・ウィンドウ一覧の補助プログラムのビルド。無ければマイクは ffmpeg で録る（音が約1割欠ける） |
 | Homebrew | 自分で入れる（install.sh は入れない） | 下の 4 つを入れる |
-| ffmpeg / jq / switchaudio-osx / SwiftBar | install.sh（`Brewfile`） | 前処理と入力デバイスの一覧 / 文字起こしの JSON / 出力デバイス名の取得と切替 / メニューバーの UI |
+| ffmpeg / jq / switchaudio-osx | install.sh（`Brewfile`） | 前処理と入力デバイスの一覧 / 文字起こしの JSON / 出力デバイス名の取得と切替 |
 | Ollama | ウィザードで `ollama` を選んだとき（`brew install --cask ollama`） | この Mac での要約（`http://localhost:11434`）。モデル `gemma4:latest` は約 9.6GB |
 | BlackHole 2ch | ウィザードで `blackhole` を選んだとき（`brew install --cask blackhole-2ch`。管理者パスワードが要る） | 従来の相手の声の録り方。Audio MIDI 設定で BlackHole をプライマリにした「複数出力装置」も要る |
 | Claude Code (`claude`) + yomiyasu スキル | 自分で入れる | `POLISH=claude-cli` のときだけ |
@@ -443,23 +444,23 @@ bin/           実行エントリ
   rec-tap               ↑がビルドする「Mac が鳴らす音」の録音プログラム（git には入れない）
   speech-ja             process-audio.sh がビルドする音声認識プログラム（git には入れない）
   rec-stop.sh           停止 → process-audio.sh
-  rec-start-term.sh     ↑を Terminal のウィンドウで起動（SwiftBar用。出力を見せるため。ウィンドウは1枚を使い回す）
-  rec-stop-bg.sh        ↑を nohup で実行し即復帰（SwiftBar用）
+  rec-start-term.sh     ↑を Terminal のウィンドウで起動（メニューバー用。出力を見せるため。ウィンドウは1枚を使い回す）
+  rec-stop-bg.sh        ↑を nohup で実行し即復帰（メニューバー用）
   mic-watch.sh          どのアプリがマイクを使っているかを統合ログから見張り、状態ファイルに書く
-  auto-rec-toggle.sh    自動録音の ON/OFF（SwiftBar用。判断と開始/停止はプラグイン側で行う）
+  auto-rec-toggle.sh    自動録音の ON/OFF（メニューバー用。判断と開始/停止はメニューのスクリプト側で行う）
   process-audio.sh      文字起こし→補正→要約→ノート書き出し。本体
-  cleanup-recordings.sh 古い録音(wav)を消す。SwiftBar が1日1回呼ぶ（--dry-run で確認だけ）
+  cleanup-recordings.sh 古い録音(wav)を消す。メニューバーのスクリプトが1日1回呼ぶ（--dry-run で確認だけ）
   suggest-corrections.sh  transcripts/ を走査し、辞書に未登録の頻出語を探す（terms.tsv を育てる入口）
   retag-notes.sh          過去の文字起こしノートにタグを付け直す（辞書を育てたあとに使う）
   dedup-notes.sh          過去の文字起こしノートから、スピーカーの漏れ込みでできた「自分」の重複を落とす
   setup-diarize.sh        話者分離（DIARIZE=1）に要る Python 環境とモデルを用意する
   name-speakers.sh        「相手A は河地さん」と教える。ノートを実名にし、声を覚える（lib/name-speakers.py の入口）。「話者A=自分」で自分の声も
   diarize-mic.sh          録音の mic 側だけを声で分け、話者ごとの声の特徴を残す（自分の声を覚えさせる前段。ノートには触らない）
-  open-note.sh            最後のノート／今日の日付ノートを開く（SwiftBar用。旧名 open-daily-note.sh はラッパ）
+  open-note.sh            最後のノート／今日の日付ノートを開く（メニューバー用。旧名 open-daily-note.sh はラッパ）
   teams-windows.sh        【検証用】Teams のウィンドウ名を全部表示する。会議名が取れないときの調べもの
-  rec-shot.sh             「📸 画面を撮る」（SwiftBar用）。録音中のスクショ監視に合図を送るだけ
-  shots-toggle.sh         画面のスクショの ON/OFF（SwiftBar用。録音中に ON にすればプラグインが監視を起こす）
-  shots-target.sh         スクショで撮る対象を選ぶ。手前のウィンドウ／画面全体／会議ウィンドウ／自分で選んだウィンドウ 1 枚（SwiftBar用。--pick は Terminal で一覧から選ぶ）
+  rec-shot.sh             「📸 画面を撮る」（メニューバー用）。録音中のスクショ監視に合図を送るだけ
+  shots-toggle.sh         画面のスクショの ON/OFF（メニューバー用。録音中に ON にすればメニューのスクリプトが監視を起こす）
+  shots-target.sh         スクショで撮る対象を選ぶ。手前のウィンドウ／画面全体／会議ウィンドウ／自分で選んだウィンドウ 1 枚（メニューバー用。--pick は Terminal で一覧から選ぶ）
   win-list                lib/rec-shots.sh がビルドするウィンドウ一覧プログラム（git には入れない）
 lib/           部品
   config-lib.sh         設定ファイルの読み書き・ユーザーデータの探索・キーチェーン
@@ -477,6 +478,8 @@ lib/           部品
   rec-shots-start.sh    ↑を、いまの録音に対して録音ヘルパーの下で切り離して起こす
   app-run.sh            コマンドを bin/voice-notes.app（権限の付く先）の下で動かす（rec-start.sh などが呼ぶ）
   app-build.sh          app-run.swift から bin/voice-notes.app を作る（install.sh と voice-notes update が呼ぶ）
+  menubar.swift         メニューバーのアプリ。swiftbar/recording.2s.sh を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。bin/voice-notes-menu.app の元
+  menubar-build.sh      menubar.swift から bin/voice-notes-menu.app を作る（install.sh、voice-notes update、voice-notes menubar start が呼ぶ）
   win-list.swift        画面のウィンドウ一覧（CGWindowID・タイトル・位置）を出す。bin/win-list のソース
   collect-shots.sh      録音中に ⌘⇧3/4 で撮った macOS 標準のスクショを <BASE>_shots/ に取り込む（process-audio.sh が呼ぶ）
   describe-shots.py     スクショの資料の内容を LLM（画像入力）に書き出させ、desc.tsv に溜める
@@ -493,7 +496,7 @@ lib/           部品
   build-whisper-prompt.sh  vocab.txt → whisper の初期プロンプト
 data/          出荷するデータ（templates/・profiles/・polish-prompt.txt・noise.tsv・辞書の *.example）
 docs/          設計ドキュメント
-swiftbar/      メニューバープラグイン（SwiftBar のプラグインフォルダから symlink）
+swiftbar/      メニューを出力するスクリプト。bin/voice-notes-menu.app が 2 秒ごとに実行する。出力は SwiftBar の行の書式のまま
 tests/         unittest と sh のスモークテスト（tests/run.sh）
 ```
 
@@ -534,7 +537,7 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 ~/.config/voice-notes/speakers/<録音ID>.mic.json   同じく mic 側（対面の会議、または bin/diarize-mic.sh で作ったもの）
 /tmp/rec-current       録音中ファイルのベース名
 /tmp/rec-prev-output   復帰先の出力デバイス（SYS_CAPTURE=blackhole のときだけ）
-/tmp/rec-stop.log      停止処理のログ（SwiftBar から裏で走るため、失敗はここに出る。追記式で、停止ごとに日時の区切り行が入る）
+/tmp/rec-stop.log      停止処理のログ（メニューバーから裏で走るため、失敗はここに出る。追記式で、停止ごとに日時の区切り行が入る）
 /tmp/rec-process.lock  処理中の印（pid）。会議が続けて終わって停止処理が重なったとき、後の処理はこれが消えるまで待つ
 /tmp/rec-warned-*      止め忘れ通知を出した印
 /tmp/rec-auto          いまの録音を自動で始めた印（call_since/started_at）。自動停止はこれがある時だけ
@@ -544,7 +547,7 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 /tmp/auto-rec.log      自動開始・停止の判断ログ（何を根拠に動いたか）
 ~/.config/voice-notes/auto-rec   自動録音 ON の印（再起動後も残る）
 ~/.config/voice-notes/cleanup.log    古い録音を消した記録（何をいつ消したか）
-~/.config/voice-notes/cleanup-last   前回の片付けの日時と結果。SwiftBar が「今日はもう走ったか」の判断に使う
+~/.config/voice-notes/cleanup-last   前回の片付けの日時と結果。メニューバーのスクリプトが「今日はもう走ったか」の判断に使う
 
 ~/.cache/voice-notes/yomiyasu/   推敲（POLISH=claude-cli）の作業場所。summary.md（推敲前）と summary.final.md（推敲後）、
                                  yomiyasu の検査記録(.yomiyasu/)。毎回消してから使う
@@ -606,15 +609,15 @@ $REC_DIR/YYYYmmdd-HHMMSS_title.txt               録音開始時に Teams から
 
 原因は macOS の `/usr/libexec/tmp_cleaner`（毎日 0:00）。`/tmp` 直下で 3 日より長く触られていない
 ファイルを消すが、macOS は読んでも atime を進めないため、起動時に 1 度書くだけだった
-`/tmp/mic-watch-pid` が 4 日目の 0:00 に消えていた。SwiftBar は監視が死んだと見てもう 1 本起こし、
+`/tmp/mic-watch-pid` が 4 日目の 0:00 に消えていた。メニューバーのスクリプトは監視が死んだと見てもう 1 本起こし、
 古い方は PID ファイルに載っていないので止まらなかった。
 
 直し方: 監視が 5 分ごとに PID ファイルを `touch` し、消えていれば書き直し、別の監視が持ち主になって
-いれば自分が終了する。状態ファイルの一時名にも PID を付けた。SwiftBar 側も、状態を書いた監視が
+いれば自分が終了する。状態ファイルの一時名にも PID を付けた。メニューバー側も、状態を書いた監視が
 PID ファイルの持ち主と違えば止める。詳しくは `architecture.md` の第 8 節。
 
 **直す前から動いている監視には効かない**ので、修正を取り込んだら一度だけ立て直す
-（SwiftBar が 2 秒以内に新しい監視を起こす。会議中でも録音は続く）:
+（メニューバーが 2 秒以内に新しい監視を起こす。会議中でも録音は続く）:
 
 ```sh
 kill $(cat /tmp/mic-watch-pid)

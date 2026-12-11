@@ -1,7 +1,7 @@
 #   1. 手で直した変更（git status --porcelain が空でない）があれば、何もせずに止まる
 #   2. git pull --ff-only
 #   3. bin/rec-audio（録音）、bin/rec-tap（Mac が鳴らす音の録音）、bin/speech-ja（音声認識）、
-#      bin/win-list（ウィンドウ一覧）をビルドする。オプションは各スクリプトがその場でビルドするときと同じ。
+#      bin/win-list（ウィンドウ一覧）とメニューバーのアプリをビルドする。メニューバーは出ていれば出し直す。
 #   失敗したら、更新前の版（SHA）と戻し方を表示する。
 case "${1:-}" in
   '') ;;
@@ -67,6 +67,17 @@ build rec-tap   "$LIB/rec-tap.swift"   /tmp/rec-tap-build.log     -O
 build speech-ja "$LIB/speech-ja.swift" /tmp/rec-asr-build.log     -O -parse-as-library
 build win-list  "$LIB/win-list.swift"  /tmp/rec-winlist-build.log -O
 "$LIB/app-build.sh" --if-needed || fail=1
+MB_EXE="${VN_MENU_BUNDLE:-$ROOT/bin/voice-notes-menu.app}/Contents/MacOS/voice-notes-menu"
+MB_OLD=0; [ -x "$MB_EXE" ] && [ ! "$LIB/menubar.swift" -nt "$MB_EXE" ] && MB_OLD=1
+if "$LIB/menubar-build.sh" --if-needed; then
+  if [ "$MB_OLD" -eq 0 ] && vn_menubar_running; then
+    "$ROOT/bin/voice-notes" menubar restart || fail=1
+  elif [ -n "$(vn_swiftbar_links)" ]; then
+    echo "ℹ メニューバーは SwiftBar を使わなくなりました。切り替えるには voice-notes menubar start"
+  fi
+else
+  fail=1
+fi
 
 if [ "$fail" -eq 0 ]; then
   echo "✅ 更新しました: $(git -C "$ROOT" describe --tags --always 2>/dev/null)"

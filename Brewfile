@@ -4,4 +4,3 @@
 brew "ffmpeg"            # 前処理・入力デバイスの一覧
 brew "jq"                # 文字起こしの JSON を読む
 brew "switchaudio-osx"   # 出力デバイスの名前の取得と切り替え（SwitchAudioSource）
-cask "swiftbar"          # メニューバーの UI

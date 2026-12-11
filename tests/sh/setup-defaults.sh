@@ -23,6 +23,8 @@ mkstub open 'exit 0'
 mkstub osascript 'exit 0'
 mkstub pgrep 'exit 1'
 mkstub doctor 'echo "（doctor のスタブ）"; exit 0'
+mkstub menubar 'exit 0'
+mkstub launchctl 'exit 1'
 mkstub rec-tap 'exit "${STUB_PROBE_RC:-0}"'
 mkstub SwitchAudioSource 'echo "MacBook Proのスピーカー"; exit 0'
 mkstub ffmpeg 'cat >&2 <<EOT
@@ -62,7 +64,7 @@ rc = int(os.environ.get("STUB_PING_RC", "0"))
 print("✅ スタブ: 接続できました" if rc == 0 else "❌ スタブ: 接続できません", file=sys.stdout if rc == 0 else sys.stderr)
 sys.exit(rc)
 EOF
-mkdir -p "$T/SwiftBar.app" "$T/home"
+mkdir -p "$T/home"
 
 wiz() {
   local cfg="$1"; shift
@@ -73,7 +75,7 @@ wiz() {
     VN_CONFIG_DIR="$cfg" REC_DIR="$T/rec" \
     VN_BREW="$S/brew" VN_OLLAMA="$S/ollama" VN_SECURITY="$S/security" VN_OPEN="$S/open" VN_OSASCRIPT="$S/osascript" \
     VN_PGREP="$S/pgrep" VN_FFMPEG="$S/ffmpeg" VN_SWITCH_AUDIO="$S/SwitchAudioSource" VN_REC_TAP="$S/rec-tap" \
-    VN_LLM_PY="$S/llm.py" VN_DOCTOR="$S/doctor" VN_SWIFTBAR_APP="$T/SwiftBar.app" VN_OLLAMA_APP="$T/no-ollama.app" \
+    VN_LLM_PY="$S/llm.py" VN_DOCTOR="$S/doctor" VN_MENUBAR="$S/menubar" VN_LAUNCHCTL="$S/launchctl" VN_OLLAMA_APP="$T/no-ollama.app" \
     VN_OBSIDIAN_JSON="$T/obsidian.json" VN_MEMSIZE=34359738368 VN_BH_WAIT=0 \
     ${envs[@]+"${envs[@]}"} /bin/bash "$SRC/lib/setup/main.sh" "$@"
 }
@@ -103,8 +105,9 @@ has "試し録りをする" "$CALLS" "rec-tap --probe"
 has "モデルを取得する" "$CALLS" "ollama pull gemma4:latest"
 has "接続を確かめる" "$CALLS" "llm.py --ping --provider ollama --model gemma4:latest"
 has "doctor を走らせる" "$CALLS" "doctor"
-has "ログイン項目に足す（スタブ）" "$CALLS" "make login item"
-has "SwiftBar を起こす（スタブ）" "$CALLS" "open -a $T/SwiftBar.app"
+has "メニューバーに出す（スタブ）" "$CALLS" "menubar start"
+hasnt "SwiftBar を起こさない" "$CALLS" "open -a"
+hasnt "ログイン項目を System Events で足さない" "$CALLS" "make login item"
 hasnt "BlackHole は入れない" "$CALLS" "blackhole-2ch"
 hasnt "Ollama があれば入れない" "$CALLS" "install --cask ollama"
 hasnt "キーチェーンは使わない" "$CALLS" "security -i"
@@ -154,7 +157,7 @@ wiz "$C3" -- --only nosuch < /dev/null > "$T/out3b.txt" 2>&1; eq "不明な手�
 echo "[標準入力で答える（vault を番号で選び、anthropic と API キー）]"
 C4="$T/cfg4"; : > "$CALLS"
 KEY="sk-ant-test-SECRET-1234567890"
-printf '%s\n' 1 2 n  3 ''  1 '' '山本、やまもん'  2 y '' "$KEY"  '' ''  n y n n  n n \
+printf '%s\n' 1 2 n  3 ''  1 '' '山本、やまもん'  2 y '' "$KEY"  '' ''  n y n n  n \
   | wiz "$C4" VN_CLAUDE_SKILLS="$T/none" -- > "$T/out4.txt" 2>&1; rc=$?
 eq "終了コード 0" "0" "$rc"
 eq "番号で vault を選ぶ" "$T/ovault" "$(cget "$C4" VAULT)"
@@ -174,8 +177,8 @@ eq "呼ばれ方は 1 行 1 つ" "2" "$(grep -cv '^#' "$C4/me.txt")"
 has "Zoom を足す" "$C4/config.sh" "us.zoom.xos"
 eq "会議名を取らない" "0" "$(cget "$C4" MEETING_TITLE)"
 hasnt "yomiyasu が無ければ claude-cli を出さない" "$T/out4.txt" "claude-cli …"
-hasnt "SwiftBar を起こさない（n）" "$CALLS" "open -a"
-hasnt "ログイン項目に足さない（n）" "$CALLS" "make login item"
+hasnt "メニューバーに出さない（n）" "$CALLS" "menubar start"
+has "出さなければ手作業に載せる" "$T/out4.txt" "メニューバーに 🎙️ を出す: voice-notes menubar start"
 
 echo "[規程の確認に n と答えたら ollama に戻る]"
 C5="$T/cfg5"; : > "$CALLS"

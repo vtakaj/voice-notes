@@ -45,7 +45,7 @@ eq "REC_PROC_PATTERN に rec-tap が入る" "1" "$(val -- 'case "$REC_PROC_PATTE
 eq "SHOTS_VAULT_DIR は VAULT が空なら空" "" "$(val -- 'echo "$SHOTS_VAULT_DIR"')"
 eq "VOICES_FILE は既定でユーザーデータ側" "$CFG/voices.json" "$(val -- 'echo "$VOICES_FILE"')"
 eq "SPEAKERS_DIR は VN_CONFIG_DIR の下" "$CFG/speakers" "$(val -- 'echo "$SPEAKERS_DIR"')"
-eq "config.sh は標準出力に何も書かない（SwiftBar が 2 秒ごとに読む）" "" "$(val -- ':')"
+eq "config.sh は標準出力に何も書かない（メニューバーが 2 秒ごとに読む）" "" "$(val -- ':')"
 
 echo "[provider ごとの既定]"
 eq "anthropic のモデルと URL" "claude-sonnet-5-5 https://api.anthropic.com" "$(val SUM_PROVIDER=anthropic -- 'echo "$SUM_MODEL $SUM_BASE_URL"')"
