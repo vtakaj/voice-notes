@@ -257,7 +257,7 @@ empty there and a window shows as its app name and size; `--pick` runs in Termin
 `bin/open-note.sh` only opens the remembered last note if it still exists, is a regular file, and resolves to
 somewhere under `$VAULT`.
 
-**`bin/mic-watch.sh`** decides nothing and operates nothing; `swiftbar/recording.2s.sh` reads its state file and acts.
+**`bin/mic-watch.sh`** decides nothing and operates nothing; `menu/recording.sh` reads its state file and acts.
 It writes `present` / `since` / `updated` / `apps` / `wpid`. Exactly one watcher runs: the owner is whoever wrote
 `MIC_WATCH_PID`, and every tick it re-checks that file, `touch`ing it when it is the owner (so macOS's `tmp_cleaner`
 does not delete it after three untouched days), rewriting it when it is gone, and standing down when another live
@@ -328,7 +328,7 @@ the binary is older than the source. `voice-notes update` rebuilds all of them.
 | `bin/speech-ja` | `lib/speech-ja.swift` | transcribe with the macOS recognizer, writing whisper-shaped JSON. `speech-ja <wav> <out.json>` |
 | `bin/win-list` | `lib/win-list.swift` | list on-screen windows with their `CGWindowID`. `win-list`, `win-list --screens`. `win-list --request-access [screen] [accessibility]` asks macOS for those permissions through the official calls, which is what puts the helper into the System Settings lists, and prints `screen`/`accessibility` with 1 or 0 |
 | `bin/voice-notes.app` | `lib/app-run.swift` | the recording helper app: runs one command as its child so that macOS judges the permissions against the app. Built by `lib/app-build.sh`, launched through `lib/app-run.sh` (below), never by hand |
-| `bin/voice-notes-menu.app` | `lib/menubar.swift` | the menu bar app: runs `swiftbar/recording.2s.sh` every 2 seconds and shows what it prints as the 🎙️ menu. Built by `lib/menubar-build.sh`, started by `voice-notes menubar start` (below) |
+| `bin/voice-notes-menu.app` | `lib/menubar.swift` | the menu bar app: runs `menu/recording.sh` every 2 seconds and shows what it prints as the 🎙️ menu. Built by `lib/menubar-build.sh`, started by `voice-notes menubar start` (below) |
 | (temporary) | `lib/make-multi-output.swift` | create a multi-output device containing BlackHole. Called by the wizard |
 
 `rec-tap --probe` returns 0 (recorded), 2 (no permission) or 3 (cannot create a tap).
@@ -370,7 +370,7 @@ bin/voice-notes-menu.app/Contents/MacOS/voice-notes-menu --dump < menu-output
 lib/menubar-build.sh [--if-needed] [--quiet]
 ```
 
-The menu bar app replaces SwiftBar. It runs the menu script (`--plugin`, by default `swiftbar/recording.2s.sh` beside
+The menu bar app replaces SwiftBar. It runs the menu script (`--plugin`, by default `menu/recording.sh` beside
 the bundle) with `/bin/bash` every `--interval` seconds (2), and renders its output: the first line is the menu bar
 title, everything after the first `---` is the menu. It reads the part of SwiftBar's line format that the script uses —
 `--` prefixes for nesting, a line of dashes for a separator, and after ` | ` the parameters `bash`, `param1`…, `refresh`,

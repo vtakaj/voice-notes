@@ -252,7 +252,7 @@ osascript を録音ヘルパー経由ではなく自分で呼ぶので、確か�
 アプリ名と大きさで表示される。`--pick` は Terminal で走り、タイトルが出る。
 `bin/open-note.sh` は、覚えている最後のノートが実在する通常ファイルで、`$VAULT` の下にあるときだけ開く。
 
-**`bin/mic-watch.sh`** は判断も操作もしない。`swiftbar/recording.2s.sh` が状態ファイルを読んで動く。
+**`bin/mic-watch.sh`** は判断も操作もしない。`menu/recording.sh` が状態ファイルを読んで動く。
 書くのは `present` / `since` / `updated` / `apps` / `wpid`。監視は 1 本だけ動く。持ち主は `MIC_WATCH_PID` に
 PID を書いた方で、TICK ごとに PID ファイルを見直し、自分が持ち主なら `touch` し（macOS の `tmp_cleaner` に
 3 日放置と見られて消されないため）、消えていれば書き直し、別の生きた監視が持ち主なら自分が終了する。
@@ -321,7 +321,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `bin/speech-ja` | `lib/speech-ja.swift` | macOS の音声認識で文字起こしし、whisper と同じ形の JSON を書く。`speech-ja <wav> <出力.json>` |
 | `bin/win-list` | `lib/win-list.swift` | 画面に出ているウィンドウを `CGWindowID` 付きで並べる。`win-list`、`win-list --screens`。`win-list --request-access [screen] [accessibility]` は正式な API でその権限を macOS に要求し（これでヘルパーがシステム設定の一覧に載る）、`screen`／`accessibility` と 1 か 0 を出す |
 | `bin/voice-notes.app` | `lib/app-run.swift` | 録音ヘルパーのアプリ。コマンド 1 つを子として動かし、macOS に権限をこのアプリで判定させる。`lib/app-build.sh` が作り、`lib/app-run.sh`（後述）から起こす。手では起こさない |
-| `bin/voice-notes-menu.app` | `lib/menubar.swift` | メニューバーのアプリ。`swiftbar/recording.2s.sh` を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。`lib/menubar-build.sh` が作り、`voice-notes menubar start` が起動する（下記） |
+| `bin/voice-notes-menu.app` | `lib/menubar.swift` | メニューバーのアプリ。`menu/recording.sh` を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。`lib/menubar-build.sh` が作り、`voice-notes menubar start` が起動する（下記） |
 | （一時） | `lib/make-multi-output.swift` | BlackHole 入りの複数出力装置を作る。ウィザードが呼ぶ |
 
 `rec-tap --probe` の終了コードは 0（録れた）・2（権限なし）・3（タップを作れない）。
@@ -361,7 +361,7 @@ lib/menubar-build.sh [--if-needed] [--quiet]
 ```
 
 メニューバーのアプリは SwiftBar の代わりになる。メニューのスクリプト（`--plugin`。既定はバンドルの隣の
-`swiftbar/recording.2s.sh`）を `--interval` 秒（2）ごとに `/bin/bash` で実行し、その出力を表示する。1 行目がメニューバーの
+`menu/recording.sh`）を `--interval` 秒（2）ごとに `/bin/bash` で実行し、その出力を表示する。1 行目がメニューバーの
 表示で、最初の `---` より後がメニューになる。SwiftBar の行の書式のうち、スクリプトが使っている部分を読む。階層を表す
 `--` の接頭辞、区切り線を表すダッシュだけの行、` | ` の後ろのパラメータ `bash`・`param1`…・`refresh`・`checked`・`href`・
 `color`・`font`・`size`（`terminal` は受け取って無視する。アプリ自身が端末で何かを実行することはない）。動作のない行は

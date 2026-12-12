@@ -753,4 +753,9 @@ macOS がアプリをその一覧に載せるのは、正式な API で要求し
 メニューバーの表示とその色・フォント、2 秒ごとの更新、メニューが開くこと。実機で確かめていないこと: 項目のクリック、
 本物の `launchctl` に対する `voice-notes menubar start`、アプリの名前で出る Terminal へのオートメーションのダイアログ。
 していないこと: Terminal を経由する回り道は変えていない（このアプリから始めた録音がマイクの権限を直接取れるかは
-試していない）。フォルダの名前も `swiftbar/` のまま。
+試していない）。
+
+この変更では、フォルダの名前は `swiftbar/` のままにした。2026-12-12 に、スクリプトを `swiftbar/recording.2s.sh` から
+`menu/recording.sh` へ移した。これより前の節は、書いた時点のパスのままにしてある。`voice-notes update` はアプリを
+作り直し、動いていれば出し直すので、LaunchAgent は新しいパスで書き直される。以前の SwiftBar のプラグインの symlink は
+切れたリンクになるため、`vn_swiftbar_links` と `uninstall.sh` は、移す前のパスを指すリンクも対象にする。

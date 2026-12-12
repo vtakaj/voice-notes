@@ -56,8 +56,12 @@ to_trash() {
   run mkdir -p "$VN_TRASH" && run mv "$src" "$dst"
 }
 points_here() {
-  local t
-  t="$(/usr/bin/readlink -f "$1" 2>/dev/null)" || return 1
+  local t raw
+  if ! t="$(/usr/bin/readlink -f "$1" 2>/dev/null)"; then
+    raw="$(/usr/bin/readlink "$1" 2>/dev/null)" || return 1
+    case "$raw" in */swiftbar/recording.2s.sh) ;; *) return 1 ;; esac
+    t="$(/usr/bin/readlink -f "${raw%/swiftbar/recording.2s.sh}" 2>/dev/null)/swiftbar/recording.2s.sh"
+  fi
   case "$t" in "$ROOT"/*) return 0 ;; esac
   return 1
 }

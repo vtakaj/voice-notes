@@ -90,16 +90,22 @@ vn_app_available() {
 }
 
 vn_swiftbar_links() {
-  local dir f want
+  local dir f want root raw
   dir="$("${VN_DEFAULTS:-defaults}" read com.ameba.SwiftBar PluginDirectory 2>/dev/null)"
   # shellcheck disable=SC2088  # this side expands a literal ~ that SwiftBar stored, so the pattern it matches must stay unexpanded
   case "$dir" in '~') dir="$HOME" ;; '~/'*) dir="$HOME/${dir#\~/}" ;; esac
   [ -n "$dir" ] || dir="$HOME/.config/swiftbar/plugins"
-  want="$(/usr/bin/readlink -f "$ROOT/swiftbar/recording.2s.sh" 2>/dev/null)"
+  want="$(/usr/bin/readlink -f "$ROOT/menu/recording.sh" 2>/dev/null)"
+  root="$(/usr/bin/readlink -f "$ROOT" 2>/dev/null)"
   [ -n "$want" ] || return 0
   for f in "$dir"/*; do
     [ -L "$f" ] || continue
-    [ "$(/usr/bin/readlink -f "$f" 2>/dev/null)" = "$want" ] && printf '%s\n' "$f"
+    if [ "$(/usr/bin/readlink -f "$f" 2>/dev/null)" = "$want" ]; then printf '%s\n' "$f"; continue; fi
+    raw="$(/usr/bin/readlink "$f" 2>/dev/null)"
+    case "$raw" in
+      */swiftbar/recording.2s.sh)
+        [ "$(/usr/bin/readlink -f "${raw%/swiftbar/recording.2s.sh}" 2>/dev/null)" = "$root" ] && printf '%s\n' "$f" ;;
+    esac
   done
   return 0
 }

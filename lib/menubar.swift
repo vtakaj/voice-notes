@@ -382,7 +382,7 @@ if dumpMode {
 let plugin: String = {
     if let p = pluginPath { return p }
     let root = URL(fileURLWithPath: Bundle.main.bundlePath).deletingLastPathComponent().deletingLastPathComponent()
-    return root.appendingPathComponent("swiftbar/recording.2s.sh").path
+    return root.appendingPathComponent("menu/recording.sh").path
 }()
 guard FileManager.default.isReadableFile(atPath: plugin) else {
     FileHandle.standardError.write("エラー: メニューのスクリプトがありません: \(plugin)\n".data(using: .utf8)!)

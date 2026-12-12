@@ -93,10 +93,10 @@ eq "Homebrew が無ければ 1" "1" "$rc"
 has "公式の 1 行を出す" "$T/stop3.txt" "raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
 echo "[偽の clone で本当に走らせる（symlink と冪等）]"
-C="$T/clone"; mkdir -p "$C/bin" "$C/lib" "$C/swiftbar"
+C="$T/clone"; mkdir -p "$C/bin" "$C/lib" "$C/menu"
 cp "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/Brewfile" "$SRC/config.sh" "$C/"
 cp "$SRC/bin/voice-notes" "$C/bin/"; cp "$SRC/lib/config-lib.sh" "$C/lib/"; cp -R "$SRC/lib/cli" "$C/lib/cli"
-cp "$SRC/swiftbar/recording.2s.sh" "$C/swiftbar/"
+cp "$SRC/menu/recording.sh" "$C/menu/"
 git -C "$C" init -q 2>/dev/null
 : > "$CALLS"
 inst "$C/install.sh" -- --no-setup > "$T/real1.txt" 2>&1; rc=$?
@@ -138,7 +138,7 @@ else
   [ -e "$T/home/.local/bin/voice-notes" ] && ng "voice-notes の symlink を外す" || ok "voice-notes の symlink を外す"
   has "メニューバーのアプリを止める（スタブ）" "$CALLS" "launchctl bootout gui/$(id -u)/local.voice-notes.menu"
   [ -e "$AGENT" ] && ng "ログイン時の起動の設定を消す" || ok "ログイン時の起動の設定を消す"
-  [ -e "$T/home/.config/swiftbar/plugins/voice.2s.sh" ] && ng "このリポジトリを指す以前のプラグインを外す" || ok "このリポジトリを指す以前のプラグインを外す"
+  [ -L "$T/home/.config/swiftbar/plugins/voice.2s.sh" ] && ng "このリポジトリを指す以前のプラグインを外す" || ok "このリポジトリを指す以前のプラグインを外す"
   [ -L "$T/home/.config/swiftbar/plugins/other.2s.sh" ] && ok "別の場所を指すプラグインは残す" || ng "別の場所を指すプラグインは残す"
   [ -f "$T/home/.config/voice-notes/config.sh" ] && ok "答えなければ設定を残す" || ng "答えなければ設定を残す"
   [ -d "$C" ] && ok "install.sh が clone した場所でなければリポジトリを残す" || ng "リポジトリを残す"

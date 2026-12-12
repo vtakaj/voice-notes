@@ -736,4 +736,9 @@ and the CLI against a stub `launchctl`). On the author's Mac (macOS 27.2) with a
 its colour and font, the 2-second refresh, and that the menu opens. Not checked on a real machine: clicking the items,
 `voice-notes menubar start` against the real `launchctl`, and the Automation dialog for Terminal in the app's name.
 Not done: the detour through Terminal is unchanged — whether this app could start a recording that gets the microphone
-directly is untested — and the folder is still called `swiftbar/`.
+directly is untested.
+
+The folder kept the name `swiftbar/` in that change. On 2026-12-12 the script moved from `swiftbar/recording.2s.sh` to
+`menu/recording.sh`; the sections above keep the path they were written with. `voice-notes update` rebuilds the app
+and restarts a running one, which rewrites the LaunchAgent with the new path. A SwiftBar plugin symlink left from
+before now dangles, so `vn_swiftbar_links` and `uninstall.sh` also match a link by its old target.

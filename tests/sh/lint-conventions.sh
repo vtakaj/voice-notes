@@ -10,7 +10,7 @@ ok() { PASS=$((PASS + 1)); echo "  ok  $1"; }
 ng() { FAIL=$((FAIL + 1)); echo "  NG  $1"; }
 
 prod_files() {
-  find bin lib swiftbar -name '*.sh' -type f -print0
+  find bin lib menu -name '*.sh' -type f -print0
   printf '%s\0' install.sh uninstall.sh config.sh
 }
 all_files() {
