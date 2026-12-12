@@ -10,7 +10,7 @@ ng() { FAIL=$((FAIL + 1)); echo "  NG  $1"; }
 has()   { if grep -qF -- "$3" "$2"; then ok "$1"; else ng "$1（「$3」が無い）"; fi; }
 hasnt() { if grep -qF -- "$3" "$2"; then ng "$1（「$3」がある）"; else ok "$1"; fi; }
 
-PLUGIN="$SRC/swiftbar/recording.2s.sh"
+PLUGIN="$SRC/menu/recording.sh"
 bash -n "$PLUGIN" && ok "bash -n" || ng "bash -n"
 
 REC_ALIVE=0

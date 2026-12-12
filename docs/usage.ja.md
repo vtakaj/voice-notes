@@ -478,7 +478,7 @@ lib/           部品
   rec-shots-start.sh    ↑を、いまの録音に対して録音ヘルパーの下で切り離して起こす
   app-run.sh            コマンドを bin/voice-notes.app（権限の付く先）の下で動かす（rec-start.sh などが呼ぶ）
   app-build.sh          app-run.swift から bin/voice-notes.app を作る（install.sh と voice-notes update が呼ぶ）
-  menubar.swift         メニューバーのアプリ。swiftbar/recording.2s.sh を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。bin/voice-notes-menu.app の元
+  menubar.swift         メニューバーのアプリ。menu/recording.sh を 2 秒ごとに実行し、その出力を 🎙️ のメニューとして表示する。bin/voice-notes-menu.app の元
   menubar-build.sh      menubar.swift から bin/voice-notes-menu.app を作る（install.sh、voice-notes update、voice-notes menubar start が呼ぶ）
   win-list.swift        画面のウィンドウ一覧（CGWindowID・タイトル・位置）を出す。bin/win-list のソース
   collect-shots.sh      録音中に ⌘⇧3/4 で撮った macOS 標準のスクショを <BASE>_shots/ に取り込む（process-audio.sh が呼ぶ）
@@ -496,7 +496,7 @@ lib/           部品
   build-whisper-prompt.sh  vocab.txt → whisper の初期プロンプト
 data/          出荷するデータ（templates/・profiles/・polish-prompt.txt・noise.tsv・辞書の *.example）
 docs/          設計ドキュメント
-swiftbar/      メニューを出力するスクリプト。bin/voice-notes-menu.app が 2 秒ごとに実行する。出力は SwiftBar の行の書式のまま
+menu/          メニューを出力するスクリプト。bin/voice-notes-menu.app が 2 秒ごとに実行する。出力は SwiftBar の行の書式のまま
 tests/         unittest と sh のスモークテスト（tests/run.sh）
 ```
 

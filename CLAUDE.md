@@ -1,7 +1,7 @@
 # Working on voice-notes
 
 A macOS meeting recorder and note generator: shell + Python + a little Swift.
-`bin/` is the commands, `lib/` the implementation, `swiftbar/` the script that prints the menu bar menu, `data/` the templates.
+`bin/` is the commands, `lib/` the implementation, `menu/` the script that prints the menu bar menu, `data/` the templates.
 Nothing is built ahead of time: the shell and Python run from the checkout, and the seven `.swift` helpers are
 compiled on demand with `swiftc` by `install.sh`, `lib/cli/update.sh`, `lib/setup/20-audio.sh` and the scripts
 that use them, which cache the binary under `bin/`.
@@ -51,7 +51,7 @@ This applies to `*.sh`, `*.py` and `*.swift` (plus `bin/voice-notes` and `hooks/
 configuration rather than source — the workflows, the `Brewfile`s, `.gitignore` — kept their Japanese comments.
 
 What is kept is behaviour, not explanation: shebangs, the `# shellcheck disable=…` and
-`# shellcheck source=…` directives, the two `# <bitbar.*>` metadata lines in `swiftbar/recording.2s.sh` that
+`# shellcheck source=…` directives, the two `# <bitbar.*>` metadata lines in `menu/recording.sh` that
 SwiftBar reads, and the header block that twelve scripts print as their own `--help`.
 
 A directive is the only way past the shellcheck gate, so each one carries its reason on the same line, after a
@@ -96,7 +96,7 @@ what each script does and its options in `scripts.md`.
 
 - `sed -i ''` — the BSD form. macOS `sed` requires the argument; the GNU form breaks on other people's Macs.
 - Note folder names come from `NOTES_DAILY_DIR` / `NOTES_TRANSCRIPT_DIR` / `NOTES_MEETING_DIR`,
-  never written out as `daily_notes` / `transcripts` / `meetings`. Checked in `bin/`, `lib/`, `swiftbar/`,
+  never written out as `daily_notes` / `transcripts` / `meetings`. Checked in `bin/`, `lib/`, `menu/`,
   `install.sh`, `uninstall.sh` and `config.sh` — not in the tests, which may name folders literally.
 - No author-specific defaults in what is distributed (no home-directory paths, no personal vault names).
 - Temporary files go under `"${TMPDIR:-/tmp}"`, not `/tmp`. The existing hardcoded `/tmp` is tracked debt:

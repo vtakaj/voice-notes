@@ -789,10 +789,10 @@ flowchart LR
     ICON["メニューバー<br/>🎙️停止中 / 🔴経過時間"]
     ICON --> START["🔴 録音開始"] --> RST["rec-start-term.sh"] --> TERM["Terminal<br/>(録音用の1枚を使い回す)"] --> RS["rec-start.sh"]
     ICON --> STOP["⏹ 停止して文字起こし"] --> BG["rec-stop-bg.sh<br/>nohupで即復帰"] --> RSTOP["rec-stop.sh"] --> PA["process-audio.sh"]
-    POLL["recording.2s.sh<br/>2秒ごとに /tmp/rec-pid の<br/>録音プロセスの生存を判定"] -.-> ICON
+    POLL["recording.sh<br/>2秒ごとに /tmp/rec-pid の<br/>録音プロセスの生存を判定"] -.-> ICON
 ```
 
-**メニューバーのアプリを自前にした理由** … 2026-12 までは、メニューは SwiftBar のプラグインだった。ここで SwiftBar がしていたことは少ない（`recording.2s.sh` を 2 秒ごとに実行する、出力を描く、クリックされたコマンドを実行する）。それでも、権限の連鎖の途中に他人のアプリが入っていた。下に書いた macOS 27.2.1 の不具合は、TCC が録音を SwiftBar のものとして扱ったことで起きた。入れるにも、cask、プラグインフォルダの `defaults write`、symlink、手で足すログイン項目が要った。今は `bin/voice-notes-menu.app`（`lib/menubar.swift`、`lib/menubar-build.sh` が作る）がその 3 つを自分で行う（[issue #17](https://github.com/vtakaj/voice-notes/issues/17)）。メニューのスクリプトは場所も変えず、SwiftBar の行の書式のまま出力する。そのため文言はシェルのテストで確かめられ、アプリが読むのはスクリプトが使っている少数のパラメータだけで済む。録音ヘルパーの中に入れず、2 つ目のバンドル（`local.voice-notes.menu`）にした。ad-hoc 署名はバンドルをハッシュで識別するので、メニューを直すたびにヘルパーを作り直すと、macOS がマイクの権限をもう一度聞くため。起動は、`voice-notes menubar start` が書く LaunchAgent が行う。launchd はバンドルの中の実行ファイルを直接、ログイン時と異常終了の後に起こす。`start` は以前の SwiftBar のプラグインの symlink を外す。メニューが 2 つあると、下に書いた自動録音の判断が両方で動くため。macOS 27.2（2026-12-11）で、確認用のメニューのスクリプトを使って確かめたこと: メニューバーの表示とその色・フォント、2 秒ごとの更新、メニューが開くこと。実機でまだ確かめていないこと: 新しいアプリの下での各項目のクリック、Terminal へのオートメーションのダイアログ（今は「voice-notes メニュー」の名前で聞かれる）。このアプリから直接始めた録音が、Terminal とヘルパーを通さずにマイクの権限を取れるかは試していない。下の経路は変えていない。
+**メニューバーのアプリを自前にした理由** … 2026-12 までは、メニューは SwiftBar のプラグインだった。ここで SwiftBar がしていたことは少ない（`recording.sh` を 2 秒ごとに実行する、出力を描く、クリックされたコマンドを実行する）。それでも、権限の連鎖の途中に他人のアプリが入っていた。下に書いた macOS 27.2.1 の不具合は、TCC が録音を SwiftBar のものとして扱ったことで起きた。入れるにも、cask、プラグインフォルダの `defaults write`、symlink、手で足すログイン項目が要った。今は `bin/voice-notes-menu.app`（`lib/menubar.swift`、`lib/menubar-build.sh` が作る）がその 3 つを自分で行う（[issue #17](https://github.com/vtakaj/voice-notes/issues/17)）。メニューのスクリプトは場所も変えず、SwiftBar の行の書式のまま出力する。そのため文言はシェルのテストで確かめられ、アプリが読むのはスクリプトが使っている少数のパラメータだけで済む。録音ヘルパーの中に入れず、2 つ目のバンドル（`local.voice-notes.menu`）にした。ad-hoc 署名はバンドルをハッシュで識別するので、メニューを直すたびにヘルパーを作り直すと、macOS がマイクの権限をもう一度聞くため。起動は、`voice-notes menubar start` が書く LaunchAgent が行う。launchd はバンドルの中の実行ファイルを直接、ログイン時と異常終了の後に起こす。`start` は以前の SwiftBar のプラグインの symlink を外す。メニューが 2 つあると、下に書いた自動録音の判断が両方で動くため。macOS 27.2（2026-12-11）で、確認用のメニューのスクリプトを使って確かめたこと: メニューバーの表示とその色・フォント、2 秒ごとの更新、メニューが開くこと。実機でまだ確かめていないこと: 新しいアプリの下での各項目のクリック、Terminal へのオートメーションのダイアログ（今は「voice-notes メニュー」の名前で聞かれる）。このアプリから直接始めた録音が、Terminal とヘルパーを通さずにマイクの権限を取れるかは試していない。下の経路は変えていない。
 
 ここには macOS 固有の罠が2つある。
 
@@ -844,7 +844,7 @@ System Events の確認をこれ経由で動かす。ad-hoc 署名はバイナ�
 ```mermaid
 flowchart LR
     CC["ControlCenter<br/>マイク使用マークのための<br/>統合ログ"] -->|log stream| MW["mic-watch.sh"] --> ST["/tmp/mic-watch-state<br/>present / since / updated"]
-    ST --> POLL["recording.2s.sh<br/>2秒ごとに判断"]
+    ST --> POLL["recording.sh<br/>2秒ごとに判断"]
     POLL -->|present=1 かつ未録音| RST["rec-start-term.sh"]
     POLL -->|present=0 が猶予を超過<br/>かつ /tmp/rec-auto あり| BG["rec-stop-bg.sh"]
     POLL -->|ON なら起動 / OFF なら kill| MW
@@ -869,7 +869,7 @@ Teams の設定変更も、Graph API の権限も、アクセシビリティ権�
 監視が生きているか分かるようにしてある。壊れても手動の録音には影響しない。
 
 **判断と操作をメニューのスクリプト側に置く理由** … 監視スクリプトは状態ファイルを書くだけで、
-始める／止めるの判断と操作は 2 秒ごとに走る `recording.2s.sh` が行う。
+始める／止めるの判断と操作は 2 秒ごとに走る `recording.sh` が行う。
 メニューバーのアプリは Terminal への操作権限（Automation）を既に持っているので、手動の「録音開始」と
 同じ経路を通せば新しい権限ダイアログが出ない。別の launchd のエージェントから osascript を
 呼ぶ形にすると、Terminal への権限がそのエージェントにも必要になり、しかも最初の会議の最中に

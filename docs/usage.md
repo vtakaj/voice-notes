@@ -419,7 +419,7 @@ lib/           Parts
   rec-shots-start.sh    Starts the above for the current recording, detached, under the recording helper app
   app-run.sh            Runs a command under bin/voice-notes.app, the app the permissions belong to (rec-start.sh and others call it)
   app-build.sh          Builds bin/voice-notes.app from app-run.swift (install.sh and voice-notes update call it)
-  menubar.swift         The menu bar app: runs swiftbar/recording.2s.sh every 2 seconds and shows its output as the 🎙️ menu. The source of bin/voice-notes-menu.app
+  menubar.swift         The menu bar app: runs menu/recording.sh every 2 seconds and shows its output as the 🎙️ menu. The source of bin/voice-notes-menu.app
   menubar-build.sh      Builds bin/voice-notes-menu.app from menubar.swift (install.sh, voice-notes update and voice-notes menubar start call it)
   win-list.swift        Prints the on-screen window list (CGWindowID, title, position). The source of bin/win-list
   collect-shots.sh      Collects the standard macOS screenshots taken with ⌘⇧3/4 during a recording into <BASE>_shots/ (called by process-audio.sh)
@@ -437,7 +437,7 @@ lib/           Parts
   build-whisper-prompt.sh  vocab.txt → whisper's initial prompt
 data/          Shipped data (templates/, profiles/, polish-prompt.txt, noise.tsv, the dictionaries' *.example)
 docs/          Design documents
-swiftbar/      The script that prints the menu. bin/voice-notes-menu.app runs it every 2 seconds; the output keeps SwiftBar's line format
+menu/          The script that prints the menu. bin/voice-notes-menu.app runs it every 2 seconds; the output keeps SwiftBar's line format
 tests/         unittest and the sh smoke tests (tests/run.sh)
 ```
 

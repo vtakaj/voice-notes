@@ -96,13 +96,13 @@ has "引用符つきの param" "$T/dump.txt" "/x/rec-start-term.sh${TAB}--front$
 has "refresh=true だけの行も押せる" "$T/dump.txt" "item${TAB}0${TAB}🔄 表示を更新${TAB}on${TAB}-${TAB}refresh${TAB}-"
 [ -s "$T/dump.err" ] && ng "標準エラーに何も出さない" || ok "標準エラーに何も出さない"
 
-echo "実際のメニュー（swiftbar/recording.2s.sh）を解釈できる"
+echo "実際のメニュー（menu/recording.sh）を解釈できる"
 mkdir -p "$T/vault" "$T/state"
 printf '%s\n' "VAULT=\"$T/vault\"" 'SUM_PROVIDER="anthropic"' > "$C/config.sh"
 run REC_DIR="$T/rec" REC_KEEP_DAYS=0 MIC_WATCH_STATE="$T/state/mw-state" MIC_WATCH_PID="$T/state/mw-pid" \
   MIC_WATCH_LOG="$T/state/mw.log" REC_AUTO_MARK="$T/state/auto-mark" AUTO_REC_LOG="$T/state/auto.log" \
   SHOTS_PID="$T/state/shots-pid" SHOTS_LOG="$T/state/shots.log" WIN_BIN="$T/no-win-list" \
-  /bin/bash "$ROOT/swiftbar/recording.2s.sh" > "$T/real.txt" 2>/dev/null
+  /bin/bash "$ROOT/menu/recording.sh" > "$T/real.txt" 2>/dev/null
 "$EXE" --dump < "$T/real.txt" > "$T/real-dump.txt" 2>&1
 eq "メニューバーの表示は 1 行" "1" "$(grep -c "^title${TAB}" "$T/real-dump.txt")"
 eq "行を落とさない（区切り線と項目の数が元の行数と合う）" "$(($(grep -c '' "$T/real.txt") - 1))" "$(grep -c '' "$T/real-dump.txt")"
@@ -129,10 +129,10 @@ eq "start は終了コード 0" "0" "$rc"
 [ -f "$PLIST" ] && ok "LaunchAgent の plist を書く" || ng "LaunchAgent の plist を書く"
 if /usr/bin/plutil -lint "$PLIST" >"$T/lint.txt" 2>&1; then ok "plist として正しい"; else ng "plist として正しい"; sed 's/^/      /' "$T/lint.txt"; fi
 has "実行ファイルを直接起こす" "$PLIST" "<string>$EXE</string>"
-has "メニューのスクリプトを渡す" "$PLIST" "<string>$ROOT/swiftbar/recording.2s.sh</string>"
+has "メニューのスクリプトを渡す" "$PLIST" "<string>$ROOT/menu/recording.sh</string>"
 has "ログイン時に起こす" "$PLIST" "<key>RunAtLoad</key><true/>"
 has "launchctl bootstrap を呼ぶ" "$CALLS" "launchctl bootstrap gui/$(id -u) $PLIST"
-[ -e "$H/.config/swiftbar/plugins/recording.2s.sh" ] && ng "以前の SwiftBar のプラグインを外す（二重に動かさない）" || ok "以前の SwiftBar のプラグインを外す（二重に動かさない）"
+[ -L "$H/.config/swiftbar/plugins/recording.2s.sh" ] && ng "以前の SwiftBar のプラグインを外す（移す前の場所を指す切れたリンク）" || ok "以前の SwiftBar のプラグインを外す（移す前の場所を指す切れたリンク）"
 [ -L "$H/.config/swiftbar/plugins/other.2s.sh" ] && ok "別の場所を指すプラグインは残す" || ng "別の場所を指すプラグインは残す"
 has "外したことを知らせる" "$T/start.txt" "SwiftBar のプラグインを外しました"
 vn menubar status > "$T/st1.txt" 2>&1; rc=$?
