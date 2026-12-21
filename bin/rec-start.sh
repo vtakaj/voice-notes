@@ -231,8 +231,11 @@ if [ "$MEETING_TITLE" = "1" ]; then
   case "$MT_RC" in
     0) printf '%s\n' "$MT" > "${BASE}_title.txt"; echo "  会議名: $MT"
        echo "結果: 取れた「${MT}」" >> "$MEETING_TITLE_LOG" ;;
-    2) echo "  会議名: 読めませんでした（$(vn_perm_app) にアクセシビリティの権限が要ります。要約からタイトルを作ります）"
-       echo "結果: 読めない（アクセシビリティの権限）" >> "$MEETING_TITLE_LOG" ;;
+    2) echo "  会議名: 読めませんでした（$(vn_perm_app) にアクセシビリティの権限が要ります。録音中に許可すれば読み直します。取れなければ要約から作ります）"
+       echo "結果: 読めない（アクセシビリティの権限）→ 権限を要求し、録音中に読み直す" >> "$MEETING_TITLE_LOG"
+       [ -x "$ROOT/bin/win-list" ] && "$ROOT/bin/win-list" --request-access accessibility >/dev/null 2>&1
+       notify "会議名を読めません。システム設定 > プライバシーとセキュリティ > アクセシビリティ で $(vn_perm_app) を ON にしてください（録音は続いています）"
+       detach "$LIB/meeting-title-watch.sh" "$BASE" </dev/null >>"$MEETING_TITLE_LOG" 2>&1 & ;;
     *) echo "  会議名: まだ見つかりません。録音中 ${MEETING_TITLE_RETRY_SEC} 秒おきに読み直します（取れなければ要約から作ります）"
        echo "結果: 見つからない → 録音中に読み直す" >> "$MEETING_TITLE_LOG"
        detach "$LIB/meeting-title-watch.sh" "$BASE" </dev/null >>"$MEETING_TITLE_LOG" 2>&1 & ;;

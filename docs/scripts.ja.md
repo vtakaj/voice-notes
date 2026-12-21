@@ -292,7 +292,7 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 | `lib/collect-shots.sh` | 録音中に ⌘⇧3/4 で撮ったスクショを取り込む。`lib/collect-shots.sh <BASE> <終了エポック秒>` |
 | `lib/rec-shots.sh` | スクショの監視。`lib/rec-shots.sh <BASE>`。画面収録の権限が無くて撮れなかったときは一度だけ許可を要求し（`win-list --request-access screen`）、ヘルパーをシステム設定の一覧に載せてから警告する |
 | `lib/rec-shots-start.sh` | いまの録音に対して上の監視を起こす。`--force` は ON/OFF を見ない。`SHOTS_PID` の隣のロックディレクトリで、同じ秒に重なった起動（メニューと `rec-start.sh`）を1本にする |
-| `lib/meeting-title.sh` | いまの会議名を 1 行出す。`--debug` は判断を stderr に出す。終了コード 0=取れた 1=無い 2=読めない |
+| `lib/meeting-title.sh` | いまの会議名を 1 行出す。`--debug` は判断を stderr に出す。Teams の「ウィンドウ」メニューから読み、アクセシビリティの権限が無ければ `bin/win-list` から読む。終了コード 0=取れた 1=無い 2=読めない（どちらの権限も無い） |
 | `lib/meeting-title-watch.sh` | 録音が続く間、会議名を読み直す。`lib/meeting-title-watch.sh <BASE>` |
 | `lib/build-whisper-prompt.sh` | `vocab.txt` から whisper の初期プロンプトを作る（224 トークンで打ち切る） |
 | `lib/config-lib.sh` | ユーザー設定ファイルの読み書き、ユーザーデータの探索、キーチェーン |
@@ -303,7 +303,8 @@ lib/tags.py --candidates                             # LLM が挙げた、辞書
 本物が無くても動かせるよう、いくつかにテスト用の口がある。`meeting-title.sh` とその監視は
 `MEETING_TITLE_INPUT=<ファイル>`、`mic-watch.sh` は `MIC_WATCH_INPUT=<ファイル>`、`rec-shots.sh` は
 `SHOTS_TEST=screen|front|meeting|window`（1 枚撮って終わる。権限と切り抜きの確認用）。`WIN_BIN=<パス>` を与えると
-`rec-shots.sh`・`shots-target.sh`・メニューバーのスクリプトは `bin/win-list` の代わりにそれを使う。
+`rec-shots.sh`・`shots-target.sh`・`meeting-title.sh`・メニューバーのスクリプトは `bin/win-list` の代わりにそれを使う。
+`meeting-title.sh` が呼ぶ 2 つのシステムコマンドは、`VN_OSASCRIPT` と `VN_LSAPPINFO` で差し替えられる。
 
 **`lib/run-clean.sh`** が要る理由: `config.sh` は設定を export し、Terminal.app は起動時の環境変数を持ち続けて
 後のウィンドウにも渡す。その中で日本語の値が UTF-8 として二重に符号化されて壊れる。壊れた環境変数が設定
