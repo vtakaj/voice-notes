@@ -297,7 +297,7 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 | `lib/collect-shots.sh` | pick up ⌘⇧3/4 screenshots taken during the recording. `lib/collect-shots.sh <BASE> <end epoch>` |
 | `lib/rec-shots.sh` | the screenshot watcher. `lib/rec-shots.sh <BASE>`. When a capture fails for lack of screen recording it requests the permission once (`win-list --request-access screen`), so the helper appears in the System Settings list, and warns |
 | `lib/rec-shots-start.sh` | start that watcher for the current recording. `--force` ignores the on/off marker. A lock directory next to `SHOTS_PID` makes two starts in the same second (the menu's and `rec-start.sh`'s) leave one watcher |
-| `lib/meeting-title.sh` | print the current meeting's name. `--debug` explains the decision on stderr. Exit 0 got it / 1 none / 2 cannot read (no permission) |
+| `lib/meeting-title.sh` | print the current meeting's name. `--debug` explains the decision on stderr. Reads the Teams "Window" menu, or `bin/win-list` when Accessibility is missing. Exit 0 got it / 1 none / 2 cannot read (neither permission) |
 | `lib/meeting-title-watch.sh` | keep re-reading the meeting name while the recording continues. `lib/meeting-title-watch.sh <BASE>` |
 | `lib/build-whisper-prompt.sh` | build whisper's initial prompt from `vocab.txt`, truncating at the 224-token limit |
 | `lib/config-lib.sh` | read and write the user settings file, find user data, and the keychain |
@@ -308,8 +308,8 @@ lib/tags.py --candidates                             # tags the LLM proposed tha
 Several of these have a test hook so they can run without the real thing:
 `MEETING_TITLE_INPUT=<file>` for `meeting-title.sh` and its watcher, `MIC_WATCH_INPUT=<file>` for `mic-watch.sh`,
 and `SHOTS_TEST=screen|front|meeting|window` for `rec-shots.sh` (take one picture and exit, for checking permissions and
-cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh` and the menu bar script use a stand-in for
-`bin/win-list`.
+cropping). `WIN_BIN=<path>` makes `rec-shots.sh`, `shots-target.sh`, `meeting-title.sh` and the menu bar script use a stand-in for
+`bin/win-list`; `VN_OSASCRIPT` and `VN_LSAPPINFO` do the same for the two system commands `meeting-title.sh` calls.
 
 **`lib/run-clean.sh`** exists because `config.sh` exports its settings, Terminal.app keeps the environment it was
 started with and hands it to every later window, and a Japanese value in there gets double-encoded as UTF-8 and

@@ -5,10 +5,11 @@ ROOT="$(cd "$(/usr/bin/dirname "$(/usr/bin/readlink -f "$0")")/.." && pwd)"
 DEBUG=0; [ "${1:-}" = "--debug" ] && DEBUG=1
 dbg() { [ "$DEBUG" -eq 1 ] && echo "$*" >&2; return 0; }
 TRIES="${MEETING_TITLE_TRIES:-5}"
+WIN_BIN="${WIN_BIN:-$ROOT/bin/win-list}"
 
 read_windows() {
   # shellcheck disable=SC2086  # split on purpose: each bundle id becomes its own argument
-  /usr/bin/osascript - $AUTO_REC_APPS <<'APPLESCRIPT'
+  "${VN_OSASCRIPT:-/usr/bin/osascript}" - $AUTO_REC_APPS <<'APPLESCRIPT'
 on run argv
   set out to ""
   tell application "System Events"
@@ -44,6 +45,21 @@ on run argv
   return out
 end run
 APPLESCRIPT
+}
+
+read_win_list() {
+  local bid p pids=" " wins
+  [ -x "$WIN_BIN" ] || { dbg "  $WIN_BIN が無い"; return 1; }
+  for bid in $AUTO_REC_APPS; do
+    p=$("${VN_LSAPPINFO:-/usr/bin/lsappinfo}" info -only pid -app "$bid" 2>/dev/null | sed -nE 's/.*= *([0-9]+).*/\1/p')
+    [ -n "$p" ] && pids="$pids$p "
+  done
+  wins=$("$WIN_BIN" 2>/dev/null | awk -F'\t' -v pids="$pids" '$4==0 && $7>=300 && $8>=200 && index(pids, " "$2" ")')
+  [ -n "$wins" ] || return 0
+  awk -F'\t' '
+    { mark = "-"; if ($10==1 && !front) { mark = "m"; front = 1 } }
+    $9!="" { print mark "\t" $9; n++ }
+    END { exit (n ? 0 : 1) }' <<< "$wins"
 }
 
 is_main_page() {
@@ -98,7 +114,11 @@ for ((try = 1; try <= TRIES; try++)); do
       *-25211*|*-1719*|*"assistive access"*|*補助アクセス*)
         dbg "→ 実行したアプリ（$(vn_perm_app)）にアクセシビリティの権限が要る" ;;
     esac
-    exit 2
+    if ! list=$(read_win_list); then
+      dbg "→ ウィンドウ一覧（画面収録の権限）でも名前を読めない"
+      exit 2
+    fi
+    dbg "→ ウィンドウ一覧（画面収録の権限）から読む"
   fi
   dbg "試行 $try/$TRIES:"
   if printf '%s\n' "$list" | pick; then exit 0; fi

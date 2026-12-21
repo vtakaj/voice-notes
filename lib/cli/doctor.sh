@@ -287,7 +287,7 @@ vn_doctor_run() {
     case "$osa" in
       *-25211*|*-1719*|*"assistive access"*|*補助アクセス*)
         listed=""; request_perm accessibility && listed="一覧に $app を載せました。ダイアログが出ていれば「システム設定を開く」。"
-        ng "アクセシビリティ: 許可されていません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で $app を ON。${listed}要らなければ voice-notes config set MEETING_TITLE 0" ;;
+        ng "アクセシビリティ: 許可されていません（画面収録も無ければ会議名を取れません）" "システム設定 > プライバシーとセキュリティ > アクセシビリティ で $app を ON。${listed}要らなければ voice-notes config set MEETING_TITLE 0" ;;
       *-1743*)
         ng "オートメーション: $app から System Events を操作する許可がありません（会議名を取れません）" "システム設定 > プライバシーとセキュリティ > オートメーション で $app の System Events を ON" ;;
       *)
